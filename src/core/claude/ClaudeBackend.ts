@@ -201,6 +201,7 @@ export class ClaudeBackend implements AgentBackend {
       version: this.cli?.installed && this.cli.version ? this.cli.version.trim().split(/\s+/)[0] || null : null,
       plan: a?.loggedIn && a.subscriptionType ? planLabel(a.subscriptionType) : null,
       setupPage: 'claude.cli',
+      signIn: this.settings?.signInProgress() ?? null,
     };
   }
 
@@ -241,6 +242,9 @@ export class ClaudeBackend implements AgentBackend {
       // a reply that runs for a long time: the limits must not stay as old as its start (the bridge caches 60 s)
       const working = [...this.sessions.values()].some((x) => x.transcript.isTurnActive);
       if (working && !this.refreshingUsage && Date.now() - this.usageUpdatedAt > 4 * 60_000) void this.loadUsage(false);
+      // and its context chip must not stay at the size it had when the turn started (it was read only at turn end):
+      // ask the live process once a minute while a chat on screen works
+      for (const x of this.sessions.values()) if (x.transcript.isTurnActive && x.processLive && x.listeners.size) void x.refreshContextUsage().catch(() => undefined);
     }, 60_000);
   }
 
@@ -1159,6 +1163,11 @@ export class ClaudeBackend implements AgentBackend {
     return this.subConvs.get(convId)?.isRunning === true;
   }
 
+  /** The drawer's running state of subagent [convId], or undefined while its chat's list is not known yet. */
+  subagentRunState(convId: string): boolean | undefined {
+    return this.subConvs.get(convId)?.isRunning;
+  }
+
   private subPollTimers = new Map<string, ReturnType<typeof setTimeout>[]>();
 
   /** A subagent was just started in chat [sessionId]: fetch its subagent list a few times over the next seconds. */
@@ -1234,18 +1243,24 @@ export class ClaudeBackend implements AgentBackend {
 
   /**
    * The bridge calls a subagent running when it has no `finished` mark and its file changed in the last 15 min; one
-   * whose run was interrupted (or whose process died) never gets that mark. Subagents run inside their chat's Claude
-   * process, so they can only be running while that process lives (or, for a chat another program runs, while its
-   * transcript is still being written). A foreground subagent whose Agent call has its result is done.
+   * whose run was stopped, killed or interrupted (or whose process died) never gets that mark. So:
+   * - its Agent card in the chat ended (a result, a task notification "completed / failed / killed / stopped", Stop):
+   *   not running, background or not;
+   * - a foreground subagent only runs inside its chat's turn;
+   * - a background one can outlive the turn, but only while the chat's Claude process lives (the process stays alive
+   *   between turns, so a live process alone says nothing about a foreground one);
+   * - a chat another program runs (no process of ours): only while its transcript is still being written.
    */
   private subagentCanRun(sessionId: string, parent: Conversation, w: SubagentWire): boolean {
     const s = this.sessions.get(sessionId);
-    if (!w.background && w.tool_use_id && s) {
-      const st = s.transcript.toolStatus(w.tool_use_id);
+    if (s) {
+      const st = w.tool_use_id ? s.transcript.toolStatus(w.tool_use_id) : undefined;
       if (st && st !== 'RUNNING' && st !== 'PENDING_APPROVAL') return false;
+      if (s.transcript.isTurnActive) return true;
+      if (s.processLive) return w.background === true;
     }
-    if (s?.processLive || s?.transcript.isTurnActive) return true;
-    if (parent.runStatus === 'RUNNING' || parent.runStatus === 'IDLE_LIVE') return true;
+    if (parent.runStatus === 'RUNNING') return true;
+    if (parent.runStatus === 'IDLE_LIVE') return w.background === true;
     // no process of ours: only another program (Claude Code in a terminal / its own extension) can be running it
     const written = Math.max(num(w.updated_at), parent.updatedAt);
     return Date.now() - written < 2 * 60_000;

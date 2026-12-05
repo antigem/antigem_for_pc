@@ -529,6 +529,12 @@ export class ClaudeSession {
             case 'compact_boundary':
               this.endCompactingNotice();
               break;
+            case 'task_notification':
+            case 'background_tasks_changed':
+              // a background subagent or command ended (completed, failed, killed, stopped) while the process lives:
+              // the drawer's running state must follow now, not when the bridge's list changes
+              queueMicrotask(() => this.b.subagentsChanged(this.id));
+              break;
           }
         }
         this.scheduleEmit();

@@ -110,7 +110,9 @@ export class ClaudeSubagentView {
       }
       for (const e of entries) this.transcript.applyHistory(e);
       if (typeof r.next === 'number') this.offset = r.next;
-      if (r.subagent && typeof r.subagent === 'object') this.running = r.subagent.running === true;
+      // the bridge's flag is only a guess (no `finished` mark + a recent write); the chat's own view (its Agent card,
+      // task notifications, the turn, the process) may know it ended: either one saying "not running" wins
+      if (r.subagent && typeof r.subagent === 'object') this.running = r.subagent.running === true && (this.b.subagentRunState(this.id) ?? true);
       this.loaded = true;
       this.error = null;
       if (!this.running && !this.finishedApplied) {
