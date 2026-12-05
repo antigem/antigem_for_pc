@@ -42,6 +42,25 @@ for (const f of fs.readdirSync(binDir)) {
   stashed.push({ src, dst });
 }
 
+// The bridge's source ships with the extension (for transparency, see .vscodeignore). It lives in the AntiGem app repo
+// (agy_ide_bridge, one source for the phone, servers and VS Code): copy it in for packaging, without builds or logs.
+const bridgeSrc = path.resolve(process.env.ANTIGEM_BRIDGE_SRC || path.join(root, '..', 'agy_ide_bridge'));
+const bridgeCopy = path.join(root, 'bridge');
+const copiedBridge = !fs.existsSync(bridgeCopy) && fs.existsSync(path.join(bridgeSrc, 'main.go'));
+if (copiedBridge) {
+  fs.cpSync(bridgeSrc, bridgeCopy, {
+    recursive: true,
+    filter: (src) => {
+      const rel = path.relative(bridgeSrc, src);
+      if (!rel) return true;
+      if (rel.split(path.sep)[0] === 'dump_logs') return false;
+      if (fs.statSync(src).isDirectory()) return true;
+      return /\.(go|mod|sum|json|md)$/.test(src);
+    },
+  });
+  console.log(`==> bridge source copied in from ${bridgeSrc}`);
+}
+
 let ok = true;
 try {
   console.log(`==> packaging target: ${target} (only bin/${wanted} included)`);
@@ -58,6 +77,7 @@ try {
     if (fs.existsSync(dst)) fs.renameSync(dst, src);
   }
   try { fs.rmdirSync(tmpDir); } catch {}
+  if (copiedBridge) fs.rmSync(bridgeCopy, { recursive: true, force: true });
 }
 
 process.exit(ok ? 0 : 1);

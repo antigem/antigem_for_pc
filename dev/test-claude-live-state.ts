@@ -39,8 +39,9 @@ async function until(what: string, fn: () => boolean, ms: number) {
 async function main() {
   const bridge = new BridgeManager({
     binPath: path.join(ROOT, 'bin', 'antigem-bridge-linux-x64'),
-    port: 1244,
-    hubPort: 1245,
+    // ANTIGEM_BRIDGE_PORT: a test bridge (the dev server's 1254) instead of the user's running one
+    port: Number(process.env.ANTIGEM_BRIDGE_PORT) || 1244,
+    hubPort: Number(process.env.ANTIGEM_HUB_PORT) || 1245,
     workspaceDir: WS,
     logFile: path.join(stateDir, 'bridge.log'),
     log,

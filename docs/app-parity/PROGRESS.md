@@ -8,7 +8,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | Phase | State | Notes |
 |---|---|---|
 | 0 · Fixes the user hit (subagents, usage/context, sign-in, Antigravity diff bugs) | done | VSIX not installed yet |
-| 1 · One bridge | not started | Android rules in 01 |
+| 1 · One bridge | done (phone test pending) | app commit cb45a5a1; fork deleted |
 | 2 · Chat: Claude | not started | |
 | 3 · Chat: OpenCode + Antigravity | not started | |
 | 4 · Chat: rest of the screen | not started | |
@@ -43,11 +43,18 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Open issues found while working
 
+- Bridge switch, left for later (from the API audit): a `--x-bin` path is not the only place looked at in the app
+  bridge (it falls back to PATH; the fork stopped there), plugins in `~/extensions` now need hash approval and VS Code
+  has no Approve button yet (Phase 10), Codex `thread/list` now lists every provider's threads, OpenCode renames a
+  custom provider whose id equals a built-in one (`openrouter` → `openrouter-custom`), VS Code does not pass `--no-dsh`
+  (nothing runs until dsh is used).
+
 - `dev/test-claude.ts(64,41)` has a type error from before this work (TS2366); `tsc -p tsconfig.json` reports it. Not
   touched.
 
 ## Log
 
+- 2026-12-05 · Phase 1: one bridge. agy_ide_bridge got the PC pieces (procgroup, Windows/macOS fixes, desktop flags, VS Code's subagent API); VS Code builds from ../agy_ide_bridge and the fork is deleted. Checked: Go tests, 7 targets compile, dev server on 1254 (bridge 2.0.7-beta.4, hub unpatched on antigravity-ide, all 4 agents online, Claude subagents + Antigravity chats load), live Claude test passes on it.
 - 2026-12-05 · Phase 0 done: subagent state, context refresh, sign-in in the chat. Live test `dev/test-claude-live-state.ts` all pass.
 - 2026-12-05 · Phase 0: fixture harness + Antigravity fixes; `node dist/test-fixtures.js` all 16 checks pass.
 - 2026-12-05 · Study done, plan written (00–06), decisions recorded in 00-README. Nothing built yet.

@@ -84,7 +84,7 @@ they port.
 | `shared/` | The contract between host and UI: `model.ts` mirrors the app's `Models.kt`, `protocol.ts` lists every message. |
 | `webview/` | The UI: a SolidJS port of the app's Jetpack Compose UI. `webview/src/dev/mock.ts` is a fake host for UI work (`?mock`). |
 | `proto/` | The Antigravity hub's `LanguageServerService.proto`, loaded at runtime with protobufjs. |
-| `bridge/` | The Go bridge, a fork of the AntiGem app's IDE bridge. One static binary (`CGO_ENABLED=0`). |
+| `../agy_ide_bridge/` | The Go bridge: the AntiGem app's own IDE bridge, one source for the phone, servers and VS Code (VS Code runs it with `--no-agy-patch --agy-data-dir …`). One static binary (`CGO_ENABLED=0`). Its source is copied into the VSIX as `bridge/` when packaging. |
 | `bin/` | The prebuilt bridge binaries, one per platform, built from `bridge/` (see section 9). |
 | `dist/chrome-extension/` (in the VSIX) | The AntiGem Chrome extension (Manifest V3, plain JavaScript, no build step). Its source is its own repository, `antigem-chrome-extension`, next to this one; `esbuild.mjs` copies it into `dist/` and the VSIX ships it, so reviewers can read it there. |
 | `media/` | Icons. |
@@ -241,12 +241,15 @@ Build-only: `esbuild`, `vite`, `vite-plugin-solid`, `typescript`, `@vscode/vsce`
 
 ## 9. Verifying the bundled binaries
 
-The bridge binaries in `bin/` are built from `bridge/` with:
+The bridge binaries in `bin/` are built from the AntiGem app's `agy_ide_bridge/` (next to this folder in the app
+repo; `ANTIGEM_BRIDGE_SRC` points elsewhere) with:
 
 ```sh
-cd bridge
-CGO_ENABLED=0 GOOS=<os> GOARCH=<arch> go build -trimpath -ldflags='-s -w' -o ../bin/antigem-bridge-<platform>-<arch>[.exe] .
+cd ../agy_ide_bridge
+CGO_ENABLED=0 GOOS=<os> GOARCH=<arch> go build -trimpath -ldflags='-s -w' -o ../antigem-vscode/bin/antigem-bridge-<platform>-<arch>[.exe] .
 ```
+
+The VSIX carries the same source as `bridge/` (copied in by `scripts/package-target.mjs`).
 
 (`npm run build:bridge` does this for every target.) With the same source and Go toolchain the build is
 reproducible: two builds of the same tree produce byte-identical binaries, so a reviewer can rebuild and compare

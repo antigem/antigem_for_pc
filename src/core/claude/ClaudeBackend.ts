@@ -1314,8 +1314,9 @@ export class ClaudeBackend implements AgentBackend {
 
   async refreshSessions() {
     try {
-      const resp = await this.bridgeJson('/api/claude/sessions');
-      const list: SessionSummary[] = Array.isArray(resp?.sessions) ? resp.sessions : [];
+      // subagents=1: each chat with its subagent runs (the app's own form lists them as rows of their own)
+      const resp = await this.bridgeJson('/api/claude/sessions?subagents=1');
+      const list: SessionSummary[] = (Array.isArray(resp?.sessions) ? resp.sessions : []).filter((s: any) => s?.subagent !== true);
       const next = new Map<string, Conversation>();
       for (const s of list) {
         if (typeof s?.id !== 'string') continue;

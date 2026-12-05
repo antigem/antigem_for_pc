@@ -35,7 +35,8 @@ The bridge is a fork of the AntiGem app's IDE bridge. It is a single static Go b
 ```sh
 npm install
 
-# 1. Build the Go bridge for all 64-bit platforms:
+# 1. Build the Go bridge for all 64-bit platforms (from the AntiGem app's agy_ide_bridge, next to this folder;
+#    ANTIGEM_BRIDGE_SRC=<path> to use another checkout):
 npm run build:bridge
 
 # 2. Build the extension host + webview:
