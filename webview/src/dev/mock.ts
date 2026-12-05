@@ -908,7 +908,40 @@ export function startMock(post: Post): (m: ViewToHost) => void {
     { id: 'n2', kind: 'note', title: 'API keys', text: 'OpenWeather: in .env as WEATHER_KEY\nNever commit it — the agent knows (see CLAUDE.md).', items: [], pinned: false, createdAt: now - 5 * DAY, updatedAt: now - 2 * HOUR },
     { id: 'n3', kind: 'note', title: 'Ideas', text: 'Aurora background that follows the sunrise time.\nA tiny sparkline in the tab title?', items: [], pinned: false, createdAt: now - 9 * DAY, updatedAt: now - 2 * DAY },
   ];
+  // sign-in from the chat (?signedout=AGENT): the browser flow is faked; Claude signs in once a code is submitted or
+  // after 20 s, Antigravity / Codex after 6 s; Cancel stops it
+  const signInDone = new Map<string, number>();
+  const pushAgents = () => post({ type: 'agents', agents: agents.map((a) => ({ ...a })) });
+  const fakeSignIn = (m: ViewToHost): boolean => {
+    if (m.type !== 'settingAction') return false;
+    const kind = m.id.startsWith('claude.') ? 'CLAUDE' : m.id.startsWith('agy.') ? 'AGY' : m.id.startsWith('codex.') ? 'CODEX' : null;
+    const a = kind ? (agents.find((x) => x.kind === kind) as any) : null;
+    if (!a || !/^(claude\.signin|agy\.signin|codex\.signin|codex\.login)/.test(m.id)) return false;
+    const finish = () => {
+      clearTimeout(signInDone.get(kind!));
+      Object.assign(a, { state: 'online', label: 'Ready', detail: 'dev@example.com', signedOut: false, signIn: null, account: 'dev@example.com' });
+      pushAgents();
+      post({ type: 'toast', level: 'info', message: `Signed in to ${a.kind === 'AGY' ? 'Antigravity' : a.kind === 'CODEX' ? 'Codex' : 'Claude'}` });
+    };
+    if (/\.(cancel|loginCancel)$/.test(m.id) || m.id === 'codex.loginCancel') {
+      clearTimeout(signInDone.get(kind!));
+      a.signIn = null;
+      pushAgents();
+    } else if (m.id === 'claude.signin.code') {
+      setTimeout(finish, 900);
+    } else if (m.id === 'claude.signin.manual' || m.id === 'agy.signin.open' || m.id === 'codex.loginOpen') {
+      post({ type: 'toast', level: 'info', message: '(mock) the browser would open the page' });
+    } else if (!a.signIn) {
+      setTimeout(() => {
+        a.signIn = kind === 'CLAUDE' ? { url: 'https://claude.ai/oauth/authorize?…', codeUrl: 'https://console.anthropic.com/oauth/code' } : kind === 'CODEX' ? { url: 'https://auth.openai.com/…', code: null } : { url: 'https://accounts.google.com/…' };
+        pushAgents();
+        signInDone.set(kind!, window.setTimeout(finish, (kind === 'CLAUDE' ? 20000 : 6000) * SPEED));
+      }, 700);
+    }
+    return true;
+  };
   return (m: ViewToHost) => {
+    if (fakeSignIn(m)) return;
     if (mockSettings.handle(m)) return;
     if (mockGroups(m)) return;
     if (mockCrew(m)) return;

@@ -659,6 +659,7 @@ export class AgyBackend implements AgentBackend {
       setupPage: 'agy.cli',
       // the hub runs but nobody is signed in to Google: the chat offers "Sign in"
       signedOut: this.hubState === 'online' && signedIn === false,
+      signIn: this.settings.signInProgress(),
     };
   }
 

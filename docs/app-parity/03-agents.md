@@ -44,14 +44,14 @@ Other agents are already better: Antigravity reloads its quota every 3 min while
 (`AgyBackend.ts` ~line 927); Codex gets live `thread/tokenUsage/updated` and `account/rateLimits/updated`;
 OpenCode's context comes from the live transcript.
 
-**Fix (Claude first, then the same rule everywhere).**
-1. **Context, live and free:** every assistant message carries `usage`; the context in use after a model call is
-   `input + cache_read + cache_creation` of that call. Update the context chip from it as the stream arrives (no request).
-2. **Context, exact:** while a turn runs and the chat is on screen, call `refreshContextUsage()` every 60 s (it is a
-   control request to the live process). Not when the view is hidden.
-3. **Usage limits:** while any turn of that agent runs, refresh usage (cached, not forced) every 5 min; always on turn
-   end; forced on chip tap (as now). Same 5-min rule for Codex when no live `rateLimits/updated` came in that time.
-4. The chip popover shows "updated 2 min ago", so an old number is visible as old.
+**Found while fixing (2026-12-05):** the usage limits were already refreshed while a Claude turn runs (every ~4 min,
+`ClaudeBackend` countdown timer, with "Updated … ago" in the usage popover). The gap was only the **context** chip.
+
+**Fix (done in Phase 0).** The same minute timer asks the live process for its context (`refreshContextUsage`,
+a control request that works mid-turn) for every chat on screen whose turn runs. Checked live
+(`dev/test-claude-live-state.ts`): read mid-turn in ~0.3 s, refreshed by the timer ~60 s into a 70 s command.
+Not done: an estimate from each model call's `usage` (the exact refresh is enough and keeps the popover's
+categories consistent).
 
 ### A3. "Sign in" in the chat sends the user to Settings
 

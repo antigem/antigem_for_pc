@@ -8,7 +8,7 @@ import { WorkingSpinner } from './WorkingSpinner';
 import { AgentSetupPrompt as SetupCard, notInstalledText } from './AgentSetup';
 import { JarvisChatWelcome, JarvisEventCard } from './JarvisCommand';
 import { jarvisDraft } from '../state/jarvis';
-import { agentNeed, installAgent, openSetupPage, signInAgent } from '../state/agentSetup';
+import { agentNeed, cancelSignIn, installAgent, openSetupPage, reopenSignIn, signInAgent } from '../state/agentSetup';
 import { AgentMark, AgentPicker } from './AgentStatus';
 import { Fade, Icon } from '../ui/primitives';
 import { fontScale } from '../theme';
@@ -418,6 +418,27 @@ function AgentNotReady() {
             />
           );
         })()}
+      </Match>
+      {/* a sign-in under way (started here or in Settings): its progress in place. Claude's shows in its dialog. */}
+      <Match when={agentNeed(s()) === 'signIn' && agent() !== 'CLAUDE' && s()?.signIn}>
+        {(p) => (
+          <SetupCard
+            agent={agent()}
+            title="Finish signing in in your browser."
+            text={
+              p().code
+                ? `Enter this code on the sign-in page: ${p().code}`
+                : agent() === 'AGY'
+                  ? 'Sign in with your Google account in the browser that opened. This chat continues once you are signed in.'
+                  : 'Sign in with your ChatGPT account in the browser that opened. This chat continues once you are signed in.'
+            }
+            actionLabel="Open sign-in page"
+            onAction={() => reopenSignIn(agent())}
+            secondaryLabel="Cancel sign-in"
+            onSecondary={() => cancelSignIn(agent())}
+            statusColor="#F59E0B"
+          />
+        )}
       </Match>
       <Match when={agentNeed(s()) === 'signIn'}>
         <SetupCard

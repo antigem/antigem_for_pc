@@ -18,6 +18,7 @@ import { DropZone } from './components/DropZone';
 import { TerminatedDialogHost } from './components/ToolCallCard';
 import { TokenDetailsHost } from './components/TokenDetails';
 import { AccountsDialog } from './components/Accounts';
+import { ClaudeSignInDialog } from './components/ClaudeSignIn';
 import { themePanelOpen, setThemePanelOpen } from './state/settings';
 import { clearToolExpansion } from './components/ToolCallCard';
 import { clearThoughtState } from './components/Thinking';
@@ -131,6 +132,7 @@ export function App() {
       <ArtifactsDrawer />
       <TokenDetailsHost />
       <AccountsDialog onOpenSettings={() => setDrawerOpen(false)} />
+      <ClaudeSignInDialog />
       <ImageViewerHost />
       <DropZone />
       <TerminatedDialogHost />

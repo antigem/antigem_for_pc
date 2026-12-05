@@ -410,6 +410,7 @@ export class CodexBackend implements AgentBackend {
       plan: this.account?.plan ? capitalize(this.account.plan) : null,
       setupPage: 'codex.cli',
       signedOut: st === 'SIGNED_OUT',
+      signIn: this.login ? { url: this.login.url, code: this.login.code } : null,
     };
   }
 
@@ -602,6 +603,7 @@ export class CodexBackend implements AgentBackend {
     this.login = { loginId: id, url, code: str(res, 'userCode') };
     this.opts.openUrl(url);
     this.changed('settings');
+    this.changed('status');
     return deviceCode ? `Enter the code ${this.login.code ?? ''} on the sign-in page` : 'Finish signing in in your browser';
   }
 
@@ -610,6 +612,7 @@ export class CodexBackend implements AgentBackend {
     if (!l) return;
     this.login = null;
     this.changed('settings');
+    this.changed('status');
     await this.client.rpc('account/login/cancel', { loginId: l.loginId }).catch(() => undefined);
   }
 
@@ -2186,7 +2189,10 @@ export class CodexBackend implements AgentBackend {
         void this.refreshAccount();
         break;
       case 'account/login/completed':
-        if (this.login?.loginId === str(p, 'loginId')) this.login = null;
+        if (this.login?.loginId === str(p, 'loginId')) {
+          this.login = null;
+          this.changed('status');
+        }
         if (str(p, 'success') === 'true') {
           this.notify('info', 'Signed in to Codex');
           void this.refreshAccount().then(() => Promise.all([this.loadModels(), this.refreshThreads()]));

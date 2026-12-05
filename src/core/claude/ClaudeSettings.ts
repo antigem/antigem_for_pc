@@ -4,7 +4,7 @@
 // the bridge, with timeouts: a page Claude Code can't serve (not installed, bridge down) says so at once.
 // Every settings.json write re-reads the file first and changes only its own keys.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { ModelGroupView, QuotaWindowView, SettingFormField, SettingItem, SettingsPage, SettingsSection } from '../../../shared/protocol';
+import type { ModelGroupView, QuotaWindowView, SettingFormField, SettingItem, SettingsPage, SettingsSection, SignInProgress } from '../../../shared/protocol';
 import type { AgentSettingsProvider } from '../types';
 import { countdownText } from '../agy/quota';
 import {
@@ -144,6 +144,18 @@ export class ClaudeSettings implements AgentSettingsProvider {
 
   private changed() {
     this.b.changed('settings');
+  }
+
+  /** A sign-in change: the settings page and the chat's sign-in card / dialog both show it. */
+  private loginChanged() {
+    this.b.changed('settings');
+    this.b.changed('status');
+  }
+
+  /** The sign-in under way, for the chat (null when none). */
+  signInProgress(): SignInProgress | null {
+    const l = this.login;
+    return l ? { url: l.automatic_url || null, codeUrl: l.manual_url || null } : null;
   }
 
   private err(e: unknown) {
@@ -1281,7 +1293,7 @@ export class ClaudeSettings implements AgentSettingsProvider {
         if (!r?.success || !r.login) throw new Error(`Sign-in could not start: ${r?.error ?? 'unknown error'}`);
         this.login = r.login;
         this.pollLogin();
-        this.changed();
+        this.loginChanged();
         return;
       }
       case 'claude.signin.open':
@@ -1301,7 +1313,7 @@ export class ClaudeSettings implements AgentSettingsProvider {
         const l = this.login;
         this.stopLogin();
         if (l) await this.b.bridgeSend('DELETE', `/api/claude/auth/login/${encodeURIComponent(l.login_id)}`, undefined, 10_000).catch(() => undefined);
-        this.changed();
+        this.loginChanged();
         return;
       }
     }
@@ -1336,7 +1348,7 @@ export class ClaudeSettings implements AgentSettingsProvider {
           } else if (st.state === 'error') this.b.notify('error', `Claude sign-in failed${st.error ? `: ${st.error}` : ''}`);
           else if (st.state !== 'cancelled') this.b.notify('warning', 'Claude sign-in timed out. Try again from Settings → Claude Code → Account & CLI.');
         }
-        this.changed();
+        this.loginChanged();
       } catch {
         /* keep polling */
       }

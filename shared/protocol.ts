@@ -32,6 +32,18 @@ export interface AgentStatus {
    * page's sign-in button is `<agent>.signin` (agy.signin, claude.signin, codex.signin); sign-out `<agent>.signout`.
    */
   signedOut?: boolean | null;
+  /** A sign-in that is under way (started from the chat or from Settings): the chat shows its progress in place. */
+  signIn?: SignInProgress | null;
+}
+
+/** A sign-in waiting for the browser. */
+export interface SignInProgress {
+  /** The sign-in page (to open it again); null while its address is still coming. */
+  url?: string | null;
+  /** Codex device-code sign-in: the code to type on that page. */
+  code?: string | null;
+  /** Claude Code: the page that shows a code to paste back, for a browser that cannot return to the CLI. */
+  codeUrl?: string | null;
 }
 
 export interface WorkspaceFolder {

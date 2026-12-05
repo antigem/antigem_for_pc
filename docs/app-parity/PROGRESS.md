@@ -7,7 +7,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 | Phase | State | Notes |
 |---|---|---|
-| 0 · Fixes the user hit (subagents, usage/context, sign-in, Antigravity diff bugs) | in progress | |
+| 0 · Fixes the user hit (subagents, usage/context, sign-in, Antigravity diff bugs) | done | VSIX not installed yet |
 | 1 · One bridge | not started | Android rules in 01 |
 | 2 · Chat: Claude | not started | |
 | 3 · Chat: OpenCode + Antigravity | not started | |
@@ -22,9 +22,9 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 ## Phase 0 checklist
 
 - [x] Fixture harness (`dev/fixtures/`, `dev/test-fixtures.ts`): the app's 11 fixtures + built-in extra cases, 16 checks
-- [ ] Claude subagent running state
-- [ ] Claude live context + periodic usage, "updated N min ago"
-- [ ] Sign in on the chat card (Claude / Antigravity / Codex)
+- [x] Claude subagent running state: card ended (task notification / TaskStop / Stop) wins for background ones too, a foreground one only runs inside its turn, an idle live process no longer keeps rows "running", rows recompute on `task_notification` / `background_tasks_changed`, the subagent's own view no longer overrides with the bridge's guess. Live-tested: TaskStop → card TERMINATED, row idle at once
+- [x] Claude context refreshed every minute while a turn runs (usage refresh + "Updated … ago" already existed). Live-tested
+- [x] Sign in from the chat: Claude's sign-in dialog (port of ClaudeLoginDialog: account kind, waiting, code), Antigravity / Codex start in place and the card shows "Finish signing in in your browser" with Open / Cancel; no trip to Settings. `AgentStatus.signIn` carries the progress. Mock-tested (`?mock&empty&signedout=CLAUDE|AGY`); not tested against a real sign-out (would sign the user's account out)
 - [x] Antigravity: signed diffs (`signedDiff`), INVALID → failed with the reason, INTERRUPTED → stopped, no "(lines 0-0)" (CLEARED stays "done" on purpose)
 
 ## Working rules (user, 2026-12-05)
@@ -48,5 +48,6 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Log
 
+- 2026-12-05 · Phase 0 done: subagent state, context refresh, sign-in in the chat. Live test `dev/test-claude-live-state.ts` all pass.
 - 2026-12-05 · Phase 0: fixture harness + Antigravity fixes; `node dist/test-fixtures.js` all 16 checks pass.
 - 2026-12-05 · Study done, plan written (00–06), decisions recorded in 00-README. Nothing built yet.

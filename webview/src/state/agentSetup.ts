@@ -1,6 +1,7 @@
 // What an agent needs before it can chat (install, sign in) and the buttons that do it, the same everywhere: the
 // chat's not-ready card and banner, the composer, the Accounts dialog. As the app: Install starts the install at once
 // and opens the agent's Account & CLI page, where its progress and log show (AgentStatusEntry actions in ChatScreen).
+import { createSignal } from 'solid-js';
 import type { AgentKind } from '@shared/model';
 import type { AgentStatus } from '@shared/protocol';
 import { agentStatus, send } from './store';
@@ -45,14 +46,52 @@ export function installAgent(agent: AgentKind) {
   send({ type: 'settingAction', page, id: 'install' });
 }
 
+/** Claude Code's sign-in dialog (the app's ClaudeLoginDialog), opened by any "Sign in" for Claude. */
+export const [claudeSignInOpen, setClaudeSignInOpen] = createSignal(false);
+
+const action = (agent: AgentKind, id: string, values?: Record<string, string>) =>
+  send({ type: 'settingAction', page: setupPageOf(agent), id, ...(values ? { values } : {}) });
+
 /**
- * Sign in: Antigravity and Codex start the browser sign-in at once; Claude Code first asks which account
- * (subscription or Anthropic Console) on its page. OpenCode has no sign-in of its own (each provider has a key).
+ * Sign in where the button is (no trip to Settings): Antigravity and Codex start the browser sign-in at once and the
+ * card shows its progress; Claude Code opens its dialog, which asks for the account kind first (subscription or
+ * Anthropic Console). OpenCode has no sign-in of its own (each provider has a key): its page opens.
  */
 export function signInAgent(agent: AgentKind) {
-  const page = setupPageOf(agent);
-  openSetupPage(agent);
-  if (agent === 'AGY' || agent === 'CODEX') send({ type: 'settingAction', page, id: `${PREFIX[agent]}.signin` });
+  if (agent === 'CLAUDE') return void setClaudeSignInOpen(true);
+  if (agent === 'OPENCODE') return openSetupPage(agent);
+  if (agentStatus(agent)?.signIn) return reopenSignIn(agent);
+  action(agent, `${PREFIX[agent]}.signin`);
+}
+
+/** A sign-in under way: its page again in the browser. */
+export function reopenSignIn(agent: AgentKind) {
+  if (agent === 'AGY') action(agent, 'agy.signin.open');
+  else if (agent === 'CODEX') action(agent, 'codex.loginOpen');
+  // Claude: its sign-in button opens the running sign-in's page again
+  else if (agent === 'CLAUDE') action(agent, 'claude.signin');
+}
+
+/** Stops a sign-in under way. */
+export function cancelSignIn(agent: AgentKind) {
+  if (agent === 'AGY') action(agent, 'agy.signin.cancel');
+  else if (agent === 'CODEX') action(agent, 'codex.loginCancel');
+  else if (agent === 'CLAUDE') action(agent, 'claude.signin.cancel');
+}
+
+/** Claude Code: starts the sign-in for a Claude subscription ('claudeai') or an Anthropic Console account. */
+export function startClaudeSignIn(method: 'claudeai' | 'console') {
+  action('CLAUDE', 'claude.signin', { method });
+}
+
+/** Claude Code: the page that shows a code to paste (a browser that cannot come back to the CLI). */
+export function openClaudeCodePage() {
+  action('CLAUDE', 'claude.signin.manual');
+}
+
+/** Claude Code: the code from that page. */
+export function submitClaudeCode(code: string) {
+  action('CLAUDE', 'claude.signin.code', { code });
 }
 
 /** Signs the agent out (Antigravity, Claude Code, Codex). */

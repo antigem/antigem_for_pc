@@ -1700,6 +1700,11 @@ export class AgySettings implements AgentSettingsProvider {
 
   // ------------------------------------------------------------------ sign-in
 
+  /** The Google sign-in under way, for the chat (null when none). */
+  signInProgress(): { url: string | null } | null {
+    return this.signingIn ? { url: this.signingIn.url || null } : null;
+  }
+
   private stopSignIn() {
     if (this.loginPoll) clearInterval(this.loginPoll);
     this.loginPoll = null;
@@ -1757,6 +1762,7 @@ export class AgySettings implements AgentSettingsProvider {
             this.signingIn.url = r.loginUrl;
             this.b.openUrl(r.loginUrl);
             this.changed();
+            this.b.notifyStatus();
           }
         }
         const st = await this.hub('GetAuthStatus', {});
