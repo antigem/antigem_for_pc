@@ -1,0 +1,50 @@
+# Progress
+
+Updated after every step. Newest entries on top in the log. Plan: [00-README.md](00-README.md), phases:
+[06-phases.md](06-phases.md).
+
+## Phases
+
+| Phase | State | Notes |
+|---|---|---|
+| 0 · Fixes the user hit (subagents, usage/context, sign-in, Antigravity diff bugs) | not started | |
+| 1 · One bridge | not started | Android rules in 01 |
+| 2 · Chat: Claude | not started | |
+| 3 · Chat: OpenCode + Antigravity | not started | |
+| 4 · Chat: rest of the screen | not started | |
+| 5 · Themes, wallpapers, agent chooser | not started | default theme unchanged |
+| 6 · Per-agent features | not started | |
+| 7 · Pets | not started | |
+| 8 · Teams replaces Crew | not started | |
+| 9 · DeepSeek Harness | not started | |
+| 10 · Finishing | not started | |
+
+## Phase 0 checklist
+
+- [ ] Fixture harness (`dev/fixtures/`, `dev/test-fixtures.ts`)
+- [ ] Claude subagent running state
+- [ ] Claude live context + periodic usage, "updated N min ago"
+- [ ] Sign in on the chat card (Claude / Antigravity / Codex)
+- [ ] Antigravity: signed diffs, INVALID/INTERRUPTED steps, "(lines 0-0)"
+
+## Working rules (user, 2026-12-05)
+
+- Commit each step (no push), with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. VS Code work on branch `app-parity` of antigem-vscode; bridge
+  work on the antiGem repo's current branch (`standalone`).
+- Test the VS Code side as we go (dev server on test ports 1254/1255/1256). **Phone testing at the end**, after all
+  VS Code phases: then run the Android checklist of 01 (debug build, never release).
+- Windows / macOS: no machine here; port the fixes that already work in the VS Code copy and check by reading the code
+  plus a compile for each target.
+- Helper agents: at most 2 at a time.
+
+## Waiting on the user
+
+- Phone test of the shared bridge (after the VS Code phases).
+
+## Open issues found while working
+
+- (none yet)
+
+## Log
+
+- 2026-12-05 · Study done, plan written (00–06), decisions recorded in 00-README. Nothing built yet.
