@@ -256,22 +256,30 @@ function cutHtmlAtLine(html: string, n: number): string {
 // ------------------------------------------------------------------------------------------------ diff
 
 interface DiffLine {
-  type: 'add' | 'del' | 'ctx' | 'hunk' | 'meta';
+  type: 'add' | 'del' | 'ctx' | 'hunk' | 'meta' | 'fold';
   text: string;
   old?: number;
   new?: number;
 }
 
-/** parseUnifiedDiff() from ui/ide/UnifiedDiffViewer.kt */
+/**
+ * parseUnifiedDiff() from ui/ide/UnifiedDiffViewer.kt, with the cards' rules (DiffHighlight.kt diffView): numbers
+ * start at 1 when the diff has no hunk header (Antigravity's signed diffs); "---" / "+++" / "diff --git" lines are file
+ * headers only before the first hunk of a diff that has hunks (a removed "-- comment" line stays a removed line).
+ */
 export function parseUnifiedDiff(diff: string): DiffLine[] {
   if (!diff.trim()) return [];
   const out: DiffLine[] = [];
-  let o = 0;
-  let n = 0;
+  let o = 1;
+  let n = 1;
   const hunk = /^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@(.*)/;
-  for (const raw of diff.split('\n')) {
+  const hasHunks = /^@@ -\d+/m.test(diff);
+  let inHunk = false;
+  const lines = diff.split('\n');
+  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+  for (const raw of lines) {
     if (raw.startsWith('\\')) continue;
-    if (/^(diff --git|index |---|\+\+\+|new file mode|deleted file mode)/.test(raw)) {
+    if (!inHunk && hasHunks && /^(diff --git|index |---|\+\+\+|new file mode|deleted file mode)/.test(raw)) {
       out.push({ type: 'meta', text: raw });
       continue;
     }
@@ -279,31 +287,77 @@ export function parseUnifiedDiff(diff: string): DiffLine[] {
     if (h) {
       o = +h[1] || 1;
       n = +h[2] || 1;
+      inHunk = true;
       out.push({ type: 'hunk', text: raw });
       continue;
     }
     if (raw.startsWith('+')) out.push({ type: 'add', text: raw.substring(1), new: n++ });
     else if (raw.startsWith('-')) out.push({ type: 'del', text: raw.substring(1), old: o++ });
-    else {
-      out.push({ type: 'ctx', text: raw.startsWith(' ') ? raw.substring(1) : raw, old: o > 0 ? o : undefined, new: n > 0 ? n : undefined });
-      if (o > 0) o++;
-      if (n > 0) n++;
-    }
+    else if (raw === '' || raw.startsWith(' ')) out.push({ type: 'ctx', text: raw.substring(1), old: o++, new: n++ });
+    // a file name line ("▸ app.py") and the like: no numbers
+    else out.push({ type: 'meta', text: raw });
   }
   return out;
 }
 
+/**
+ * True when text reads as a unified diff, as the agents' edit cards carry it (DiffHighlight.kt looksLikeUnifiedDiff):
+ * a hunk header, file headers ("--- a/x" + "+++ b/x"), a new file whose every line is "+…", or a diff without hunk
+ * headers whose every line is marked "+", "-" or " " and some of them are changes. Plain file contents are not.
+ */
 export function looksLikeDiff(text: string): boolean {
-  return /^@@ -\d+/m.test(text) || (/^--- /m.test(text) && /^\+\+\+ /m.test(text));
+  if (!text.trim()) return false;
+  if (/^@@ -\d+/m.test(text) || (/^--- /m.test(text) && /^\+\+\+ /m.test(text))) return true;
+  let added = 0;
+  let changed = 0;
+  let other = 0;
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    const c = line[0];
+    if (c === '+') added++;
+    if (c === '+' || c === '-') changed++;
+    else if (c !== ' ') other++;
+  }
+  if (added > 0 && added === text.split('\n').filter((l) => l).length) return true;
+  return other === 0 && changed > 0;
+}
+
+/** Unchanged lines further than this from any change fold into one "⋯ N unchanged lines" row. */
+const DIFF_CONTEXT = 3;
+
+function foldUnchanged(rows: DiffLine[]): DiffLine[] {
+  const changes: number[] = [];
+  rows.forEach((r, i) => (r.type === 'add' || r.type === 'del') && changes.push(i));
+  if (!changes.length) return rows;
+  const keep = rows.map((r) => r.type !== 'ctx');
+  for (const c of changes) for (let i = Math.max(0, c - DIFF_CONTEXT); i <= Math.min(rows.length - 1, c + DIFF_CONTEXT); i++) keep[i] = true;
+  const out: DiffLine[] = [];
+  for (let i = 0; i < rows.length; ) {
+    if (keep[i]) {
+      out.push(rows[i++]);
+      continue;
+    }
+    let j = i;
+    while (j < rows.length && !keep[j]) j++;
+    // one line: just show it
+    if (j - i === 1) out.push(rows[i]);
+    else out.push({ type: 'fold', text: `⋯ ${j - i} unchanged lines` });
+    i = j;
+  }
+  return out;
 }
 
 /** The diff rows of UnifiedDiffViewer (line numbers, +/-/@ gutter, editor diff colors), for tool cards. */
-export function DiffView(props: { diff: string; path?: string }) {
+export function DiffView(props: { diff: string; path?: string; maxRows?: number }) {
   const parsed = createMemo(() => parseUnifiedDiff(props.diff));
   const adds = () => parsed().filter((l) => l.type === 'add').length;
   const dels = () => parsed().filter((l) => l.type === 'del').length;
+  const rows = createMemo(() => {
+    const r = foldUnchanged(parsed());
+    return props.maxRows != null && r.length > props.maxRows ? r.slice(0, props.maxRows) : r;
+  });
   const html = createMemo(() =>
-    parsed()
+    rows()
       .map(
         (l) =>
           `<div class="diff-line ${l.type}"><span class="diff-num">${l.old ?? ''}</span><span class="diff-num">${l.new ?? ''}</span><span class="diff-sign">${

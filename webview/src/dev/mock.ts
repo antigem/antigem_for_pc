@@ -9,6 +9,7 @@ import { createMockSettings } from './mockSettings';
 import { createMockGroups } from './mockGroups';
 import { createMockCrew } from './mockCrew';
 import { mockCheckpointRequest, mockRestorePoints } from './mockCheckpoints';
+import { cardsChat } from './mockCards';
 
 type Post = (m: HostToView) => void;
 
@@ -1013,7 +1014,11 @@ export function startMock(post: Post): (m: ViewToHost) => void {
         setTimeout(sendConversations, 700 * SPEED);
         for (const s of Object.values(models)) post({ type: 'models', state: s });
         if (params.has('empty')) open(null, 'CLAUDE');
-        else {
+        else if (params.has('cards')) {
+          // ?cards: one chat with every kind of tool card (dev/mockCards.ts)
+          const msgs = cardsChat('conv-cards');
+          post({ type: 'chat', conversationId: 'conv-cards', patch: { reset: true, agent: 'CLAUDE', isLoading: false, order: msgs.map((m) => m.id), upserts: msgs } });
+        } else {
           open(MAIN);
           void scenario();
         }

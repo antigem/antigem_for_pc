@@ -75,6 +75,21 @@ export interface ToolCall {
    * Claude: "Background" while a command runs in the foreground, "Stop" for a command running in the background.
    */
   actions?: ToolActionView[] | null;
+  /** Pictures the tool returned (an image read, a screenshot), drawn under the card's header (Models.kt). */
+  images?: ChatAttachment[] | null;
+  /** A file edit that made a new file: the card says "Created file" instead of "Edited file". */
+  createdFile?: boolean;
+  /** How the call was allowed or denied, when the agent records it ("Allowed · config · classifier"). */
+  permission?: string | null;
+  /** The file or folder the tool worked on, as a full path (the card shows it shortened under its header). */
+  filePath?: string | null;
+  /** A file read: the number of the first line of `output` (the card draws line numbers from it). */
+  firstLine?: number | null;
+  /**
+   * Antigravity: the live stream sent this step without its detail (an edit's diff, a read file's text, a picture).
+   * Opening the card asks for that one step in full (`toolDetail`); nothing is read for cards never opened.
+   */
+  detailPending?: boolean;
 }
 
 export interface ToolActionView {
@@ -97,6 +112,27 @@ export interface TokenUsage {
   isEstimated: boolean;
   costUsd?: number | null;
   model?: string | null;
+  /** Thinking tokens, when the agent counts them apart (OpenCode; already part of outputTokens). */
+  reasoningTokens?: number;
+  /** Why the model stopped ("end_turn", "tool_use", "max_tokens"…), when known. */
+  stopReason?: string | null;
+  /** The API requests that made the reply (Claude history). */
+  requestIds?: string[];
+  /** The permission mode the prompt was sent in (Claude: "auto", "acceptEdits", "plan"…). */
+  permissionMode?: string | null;
+  /** What each API call of the reply used, in order, when the reply took more than one. */
+  apiCalls?: ApiCallUsage[];
+}
+
+/** One API call of a reply: its tokens (input without the cache, output, cache read and written). */
+export interface ApiCallUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  requestId?: string | null;
+  /** What the call cost, when the agent says (OpenCode). */
+  cost?: number | null;
 }
 
 export interface ChatAttachment {

@@ -14,9 +14,9 @@ import { EditRestoreLink, RestorePointButton, RestorePointChip } from './Checkpo
 import { checkpointOf } from '../state/checkpoints';
 import { stripMemoryBlocks } from '../state/memory';
 import { Collapse, Dialog, Icon, IconButton } from '../ui/primitives';
-import { compactTokens, formatDuration, shortModelName } from '../util/format';
+import { compactTokens, formatCost, formatDuration, shortModelName } from '../util/format';
 import { copyText, send, state } from '../state/store';
-import { groupAgentSteps, groupStepsMin, showMessageStats, themeMode } from '../theme';
+import { groupAgentSteps, groupStepsMin, showMessageStats, showReplyCost, themeMode } from '../theme';
 import { findRuns, isRunOpen, keepsCard, toggleRun, type Step, type StepRun } from '../state/stepGroups';
 import { StepGroupPill } from './StepGroupPill';
 import { findPathMentions, shortName } from '../util/mentions';
@@ -416,7 +416,7 @@ export function TokenPill(props: { usage: TokenUsage }) {
         background: `color-mix(in srgb, var(--surface-variant) ${dark() ? 45 : 70}%, transparent)`,
         'border-color': `color-mix(in srgb, var(--on-surface) ${dark() ? 12 : 18}%, transparent)`,
       }}
-      title={u().costUsd != null ? `$${u().costUsd!.toFixed(4)}` : undefined}
+      title={u().costUsd != null ? formatCost(u().costUsd!) : undefined}
     >
       <span style={{ color: 'var(--info)' }}>📥 {compactTokens(u().promptTokens)}</span>
       <span style={{ color: 'var(--success)' }}>📤 {compactTokens(u().outputTokens)}</span>
@@ -430,6 +430,10 @@ export function TokenPill(props: { usage: TokenUsage }) {
       </Show>
       <Show when={u().model}>
         <span class="muted model">{shortModelName(u().model!)}</span>
+      </Show>
+      {/* Settings → Appearance → Show cost */}
+      <Show when={showReplyCost() && (u().costUsd ?? 0) > 0}>
+        <span style={{ color: 'var(--accent-teal)', 'font-weight': 700 }}>{formatCost(u().costUsd!)}</span>
       </Show>
       <Show when={u().isEstimated}>
         <span class="est">(est.)</span>

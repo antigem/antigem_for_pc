@@ -28,7 +28,7 @@ import { AgentMark } from './AgentStatus';
 import { hasIcon } from '../ui/iconData';
 import { agentAccent, alpha, stateColor } from '../util/format';
 import { ThemesPage, themeName } from './Themes';
-import { fontScale, groupAgentSteps, groupStepsMin, showMessageStats } from '../theme';
+import { fontScale, groupAgentSteps, groupStepsMin, showMessageStats, showReplyCost } from '../theme';
 import { GemmyPreview, gemmyEnabled, setGemmyEnabled } from './Gemmy';
 import { renderState } from '../state/render';
 import { DOC_PAGE_PREFIX, DocPage } from './DocPage';
@@ -1778,6 +1778,18 @@ function AppearancePage() {
           <MSwitch checked={showMessageStats()} onChange={(v) => setUiPref('showMessageStats', v)} label="Show Message Stats" />
         </div>
       </div>
+      {/* the reply's cost on its stats pill (the details sheet shows it either way) */}
+      <Show when={showMessageStats()}>
+        <div class="settings-card toggle-card" onClick={() => setUiPref('showReplyCost', !showReplyCost())}>
+          <div class="toggle-row">
+            <div class="item-label">
+              <div class="item-title">Show cost</div>
+              <div class="hint">What each reply cost, on its stats (when the agent reports it)</div>
+            </div>
+            <MSwitch checked={showReplyCost()} onChange={(v) => setUiPref('showReplyCost', v)} label="Show cost" />
+          </div>
+        </div>
+      </Show>
       {/* Gemmy: the floating cartoon buddy (on by default; first offered by the one-time "Meet Gemmy" dialog) */}
       <div class="settings-card toggle-card gemmy-card" onClick={() => setGemmyEnabled(!gemmyEnabled())}>
         <div class="toggle-row">

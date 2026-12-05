@@ -525,3 +525,12 @@
   border: 0;
   background: #000;
 }
+
+/* gallery (several pictures of a tool card): "2 / 5" between previous / next */
+.iv-count {
+  min-width: 44px;
+  text-align: center;
+  color: #fff;
+  font-size: calc(12.5 * var(--sp));
+  font-variant-numeric: tabular-nums;
+}

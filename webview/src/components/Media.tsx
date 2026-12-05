@@ -101,11 +101,17 @@ const keyActivate = (fn: (e: Event) => void) => (e: KeyboardEvent) => {
 
 // ------------------------------------------------------------------------------------------------ image viewer
 
-interface ViewerRequest {
+interface ViewerItem {
   src: string | null;
   path: string | null;
   title: string;
+}
+
+interface ViewerRequest extends ViewerItem {
   n: number;
+  /** Several pictures (a tool card's): the viewer swipes through them (ToolPicturesViewer); the fields above = items[index]. */
+  items?: ViewerItem[];
+  index?: number;
 }
 
 const [viewerRequest, setViewerRequest] = createSignal<ViewerRequest | null>(null);
@@ -117,6 +123,24 @@ export function openImageViewer(opts: { src?: string | null; path?: string | nul
   const path = opts.path?.trim() || null;
   if (!src && !path) return;
   setViewerRequest({ src, path, title: opts.title?.trim() ?? '', n: ++viewerN });
+}
+
+/** Opens the viewer on picture `index` of several, with previous / next (arrows, ← →) to swipe through them. */
+export function openImageGallery(items: { src?: string | null; path?: string | null; title?: string | null }[], index: number) {
+  const list = items
+    .map((x) => ({ src: x.src?.trim() || null, path: x.path?.trim() || null, title: x.title?.trim() ?? '' }))
+    .filter((x) => x.src || x.path);
+  if (!list.length) return;
+  const i = Math.min(Math.max(0, index), list.length - 1);
+  setViewerRequest({ ...list[i], items: list, index: i, n: ++viewerN });
+}
+
+/** The gallery's picture `index` (keeps the viewer open, zoom reset by the request change). */
+function showGalleryItem(index: number) {
+  const r = viewerRequest();
+  if (!r?.items?.length) return;
+  const i = (index + r.items.length) % r.items.length;
+  setViewerRequest({ ...r, ...r.items[i], index: i, n: ++viewerN });
 }
 
 const MIN_SCALE = 0.8;
@@ -191,11 +215,21 @@ export function ImageViewerHost() {
   // Escape = Back. On window in the capture phase: it runs before every document listener (the artifacts panel, the
   // accounts dialog… also close on Escape in the capture phase), and stopping it there keeps them open.
   const onKey = (e: KeyboardEvent) => {
-    if (viewerRequest() && e.key === 'Escape') {
+    const r = viewerRequest();
+    if (!r) return;
+    if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       close();
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (r.items?.length ?? 0) > 1) {
+      e.preventDefault();
+      e.stopPropagation();
+      showGalleryItem((r.index ?? 0) + (e.key === 'ArrowLeft' ? -1 : 1));
     }
+  };
+  const gallery = () => {
+    const r = req();
+    return r?.items && r.items.length > 1 ? { at: (r.index ?? 0) + 1, of: r.items.length } : null;
   };
   onMount(() => window.addEventListener('keydown', onKey, true));
   onCleanup(() => {
@@ -349,6 +383,21 @@ export function ImageViewerHost() {
               <Icon name="close" size={24} />
             </button>
             <div class="iv-title">{title() || 'Image Viewer'}</div>
+            <Show when={gallery()}>
+              {(g) => (
+                <>
+                  <button class="iv-btn" title="Previous picture" aria-label="Previous picture" onClick={() => showGalleryItem((req()?.index ?? 0) - 1)}>
+                    <Icon name="chevron_right" size={22} style={{ transform: 'rotate(180deg)' }} />
+                  </button>
+                  <span class="iv-count">
+                    {g().at} / {g().of}
+                  </span>
+                  <button class="iv-btn" title="Next picture" aria-label="Next picture" onClick={() => showGalleryItem((req()?.index ?? 0) + 1)}>
+                    <Icon name="chevron_right" size={22} />
+                  </button>
+                </>
+              )}
+            </Show>
             <Show when={scale() !== 1}>
               <button class="iv-btn iv-btn-reset" title="Reset Zoom" aria-label="Reset Zoom" onClick={resetZoom}>
                 <Icon name="refresh_f" size={18} />

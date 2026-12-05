@@ -131,3 +131,24 @@ export function formatSize(bytes: number): string {
   const kb = bytes / 1024;
   return kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.round(kb)} KB`;
 }
+
+/**
+ * A cost as a reply's footer shows it (MessageBubble.kt formatCost): two decimals, four for a cost under a cent, and
+ * enough for a tiny one to keep its first two digits ("$0.0000031" instead of "$0.0000").
+ */
+export function formatCost(cost: number): string {
+  const decimals = !(cost > 0) || cost >= 0.01 ? 2 : cost >= 0.0001 ? 4 : Math.min(12, Math.max(6, Math.ceil(-Math.log10(cost)) + 1));
+  return '$' + cost.toFixed(decimals);
+}
+
+/**
+ * A cost with all its digits, for the details sheet (formatCostFull): "$0.010135" where the footer says "$0.01". Six
+ * decimals (more for a tiny one), the zeros at the end taken off down to two.
+ */
+export function formatCostFull(cost: number): string {
+  if (!(cost > 0)) return '$0.00';
+  const decimals = Math.min(12, Math.max(6, Math.ceil(-Math.log10(cost)) + 1));
+  const text = cost.toFixed(decimals).replace(/0+$/, '');
+  const shown = text.length - text.indexOf('.') - 1;
+  return '$' + text + '0'.repeat(Math.max(0, 2 - shown));
+}

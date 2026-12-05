@@ -4,6 +4,7 @@ import { createSignal, For, Show } from 'solid-js';
 import type { TokenUsage } from '@shared/model';
 import { BottomSheet, Icon, IconButton, type IconName } from '../ui/primitives';
 import { copyText } from '../state/store';
+import { formatCostFull } from '../util/format';
 
 const [current, setCurrent] = createSignal<{ usage: TokenUsage; title: string } | null>(null);
 const [open, setOpen] = createSignal(false);
@@ -37,6 +38,8 @@ function rows(u: TokenUsage): Row[] {
     { icon: 'download', label: 'Input tokens', value: grouped(u.promptTokens), color: 'var(--info)' },
     { icon: 'upload', label: 'Output tokens', value: grouped(u.outputTokens), color: 'var(--success)' },
   ];
+  // the thinking part of the output, when the agent counts it apart
+  if ((u.reasoningTokens ?? 0) > 0) out.push({ icon: 'psychology', label: 'Thinking (part of output)', value: grouped(u.reasoningTokens!), color: 'var(--success)' });
   if (u.cachedTokens > 0) {
     const pct = u.promptTokens + u.cachedTokens > 0 ? Math.trunc((u.cachedTokens * 100) / (u.promptTokens + u.cachedTokens)) : 0;
     out.push({ icon: 'bolt', label: 'Cache read', value: `${grouped(u.cachedTokens)}  (${pct}% of the input)`, color: 'var(--warning)' });
@@ -47,7 +50,11 @@ function rows(u: TokenUsage): Row[] {
   out.push({ icon: 'functions', label: 'Total', value: grouped(total), color: dim });
   if (u.durationMs > 0) out.push({ icon: 'timer', label: 'Time', value: durationText(u.durationMs), color: dim });
   // the app's icon is Outlined.Paid, which iconData.ts does not have
-  if (u.costUsd != null && u.costUsd > 0) out.push({ icon: 'paid', label: 'Cost', value: `$${u.costUsd.toFixed(4)}`, color: 'var(--accent-teal)' });
+  if (u.costUsd != null && u.costUsd > 0) out.push({ icon: 'paid', label: 'Cost', value: formatCostFull(u.costUsd), color: 'var(--accent-teal)' });
+  // how the reply ended and was made (Claude history): plain rows, like Total and Time
+  if (u.stopReason?.trim()) out.push({ icon: 'rule', label: 'Stop reason', value: u.stopReason, color: dim });
+  if (u.permissionMode?.trim()) out.push({ icon: 'shield', label: 'Permission mode', value: u.permissionMode, color: dim });
+  if (u.requestIds?.length) out.push({ icon: 'api', label: 'API requests', value: `${u.requestIds.length} · ${u.requestIds[u.requestIds.length - 1]}`, color: dim });
   return out;
 }
 
@@ -106,6 +113,37 @@ export function TokenDetailsHost() {
                   )}
                 </For>
               </div>
+
+              {/* each API call of the reply (a reply that ran tools made several) */}
+              <Show when={(u().apiCalls?.length ?? 0) > 1}>
+                <div class="tud-card tud-calls">
+                  <div class="tud-calls-title">Each API call ({u().apiCalls!.length})</div>
+                  <For each={u().apiCalls}>
+                    {(c, i) => (
+                      <>
+                        <Show when={i() > 0}>
+                          <div class="tud-divider" />
+                        </Show>
+                        <div class="tud-call">
+                          <span class="tud-call-n">#{i() + 1}</span>
+                          <span style={{ color: 'var(--info)' }}>📥 {grouped(c.input)}</span>
+                          <span style={{ color: 'var(--success)' }}>📤 {grouped(c.output)}</span>
+                          <Show when={c.cacheRead > 0}>
+                            <span style={{ color: 'var(--warning)' }}>⚡ {grouped(c.cacheRead)}</span>
+                          </Show>
+                          <Show when={c.cacheWrite > 0}>
+                            <span class="tud-call-dim">💾 {grouped(c.cacheWrite)}</span>
+                          </Show>
+                          <span class="flex1" />
+                          <Show when={(c.cost ?? 0) > 0}>
+                            <span class="tud-call-cost">{formatCostFull(c.cost!)}</span>
+                          </Show>
+                        </div>
+                      </>
+                    )}
+                  </For>
+                </div>
+              </Show>
             </div>
           );
         }}

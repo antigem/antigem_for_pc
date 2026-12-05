@@ -170,5 +170,8 @@ export const groupStepsMin = () => {
 /** Settings → Appearance → Show Message Stats (on by default): the token / cache / time pill under each reply. */
 export const showMessageStats = () => uiPrefs()?.showMessageStats !== false;
 
+/** Settings → Appearance → Show cost (off by default, ReplyCostSetting.kt): the stats pill also shows what the reply cost. */
+export const showReplyCost = () => uiPrefs()?.showReplyCost === true;
+
 /** Which limit the composer's model pill shows: '5h' (default) or '7d' (Settings in the model picker). */
 export const quotaPillWindow = () => (uiPrefs()?.quotaPillWindow === '7d' ? '7d' : '5h');

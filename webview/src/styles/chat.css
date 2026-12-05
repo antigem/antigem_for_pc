@@ -782,6 +782,152 @@
   white-space: pre;
 }
 
+/* the app's card parts (AgentToolCallCard.kt / ToolOutputText.kt / ToolPictures.kt) */
+.tool-pics {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  margin: 0 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: calc(10 * var(--sp));
+  font-weight: 700;
+  color: var(--on-surface-variant);
+  background: color-mix(in srgb, var(--on-surface-variant) 12%, transparent);
+}
+.tool-out-cmdwrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.tool-out-cmdwrap .tool-out-cmd {
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+.tool-path {
+  cursor: pointer;
+}
+.tool-path-dir {
+  font-weight: 400;
+  color: gray;
+}
+.tool-out-note {
+  margin-bottom: 4px;
+  font-size: calc(10.5 * var(--sp));
+  color: gray;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-fold {
+  margin-top: 6px;
+  padding: 4px 0;
+  border-radius: 6px;
+  font-size: calc(11 * var(--sp));
+  font-weight: 700;
+  color: var(--primary);
+}
+.tool-fold:hover {
+  text-decoration: underline;
+}
+.tool-out-cmdwrap .tool-fold {
+  margin-top: 2px;
+  opacity: 0.75;
+}
+.tool-out-text.numbered {
+  white-space: normal;
+}
+.tool-num-row {
+  white-space: pre;
+  min-width: max-content;
+}
+.tool-num {
+  color: gray;
+  user-select: none;
+}
+.tool-pictures {
+  margin-bottom: 8px;
+}
+.tp-folder {
+  margin-bottom: 4px;
+  font-size: calc(10.5 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface-variant) 70%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.tp-cell {
+  min-width: 0;
+}
+.tp-pic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 110px;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--on-surface) 10%, transparent);
+  background: var(--editor-bg);
+  cursor: zoom-in;
+}
+.tp-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tp-pic.whole {
+  height: auto;
+  min-height: 72px;
+  max-height: 340px;
+  border-radius: 12px;
+}
+.tp-pic.whole img {
+  height: auto;
+  max-height: 340px;
+  object-fit: contain;
+}
+.tp-name {
+  margin-top: 2px;
+  font-size: calc(10 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface-variant) 70%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-more {
+  width: 100%;
+  height: 110px;
+  border-radius: 10px;
+  font-size: calc(18 * var(--sp));
+  font-weight: 700;
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 10%, var(--editor-bg));
+}
+.tp-missing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 110px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: calc(11 * var(--sp));
+  color: gray;
+  background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+}
+.tp-missing.whole {
+  height: 72px;
+}
+
 /* diff rows (UnifiedDiffViewer) */
 .diff {
   border-radius: 6px;
@@ -831,6 +977,11 @@
 .diff-line.meta {
   background: var(--editor-panel);
   color: var(--editor-muted);
+}
+/* "⋯ N unchanged lines" (DiffHighlight.kt diffView's FOLD rows) */
+.diff-line.fold {
+  color: var(--editor-muted);
+  font-style: italic;
 }
 .diff-num {
   width: 34px;
