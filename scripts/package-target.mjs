@@ -46,8 +46,9 @@ for (const f of fs.readdirSync(binDir)) {
 // (agy_ide_bridge, one source for the phone, servers and VS Code): copy it in for packaging, without builds or logs.
 const bridgeSrc = path.resolve(process.env.ANTIGEM_BRIDGE_SRC || path.join(root, '..', 'agy_ide_bridge'));
 const bridgeCopy = path.join(root, 'bridge');
-const copiedBridge = !fs.existsSync(bridgeCopy) && fs.existsSync(path.join(bridgeSrc, 'main.go'));
+const copiedBridge = !fs.existsSync(path.join(bridgeCopy, 'main.go')) && fs.existsSync(path.join(bridgeSrc, 'main.go'));
 if (copiedBridge) {
+  fs.rmSync(bridgeCopy, { recursive: true, force: true });
   fs.cpSync(bridgeSrc, bridgeCopy, {
     recursive: true,
     filter: (src) => {
