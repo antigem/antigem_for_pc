@@ -1,0 +1,308 @@
+{
+ "items": [
+  {
+   "id": "msg_u1",
+   "type": "user",
+   "time": {
+    "created": 1000
+   },
+   "text": "P2a fixture: OpenCode metadata"
+  },
+  {
+   "id": "msg_a1",
+   "type": "assistant",
+   "time": {
+    "created": 1001,
+    "completed": 3000
+   },
+   "model": {
+    "id": "ds-v4.1-flash",
+    "providerID": "sail"
+   },
+   "agent": "build",
+   "cost": 0.001,
+   "tokens": {
+    "input": 50,
+    "output": 5,
+    "reasoning": 0,
+    "cache": {
+     "read": 0,
+     "write": 0
+    }
+   },
+   "content": [
+    {
+     "type": "tool",
+     "id": "e1",
+     "name": "edit",
+     "state": {
+      "status": "completed",
+      "input": {
+       "path": "/tmp/p2a/app.py",
+       "oldString": "x = 1",
+       "newString": "x = 2"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Edited app.py (1 replacement)"
+       }
+      ],
+      "metadata": {
+       "files": [
+        {
+         "file": "app.py",
+         "patch": "Index: app.py\n===================================================================\n--- app.py\n+++ app.py\n@@ -1,3 +1,3 @@\n import os\n-x = 1\n+x = 2\n print(x)\n",
+         "status": "modified",
+         "additions": 1,
+         "deletions": 1
+        }
+       ],
+       "truncated": false
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "e2",
+     "name": "apply_patch",
+     "state": {
+      "status": "completed",
+      "input": {
+       "patchText": "..."
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Applied patch to 2 files"
+       }
+      ],
+      "metadata": {
+       "files": [
+        {
+         "file": "app.py",
+         "patch": "Index: app.py\n===================================================================\n--- app.py\n+++ app.py\n@@ -1,3 +1,3 @@\n import os\n-x = 1\n+x = 2\n print(x)\n"
+        },
+        {
+         "file": "b.txt",
+         "patch": "Index: b.txt\n===================================================================\n--- b.txt\n+++ b.txt\n@@ -1,1 +1,2 @@\n keep\n+added\n"
+        }
+       ],
+       "truncated": false
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "w1",
+     "name": "write",
+     "state": {
+      "status": "completed",
+      "input": {
+       "path": "/tmp/p2a/STATE.md",
+       "content": "# STATE\n\nGoal: test the cards.\n"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Created file successfully: STATE.md"
+       }
+      ],
+      "metadata": {
+       "truncated": false
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "s1",
+     "name": "shell",
+     "state": {
+      "status": "completed",
+      "input": {
+       "command": "sleep 999"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "(no output)"
+       },
+       {
+        "type": "text",
+        "text": "Exit code: 143 (SIGTERM)"
+       }
+      ],
+      "metadata": {
+       "status": "completed",
+       "truncated": false,
+       "signal": "SIGTERM"
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "s2",
+     "name": "shell",
+     "state": {
+      "status": "completed",
+      "input": {
+       "command": "python3 -m http.server",
+       "background": true
+      },
+      "content": [],
+      "metadata": {
+       "status": "running",
+       "truncated": false,
+       "shellID": "sh_p2a_fixture_01",
+       "pid": 4242
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "x1",
+     "name": "execute",
+     "state": {
+      "status": "completed",
+      "input": {
+       "code": "import fs from 'fs'"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Error: Cannot import \"fs\": it isn't available here."
+       }
+      ],
+      "metadata": {
+       "toolCalls": [
+        {
+         "tool": "read",
+         "status": "completed"
+        },
+        {
+         "tool": "jarvis_mcp.update",
+         "status": "error"
+        }
+       ],
+       "error": true,
+       "truncated": false
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "rd1",
+     "name": "read",
+     "state": {
+      "status": "completed",
+      "input": {
+       "filePath": "/tmp/p2a/big.html"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Read file /tmp/p2a/big.html, lines 1-3\n1: <html>\n2: \u2026\n3: </html>"
+       }
+      ],
+      "metadata": {
+       "truncated": true,
+       "outputPath": "/data/opencode/tool-output/tool_p2a_fixture"
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "rd2",
+     "name": "read",
+     "state": {
+      "status": "completed",
+      "input": {
+       "filePath": "/tmp/p2a/green.png"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Image read successfully"
+       },
+       {
+        "type": "file",
+        "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAAAs0lEQVR42u3ZsQ0AIQwEQZdIJRTm6iiBEnDiAJjXx5aYbHUxch7/VfhevROAAAECBAgQIECAAAEC1AD08+MrdwABAgQIECBAgAABAgSoA0isqnlAgAABAgQIECBAgADZxdQ8IECAAAECBAgQIECA7GJiFRAgQIAAAQIECBAgQIDsYmoeECBAgAABAgQIECBAdjE1DwgQIECAAAECBAgQIEB2MTUPCBAgQIAAAQIECBCgS+5seVT0Zr0h1bMAAAAASUVORK5CYII=",
+        "mime": "image/png",
+        "name": "/tmp/p2a/green.png"
+       }
+      ],
+      "metadata": {
+       "truncated": false
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "f1",
+     "name": "mcp_demo_flaky",
+     "state": {
+      "status": "error",
+      "input": {
+       "q": "x"
+      },
+      "content": [],
+      "metadata": {}
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    }
+   ]
+  },
+  {
+   "id": "msg_idle",
+   "type": "idle",
+   "time": {
+    "created": 3001
+   },
+   "outcome": "succeeded"
+  }
+ ]
+}

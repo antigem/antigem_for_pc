@@ -1,0 +1,201 @@
+{
+ "steps": [
+  {
+   "type": "CORTEX_STEP_TYPE_USER_INPUT",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "user_input": {
+    "query": "P3 fixture: Antigravity step types"
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_TASK_BOUNDARY",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "task_boundary": {
+    "task_name": "Refactor the parser",
+    "task_status": "In progress",
+    "task_summary": "Splitting the parser into modules."
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "ephemeral_message": {
+    "content": "internal reminder (must NOT show)"
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_COMMAND_STATUS",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "command_status": {
+    "command_id": "cmd-7",
+    "status": "CORTEX_STEP_STATUS_DONE",
+    "combined": "tests: 42 passed",
+    "exit_code": 0
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_SEND_COMMAND_INPUT",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "send_command_input": {
+    "command_id": "cmd-7",
+    "input": "q\n",
+    "output": {
+     "full": "bye"
+    },
+    "exit_code": 0
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_READ_TERMINAL",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "read_terminal": {
+    "process_id": "1234",
+    "name": "dev server",
+    "contents": "listening on :8080"
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_VIEW_FILE_OUTLINE",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "view_file_outline": {
+    "absolute_path_uri": "file:///tmp/p3/parser.kt",
+    "outline_items": [
+     "class Parser",
+     "fun parse()",
+     "fun tokenize()"
+    ]
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_FILE_CHANGE",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "file_change": {
+    "absolute_path_uri": "file:///tmp/p3/new_module.kt",
+    "file_change_type": "FILE_CHANGE_TYPE_CREATE",
+    "diff": {
+     "unified_diff": {
+      "lines": [
+       {
+        "text": "package p3",
+        "type": "UNIFIED_DIFF_LINE_TYPE_INSERT"
+       },
+       {
+        "text": "",
+        "type": "UNIFIED_DIFF_LINE_TYPE_INSERT"
+       },
+       {
+        "text": "fun hello() = \"hi\"",
+        "type": "UNIFIED_DIFF_LINE_TYPE_INSERT"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_FILE_CHANGE",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "file_change": {
+    "absolute_path_uri": "file:///tmp/p3/parser.kt",
+    "file_change_type": "FILE_CHANGE_TYPE_EDIT",
+    "diff": {
+     "unified_diff": {
+      "lines": [
+       {
+        "text": "class Parser {",
+        "type": "UNIFIED_DIFF_LINE_TYPE_UNCHANGED"
+       },
+       {
+        "text": "    val x = 1",
+        "type": "UNIFIED_DIFF_LINE_TYPE_DELETE"
+       },
+       {
+        "text": "    val x = 2",
+        "type": "UNIFIED_DIFF_LINE_TYPE_INSERT"
+       },
+       {
+        "text": "}",
+        "type": "UNIFIED_DIFF_LINE_TYPE_UNCHANGED"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_INVOKE_SUBAGENT",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "invoke_subagent": {
+    "subagent_name": "researcher",
+    "prompt": "Find the slow test.",
+    "subagents": [
+     {
+      "type_name": "research",
+      "role": "Test detective"
+     }
+    ],
+    "results": [
+     {
+      "conversation_id": "11111111-2222-3333-4444-555555555555"
+     }
+    ]
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_SYSTEM_MESSAGE",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "system_message": {
+    "message": "Command exited with code 0.\nAll 42 tests passed.",
+    "agent_message": {
+     "sender": "task-3",
+     "content": "done"
+    }
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_SYSTEM_MESSAGE",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "system_message": {
+    "message": "The slow test is test_big_fixture (12s).",
+    "agent_message": {
+     "sender": "Test detective",
+     "source_metadata": {
+      "conversation_id": "11111111-2222-3333-4444-555555555555"
+     }
+    }
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_WAIT",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "wait": {
+    "duration_ms": 5000
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_NOTIFY_USER",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "notify_user": {
+    "notification_content": "Please review the new module.",
+    "review_absolute_uris": [
+     "file:///tmp/p3/new_module.kt"
+    ]
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_CODE_ACKNOWLEDGEMENT",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "code_acknowledgement": {
+    "is_accept": true,
+    "written_feedback": "Looks good."
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "planner_response": {
+    "response": "Footnotes and diff blocks:\n\nThe cache helps[^cache] and so does batching[^2].\n\n```diff\ndiff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,2 @@\n-x = 1\n+x = 2\n print(x)\n```\n\n[^cache]: Cached tokens cost less.\n[^2]: Several requests in one call.\n    (continued on an indented line)"
+   }
+  }
+ ]
+}

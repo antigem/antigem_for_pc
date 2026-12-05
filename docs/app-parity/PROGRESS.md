@@ -7,7 +7,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 | Phase | State | Notes |
 |---|---|---|
-| 0 · Fixes the user hit (subagents, usage/context, sign-in, Antigravity diff bugs) | not started | |
+| 0 · Fixes the user hit (subagents, usage/context, sign-in, Antigravity diff bugs) | in progress | |
 | 1 · One bridge | not started | Android rules in 01 |
 | 2 · Chat: Claude | not started | |
 | 3 · Chat: OpenCode + Antigravity | not started | |
@@ -21,11 +21,11 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Phase 0 checklist
 
-- [ ] Fixture harness (`dev/fixtures/`, `dev/test-fixtures.ts`)
+- [x] Fixture harness (`dev/fixtures/`, `dev/test-fixtures.ts`): the app's 11 fixtures + built-in extra cases, 16 checks
 - [ ] Claude subagent running state
 - [ ] Claude live context + periodic usage, "updated N min ago"
 - [ ] Sign in on the chat card (Claude / Antigravity / Codex)
-- [ ] Antigravity: signed diffs, INVALID/INTERRUPTED steps, "(lines 0-0)"
+- [x] Antigravity: signed diffs (`signedDiff`), INVALID → failed with the reason, INTERRUPTED → stopped, no "(lines 0-0)" (CLEARED stays "done" on purpose)
 
 ## Working rules (user, 2026-12-05)
 
@@ -43,8 +43,10 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Open issues found while working
 
-- (none yet)
+- `dev/test-claude.ts(64,41)` has a type error from before this work (TS2366); `tsc -p tsconfig.json` reports it. Not
+  touched.
 
 ## Log
 
+- 2026-12-05 · Phase 0: fixture harness + Antigravity fixes; `node dist/test-fixtures.js` all 16 checks pass.
 - 2026-12-05 · Study done, plan written (00–06), decisions recorded in 00-README. Nothing built yet.

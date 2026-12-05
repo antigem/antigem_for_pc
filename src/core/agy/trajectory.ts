@@ -63,6 +63,10 @@ const S = {
   ERROR: 'CORTEX_STEP_STATUS_ERROR',
   WAITING: 'CORTEX_STEP_STATUS_WAITING',
   CANCELED: 'CORTEX_STEP_STATUS_CANCELED',
+  /** A call the hub could not run (unknown tool, arguments that are not valid JSON). */
+  INVALID: 'CORTEX_STEP_STATUS_INVALID',
+  /** Stopped while it ran (the user pressed Stop, the run ended). */
+  INTERRUPTED: 'CORTEX_STEP_STATUS_INTERRUPTED',
   PENDING: 'CORTEX_STEP_STATUS_PENDING',
   GENERATING: 'CORTEX_STEP_STATUS_GENERATING',
   QUEUED: 'CORTEX_STEP_STATUS_QUEUED',
@@ -71,6 +75,19 @@ const S = {
   UNSPECIFIED: 'CORTEX_STEP_STATUS_UNSPECIFIED',
 };
 const T = (s: string) => `CORTEX_STEP_TYPE_${s}`;
+
+/**
+ * The hub's unified_diff lines as diff text: each line gets its +/-/space mark from its `type` (the line text has none),
+ * unless the texts already carry the marks (TrajectoryEngine.kt signedDiff).
+ */
+export function signedDiff(lines: any[] | null | undefined): string {
+  if (!lines?.length) return '';
+  const mark = (t: unknown) =>
+    t === 'UNIFIED_DIFF_LINE_TYPE_INSERT' ? '+' : t === 'UNIFIED_DIFF_LINE_TYPE_DELETE' ? '-' : t === 'UNIFIED_DIFF_LINE_TYPE_UNCHANGED' ? ' ' : null;
+  const typed = lines.filter((l) => mark(l?.type) != null);
+  const alreadyMarked = typed.length > 0 && typed.every((l) => String(l.text ?? '').startsWith(mark(l.type)!));
+  return lines.map((l) => (alreadyMarked ? String(l.text ?? '') : (mark(l?.type) ?? '') + String(l?.text ?? ''))).join('\n');
+}
 
 /** manage_task → Manage task (a tool agy did not title itself). */
 const prettyToolName = (n: string) => {
@@ -1018,10 +1035,7 @@ export class TrajectoryEngine {
     const mcp = step.mcp_tool;
     const askQ = step.ask_question;
     const summary = nonBlank(meta?.tool_summary);
-    const diffOf = () => {
-      const lines = codeAct?.action_result?.edit?.diff?.unified_diff?.lines;
-      return lines?.length ? lines.map((l: any) => l.text ?? '').join('\n') : '';
-    };
+    const diffOf = () => signedDiff(codeAct?.action_result?.edit?.diff?.unified_diff?.lines);
 
     let command = '';
     let output = '';
@@ -1042,8 +1056,10 @@ export class TrajectoryEngine {
       case 'view_file': {
         const p = stripFile(args.AbsolutePath ?? viewF?.absolute_path_uri ?? '');
         const fileName = baseName(p);
-        const start = args.StartLine ? Number(args.StartLine) : viewF?.start_line;
-        const end = args.EndLine ? Number(args.EndLine) : viewF?.end_line;
+        // 0 is an unset proto field, not a line ("checker.png (lines 0-0)")
+        const pos = (v: unknown) => (Number(v) > 0 ? Number(v) : undefined);
+        const start = args.StartLine ? Number(args.StartLine) : pos(viewF?.start_line);
+        const end = args.EndLine ? Number(args.EndLine) : pos(viewF?.end_line);
         const range = start != null && end != null ? ` (lines ${start}-${end})` : end != null ? ` (lines 1-${end})` : '';
         command = fileName ? `${fileName}${range}` : (summary ?? 'view_file');
         output = nonBlank(viewF?.content) ?? (fullOutputUri ? `[File content at ${fullOutputUri}]` : '');
@@ -1230,6 +1246,14 @@ export class TrajectoryEngine {
     }
     if (!command.trim()) command = nonBlank(meta?.tool_action) ?? summary ?? rawName;
 
+    // a call the hub could not run (unknown tool, arguments that are not valid JSON): say so instead of "no output"
+    if (!output.trim() && step.status === S.INVALID) {
+      const call = nonBlank(mcp?.tool_call?.invalid_json_err) || nonBlank(mcp?.tool_call?.invalid_json_str) ? mcp.tool_call : meta?.tool_call;
+      const err = nonBlank(call?.invalid_json_err);
+      const raw = nonBlank(call?.invalid_json_str);
+      output = err ?? (raw ? `The hub could not read this call's arguments:\n${raw}` : '(The hub could not run this call: unknown tool or bad arguments)');
+    }
+
     const responded = this.userRespondedStepIndices.has(stepIndex);
     let status: string;
     switch (step.status) {
@@ -1239,8 +1263,13 @@ export class TrajectoryEngine {
         status = 'SUCCESS';
         break;
       case S.ERROR:
+      case S.INVALID:
         this.userRespondedStepIndices.delete(stepIndex);
         status = 'FAILED';
+        break;
+      case S.INTERRUPTED:
+        this.userRespondedStepIndices.delete(stepIndex);
+        status = 'TERMINATED';
         break;
       case S.CANCELED: {
         this.userRespondedStepIndices.delete(stepIndex);

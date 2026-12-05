@@ -1,0 +1,219 @@
+{
+ "items": [
+  {
+   "id": "msg_u1",
+   "type": "user",
+   "time": {
+    "created": 1000
+   },
+   "text": "P1 fixture: OpenCode tools"
+  },
+  {
+   "id": "msg_a1",
+   "type": "assistant",
+   "time": {
+    "created": 1001,
+    "completed": 2000
+   },
+   "model": {
+    "id": "ds-v4.1-flash",
+    "providerID": "sail"
+   },
+   "agent": "build",
+   "cost": 0.0042,
+   "tokens": {
+    "input": 100,
+    "output": 10,
+    "reasoning": 30,
+    "cache": {
+     "read": 500,
+     "write": 0
+    }
+   },
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "Try each tool."
+    },
+    {
+     "type": "tool",
+     "id": "c1",
+     "name": "shell",
+     "state": {
+      "status": "completed",
+      "input": {
+       "command": "grep nothing file"
+      },
+      "content": [],
+      "metadata": {
+       "exit": 1
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "c2",
+     "name": "subagent",
+     "state": {
+      "status": "completed",
+      "input": {
+       "agent": "explore",
+       "description": "Explore project structure",
+       "prompt": "go"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "working in background"
+       }
+      ],
+      "metadata": {
+       "sessionID": "ses_child",
+       "status": "running"
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "c3",
+     "name": "skill",
+     "state": {
+      "status": "completed",
+      "input": {
+       "id": "frontend-design"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "# Frontend Design"
+       }
+      ],
+      "metadata": {
+       "name": "frontend-design"
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "c4",
+     "name": "execute",
+     "state": {
+      "status": "completed",
+      "input": {
+       "code": "await tools.x()"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ],
+      "metadata": {
+       "error": true,
+       "toolCalls": []
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "c5",
+     "name": "todowrite",
+     "state": {
+      "status": "completed",
+      "input": {
+       "todos": [
+        {
+         "content": "a",
+         "status": "completed"
+        },
+        {
+         "content": "b",
+         "status": "pending"
+        }
+       ]
+      },
+      "content": [],
+      "metadata": {}
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "c6",
+     "name": "generate_image",
+     "state": {
+      "status": "completed",
+      "input": {
+       "prompt": "a cat",
+       "path": "/tmp/cat.png"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Image job started."
+       }
+      ],
+      "metadata": {
+       "jobID": "j1"
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "tool",
+     "id": "c7",
+     "name": "read",
+     "state": {
+      "status": "error",
+      "input": {
+       "path": "/nope.txt"
+      },
+      "content": [],
+      "metadata": {},
+      "error": {
+       "type": "tool.execution",
+       "message": "File not found: /nope.txt"
+      }
+     },
+     "time": {
+      "created": 1000,
+      "ran": 1010,
+      "completed": 1500
+     }
+    },
+    {
+     "type": "text",
+     "text": "Ran the OpenCode tool set."
+    }
+   ]
+  }
+ ]
+}

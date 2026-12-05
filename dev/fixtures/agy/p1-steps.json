@@ -1,0 +1,109 @@
+{
+ "steps": [
+  {
+   "type": "CORTEX_STEP_TYPE_USER_INPUT",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "user_input": {
+    "query": "P1 fixture: Antigravity tool steps"
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "planner_response": {
+    "thinking": "Run the tools.",
+    "response": ""
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_GENERIC",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "metadata": {
+    "tool_call": {
+     "name": "read_file"
+    }
+   },
+   "generic": {
+    "args": {
+     "Path": "/tmp/notes.txt"
+    },
+    "result": {
+     "result": "1: line one\n2: line two"
+    }
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_GENERIC",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "metadata": {
+    "tool_call": {
+     "name": "run_workflow"
+    }
+   },
+   "generic": {
+    "args": {
+     "Description": "Quick check"
+    },
+    "result": {
+     "result": "Command exited with code 3.\n\nCommand output:\nboom"
+    }
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_GENERIC",
+   "status": "CORTEX_STEP_STATUS_ERROR",
+   "metadata": {
+    "tool_call": {
+     "name": "manage_task"
+    }
+   },
+   "generic": {
+    "args": {
+     "Action": "kill"
+    }
+   },
+   "error": {
+    "user_error_message": "Tool failed",
+    "short_error": "cannot kill task: task is not running"
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_GENERIC",
+   "status": "CORTEX_STEP_STATUS_INVALID",
+   "metadata": {
+    "tool_call": {
+     "name": "call_mcp_tool"
+    }
+   },
+   "generic": {
+    "args": {
+     "ServerName": "browser_mcp"
+    }
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_GENERIC",
+   "status": "CORTEX_STEP_STATUS_INTERRUPTED",
+   "metadata": {
+    "tool_call": {
+     "name": "invoke_subagent"
+    }
+   },
+   "generic": {
+    "args": {
+     "TypeName": "helper"
+    },
+    "result": {
+     "result": "Created the following subagent"
+    }
+   }
+  },
+  {
+   "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+   "status": "CORTEX_STEP_STATUS_DONE",
+   "planner_response": {
+    "response": "Read worked, the workflow exited 3, kill failed, one call was invalid and one was interrupted."
+   }
+  }
+ ]
+}

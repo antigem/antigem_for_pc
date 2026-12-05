@@ -1,0 +1,230 @@
+{
+ "items": [
+  {
+   "id": "msg_ms",
+   "type": "model-switched",
+   "time": {
+    "created": 1500
+   },
+   "model": {
+    "id": "deepseek-v4.1-flash",
+    "providerID": "nano-gpt"
+   },
+   "previous": {
+    "id": "ds-v4.1-flash",
+    "providerID": "sail"
+   }
+  },
+  {
+   "id": "msg_u1",
+   "type": "user",
+   "time": {
+    "created": 2000
+   },
+   "text": "P3 fixture: OpenCode notices and links"
+  },
+  {
+   "id": "msg_a1",
+   "type": "assistant",
+   "time": {
+    "created": 2001,
+    "completed": 2700
+   },
+   "model": {
+    "id": "deepseek-v4.1-flash",
+    "providerID": "nano-gpt"
+   },
+   "agent": "build",
+   "cost": 0.0123,
+   "tokens": {
+    "input": 300,
+    "output": 40,
+    "reasoning": 120,
+    "cache": {
+     "read": 1000,
+     "write": 20
+    }
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Starting a subagent and a background shell."
+    },
+    {
+     "type": "tool",
+     "id": "sa1",
+     "name": "subagent",
+     "state": {
+      "status": "completed",
+      "input": {
+       "agent": "explore",
+       "description": "Explore project structure",
+       "prompt": "look"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "The subagent is working in the background (sessionID: ses_child_p3)."
+       }
+      ],
+      "metadata": {
+       "sessionID": "ses_child_p3",
+       "status": "running"
+      }
+     },
+     "time": {
+      "created": 2000,
+      "ran": 2010,
+      "completed": 2600
+     }
+    },
+    {
+     "type": "tool",
+     "id": "sh1",
+     "name": "shell",
+     "state": {
+      "status": "completed",
+      "input": {
+       "command": "npm run dev",
+       "background": true
+      },
+      "content": [],
+      "metadata": {
+       "status": "running",
+       "shellID": "sh_p3_dev"
+      }
+     },
+     "time": {
+      "created": 2000,
+      "ran": 2010,
+      "completed": 2600
+     }
+    }
+   ]
+  },
+  {
+   "id": "msg_syn1",
+   "type": "synthetic",
+   "time": {
+    "created": 3000
+   },
+   "description": "npm run dev",
+   "metadata": {
+    "source": "shell",
+    "shellID": "sh_p3_dev",
+    "jobID": "sh_p3_dev",
+    "state": "completed",
+    "truncated": false,
+    "signal": "SIGTERM"
+   },
+   "text": "<background-result kind=\"shell\" id=\"sh_p3_dev\" state=\"completed\" command=\"npm run dev\">\nready on :3000\n\nExit code: 143 (SIGTERM)\n</background-result>"
+  },
+  {
+   "id": "msg_syn2",
+   "type": "synthetic",
+   "time": {
+    "created": 3100
+   },
+   "description": "Explore project structure",
+   "metadata": {
+    "source": "subagent",
+    "childID": "ses_child_p3",
+    "agent": "Explore",
+    "state": "completed"
+   },
+   "text": "<background-result kind=\"subagent\" sessionID=\"ses_child_p3\" state=\"completed\">\n**Top level:** 3 apps, 1 library.\n</background-result>"
+  },
+  {
+   "id": "msg_syn3",
+   "type": "synthetic",
+   "time": {
+    "created": 3150
+   },
+   "description": "Image generation",
+   "metadata": {
+    "source": "generate_image",
+    "jobID": "image_p3",
+    "state": "error"
+   },
+   "text": "<background-result kind=\"image\" id=\"image_p3\" state=\"error\">\nImage request failed: insufficient credits\n</background-result>"
+  },
+  {
+   "id": "msg_sys1",
+   "type": "system",
+   "time": {
+    "created": 3200
+   },
+   "metadata": {
+    "notice": "instructions",
+    "instructionSources": [
+     "core/date"
+    ]
+   },
+   "text": "Today's date is now: Mon Nov 30 2026",
+   "description": "Instructions updated: core/date (must NOT show)"
+  },
+  {
+   "id": "msg_as",
+   "type": "agent-switched",
+   "time": {
+    "created": 3300
+   },
+   "agent": "plan",
+   "previous": "build"
+  },
+  {
+   "id": "msg_u2",
+   "type": "user",
+   "time": {
+    "created": 4000
+   },
+   "text": "Summarise, please"
+  },
+  {
+   "id": "msg_a2",
+   "type": "assistant",
+   "time": {
+    "created": 4001,
+    "completed": 5200
+   },
+   "model": {
+    "id": "deepseek-v4.1-flash",
+    "providerID": "nano-gpt"
+   },
+   "agent": "plan",
+   "cost": 0.0042,
+   "retry": {
+    "attempt": 2,
+    "at": 4500,
+    "error": {
+     "type": "provider.transport",
+     "message": "Connection lost (ECONNRESET)",
+     "status": 200
+    }
+   },
+   "tokens": {
+    "input": 100,
+    "output": 30,
+    "reasoning": 0,
+    "cache": {
+     "read": 500,
+     "write": 0
+    }
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "Footnotes and diff blocks:\n\nThe cache helps[^cache] and so does batching[^2].\n\n```diff\ndiff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1,2 +1,2 @@\n-x = 1\n+x = 2\n print(x)\n```\n\n[^cache]: Cached tokens cost less.\n[^2]: Several requests in one call.\n    (continued on an indented line)"
+    }
+   ]
+  },
+  {
+   "id": "msg_idle",
+   "type": "idle",
+   "time": {
+    "created": 5300
+   },
+   "outcome": "succeeded"
+  }
+ ]
+}
