@@ -2,7 +2,7 @@
 // icon, action verb, command — that expands into the terminal-style output (a diff for file edits).
 // Question tools (ASK_CHOICE) show ChoiceQuestionnaireCard's compact states (the questions themselves are answered in
 // the docked question panel).
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js';
 import type { ChoiceQuestionnaire, ToolCall } from '@shared/model';
 import { Collapse, Dialog, Icon, IconButton, type IconName } from '../ui/primitives';
 import { alpha, formatDuration } from '../util/format';
@@ -134,6 +134,18 @@ function ToolRow(props: { call: ToolCall }) {
   const t = () => props.call;
   const expanded = () => expansion()[keyOf(t())] ?? false;
   const toggle = () => setExpansion((m) => ({ ...m, [keyOf(t())]: !expanded() }));
+  // a card whose step came without its detail (Antigravity): opening it reads that one step (the host asks once; a
+  // failed read is tried again when the card is opened again)
+  const wantDetail = createMemo(() => expanded() && !!t().detailPending);
+  createEffect(
+    on(
+      wantDetail,
+      (ask) => {
+        const c = state.chat.conversationId;
+        if (ask && c) send({ type: 'toolDetail', conversationId: c, toolId: t().id });
+      },
+    ),
+  );
 
   const type = () => t().toolType;
   const isSystem = () => type() === 'SYSTEM_NOTIFICATION' || t().name === 'system_notice';
@@ -299,6 +311,8 @@ function ToolRow(props: { call: ToolCall }) {
   };
   const emptyMessage = () => {
     const ty = type();
+    // its detail is being read (Antigravity: the stream sent the step without it, see the effect below)
+    if (t().detailPending) return 'Loading…';
     if (running()) {
       if (ty === 'VIEW_FILE') return 'Reading file contents...';
       if (ty === 'EDIT_FILE') return 'Applying file modifications...';

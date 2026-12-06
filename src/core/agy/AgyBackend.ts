@@ -1648,6 +1648,47 @@ export class AgyBackend implements AgentBackend {
     }
   }
 
+  /**
+   * A card the user opened whose step the live stream sent without its detail (an edit's diff, a read file's text, a
+   * picture): reads that one step in full, once, and shows it in the card. Cards never opened cost nothing.
+   */
+  async toolDetail(conversationId: string, toolId: string) {
+    const s = this.sessions.get(conversationId);
+    const index = Number(toolId);
+    if (!s || !Number.isInteger(index) || !s.engine.askFullStep(index)) return;
+    let candidates: any[] = [];
+    try {
+      candidates = await this.fullStepCandidates(conversationId, index);
+    } catch (e) {
+      this.log(`[agy] step ${index} in full: ${errText(e)}`);
+    }
+    // not read (offline): opening the card again tries again. Read but not this step: not asked again.
+    if (!candidates.length) {
+      s.engine.forgetFullStepAsk(index);
+      return;
+    }
+    if (s.engine.applyFullStep(index, candidates)) s.scheduleEmit();
+  }
+
+  /**
+   * The step at [index] in full, as candidates (the reply's first step and the one at the index): from the bridge's
+   * /api/agy/step, which reads the hub next to it and sends only these, else from the hub (from that step to the end).
+   */
+  private async fullStepCandidates(cascadeId: string, index: number): Promise<any[]> {
+    try {
+      const res = await this.bridge.fetch(`/api/agy/step?cascade=${encodeURIComponent(cascadeId)}&index=${index}`);
+      if (res.ok) {
+        const steps = decodeAs<any>('GetCascadeTrajectoryStepsResponse', new Uint8Array(await res.arrayBuffer())).steps ?? [];
+        if (steps.length) return steps;
+      }
+    } catch (e) {
+      this.log(`[agy] /api/agy/step ${index}: ${errText(e)}`);
+    }
+    const r = await this.call<any>('GetCascadeTrajectorySteps', { cascade_id: cascadeId, step_offset: index });
+    const steps: any[] = r?.steps ?? [];
+    return [steps[0], index > 0 ? steps[index] : undefined].filter((x) => x != null);
+  }
+
   // ---------- approvals & questions ----------
 
   async approval(conversationId: string, key: string, choiceId: string | undefined, deny: boolean, feedback?: string) {

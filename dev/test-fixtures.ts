@@ -673,5 +673,48 @@ runChecks(loaded);
   const c = u?.apiCalls ?? [];
   check(u?.reasoningTokens === 30 && c.length === 2 && c[0].input === 1000 && c[0].cacheWrite === 100 && c[0].requestId === 'resp_1' && c[1].requestId === null && c[1].output === 10, 'extra/agy-usage: each model call of the reply and the thinking tokens', JSON.stringify(u));
 }
+{
+  // Antigravity: steps the live stream (PROD_UI) sent without their detail. Their cards say so; opening one reads
+  // that step in full (askFullStep / applyFullStep, app TrajectoryEngine.kt)
+  const at = (sec: number) => ({ seconds: String(sec), nanos: 5 });
+  const diffLines = { lines: [{ text: 'a = 1', type: 'UNIFIED_DIFF_LINE_TYPE_DELETE' }, { text: 'a = 2', type: 'UNIFIED_DIFF_LINE_TYPE_INSERT' }] };
+  const edit = (withDiff: boolean) => ({
+    type: 'CORTEX_STEP_TYPE_CODE_ACTION',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { created_at: at(100) },
+    code_action: { action_spec: { create_file: { path: { absolute_uri: 'file:///tmp/a.py' } } }, action_result: { edit: { absolute_uri: 'file:///tmp/a.py', ...(withDiff ? { diff: { unified_diff: diffLines } } : {}) } } },
+  });
+  const read = (content: string) => ({
+    type: 'CORTEX_STEP_TYPE_VIEW_FILE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { created_at: at(101) },
+    view_file: { absolute_path_uri: 'file:///tmp/b.py', content },
+  });
+  const steps = [{ type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE', user_input: { query: 'edit' } }, edit(false), read('')];
+  const e = new TrajectoryEngine();
+  e.reset(ID, true);
+  e.ingestAgentStateUpdate({ conversation_id: ID, status: 'CASCADE_RUN_STATUS_IDLE', fully_idle: true, main_trajectory_update: { steps_update: { steps, total_length: steps.length } } });
+  const cards = () => new Map(e.toChatMessages(ID).flatMap((m) => m.toolCalls).map((c) => [c.id, c]));
+  const before = cards();
+  check(before.get('1')?.detailPending === true && before.get('2')?.detailPending === true, 'agy slim: an edit without its diff and a read without its text say their detail is still to come', JSON.stringify([...before.values()].map((c) => [c.id, c.detailPending])));
+  check(e.askFullStep(1) && !e.askFullStep(1), 'agy slim: a step is asked for once');
+  check(!e.askFullStep(0), 'agy slim: a step the stream sent whole is never asked for');
+  // the hub sends the reply's first step and the one at the index; only the very same step (kind + time) is used
+  e.applyFullStep(1, [{ ...edit(true), metadata: { created_at: at(999) } }, edit(true)]);
+  const after = cards().get('1');
+  check(after?.detailPending !== true && /a = 2/.test(after?.output ?? ''), "agy slim: the full copy's diff shows on the card", JSON.stringify(after));
+  // a read whose full copy has nothing more: the card stops waiting
+  check(e.askFullStep(2), 'agy slim: the read is asked for');
+  e.applyFullStep(2, [read('')]);
+  check(cards().get('2')?.detailPending !== true, 'agy slim: a full copy with nothing more ends the wait');
+  // a failed read is asked again when the card is opened again
+  const e2 = new TrajectoryEngine();
+  e2.reset(ID, true);
+  e2.ingestAgentStateUpdate({ conversation_id: ID, status: 'CASCADE_RUN_STATUS_IDLE', fully_idle: true, main_trajectory_update: { steps_update: { steps, total_length: steps.length } } });
+  e2.toChatMessages(ID);
+  e2.askFullStep(2);
+  e2.forgetFullStepAsk(2);
+  check(e2.askFullStep(2), 'agy slim: after a failed read the card asks again');
+}
 console.log(`\n${failures ? `${failures} check(s) FAILED` : 'all checks passed'} · ${loaded.length} fixture(s) · output in ${path.relative(ROOT, OUT)}/`);
 process.exit(failures ? 1 : 0);

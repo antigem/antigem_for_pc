@@ -1375,6 +1375,8 @@ export type ViewToHost =
   | { type: 'revealRange'; path: string; startLine: number; endLine: number }
   /** An action on a tool card ("terminate" a running command, …). */
   | { type: 'toolAction'; conversationId: string; toolId: string; action: 'terminate' | string }
+  /** A tool card was opened whose step came without its detail (ToolCall.detailPending): read that step in full. */
+  | { type: 'toolDetail'; conversationId: string; toolId: string }
   /** Model sheet edit mode: move a model (by its group key) to another quota group (null = automatic). */
   | { type: 'setQuotaGroup'; agent: AgentKind; modelId: string; group: string | null }
   // ---- Skills (src/core/skills)

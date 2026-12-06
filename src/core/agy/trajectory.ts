@@ -235,6 +235,23 @@ function toolImages(step: Step, stepIndex: number): ChatAttachment[] {
   return out;
 }
 
+/**
+ * What makes a step this step: its kind and when it was made. Not its tool call's id: the live stream's PROD_UI copy
+ * leaves `metadata.tool_call` out entirely, so only fields both copies carry can be compared.
+ */
+function stepKey(step: Step): string {
+  return `${step?.type}|${JSON.stringify(step?.metadata?.created_at ?? null)}`;
+}
+
+/** A finished edit without its diff, or a viewed file without content or picture: the stream left them out. */
+function isSlimStep(step: Step): boolean {
+  if (step?.status !== S.DONE) return false;
+  if (step.code_action) return !(step.code_action.action_result?.edit?.diff?.unified_diff?.lines?.length > 0);
+  if (step.view_file) return !nonBlank(step.view_file.content) && !step.view_file.media_data && !step.view_file.binary_data;
+  if (step.generic?.result) return !nonBlank(step.generic.result.result) && !!nonBlank(step.generic.result.full_output_uri);
+  return false;
+}
+
 function isUserInput(step: Step): boolean {
   return step.type === T('USER_INPUT') || step.user_input != null;
 }
@@ -418,6 +435,65 @@ export class TrajectoryEngine {
   /** A background task's result (by task id, "task-24") or a subagent's reply ("chat:<id>"), shown on the card that started it too. */
   private taskResults = new Map<string, string>();
 
+  /**
+   * Steps the live stream sent without their detail: it asks for the hub's PROD_UI verbosity, which leaves out an
+   * edit's diff, a viewed file's content and a picture's data. Their cards say so (ToolCall.detailPending), and only a
+   * card the user opens reads its one step in full (askFullStep, applyFullStep): opening a long chat reads nothing
+   * more, and only the steps looked at are kept. (App: TrajectoryEngine.kt.)
+   */
+  private fullSteps = new Map<number, Step>();
+  /** The stream's copy of each such step as a fingerprint (stepKey): a full copy is used only for the very same step. */
+  private slimStepKeys = new Map<number, string>();
+  private fullStepsAsked = new Set<number>();
+  /** Steps whose full copy has nothing more either (by stepKey): their cards stop waiting for it. */
+  private noDetailSteps = new Map<number, string>();
+
+  /** True once per step, when its full copy is to be read now (false: already asked, or the stream sent it whole). */
+  askFullStep(stepIndex: number): boolean {
+    if (!this.slimStepKeys.has(stepIndex) || this.fullSteps.has(stepIndex) || this.fullStepsAsked.has(stepIndex)) return false;
+    this.fullStepsAsked.add(stepIndex);
+    return true;
+  }
+
+  /** Reading a step's full copy failed: opening its card again tries again. */
+  forgetFullStepAsk(stepIndex: number) {
+    this.fullStepsAsked.delete(stepIndex);
+  }
+
+  /**
+   * A step's full copy arrived: of [candidates], the one that is the same step as the stream's (same stepKey) and
+   * really has its detail is kept, and the card shows the diff / file / picture now. When none does (the hub has
+   * nothing more, or sent another step) the card stops waiting. False when the step is not one without its detail
+   * (the chat moved on). A finished turn gets that step's blocks made again in place; the running turn is made from
+   * its steps on every read anyway.
+   */
+  applyFullStep(stepIndex: number, candidates: Step[]): boolean {
+    const key = this.slimStepKeys.get(stepIndex);
+    if (key == null) return false;
+    const step = candidates.find((c) => c && !isSlimStep(c) && stepKey(c) === key);
+    if (step) this.fullSteps.set(stepIndex, step);
+    else this.noDetailSteps.set(stepIndex, key);
+    if (this.activeStepsMap.has(stepIndex)) return true;
+    let target = -1;
+    for (let i = this.completedTurns.length - 1; i >= 0 && target < 0; i--) {
+      const t = this.completedTurns[i];
+      if (t.kind === 'assistant' && t.blocks.some((b) => b.stepIndex === stepIndex)) target = i;
+    }
+    if (target < 0) return true;
+    const turn = this.completedTurns[target] as AssistantTurn;
+    let blocks: TurnBlock[];
+    if (step) {
+      blocks = [];
+      this.extractStepBlocks(step, stepIndex, false, blocks);
+    } else {
+      blocks = turn.blocks
+        .filter((b) => b.stepIndex === stepIndex)
+        .map((b) => (b.kind === 'tool' ? { ...b, toolCall: { ...b.toolCall, detailPending: false } } : b));
+    }
+    this.completedTurns[target] = { ...turn, blocks: [...turn.blocks.filter((b) => b.stepIndex !== stepIndex), ...blocks].sort((a, b) => a.stepIndex - b.stepIndex) };
+    return true;
+  }
+
   reset(newConversationId = '', force = false) {
     if (!force && this.pendingUserTurn && (!this.conversationId || this.conversationId === newConversationId)) {
       if (newConversationId) this.conversationId = newConversationId;
@@ -441,6 +517,10 @@ export class TrajectoryEngine {
     this.pendingUserTurn = null;
     this.artifacts = [];
     this.taskResults.clear();
+    this.fullSteps.clear();
+    this.slimStepKeys.clear();
+    this.fullStepsAsked.clear();
+    this.noDetailSteps.clear();
   }
 
   /** Shows the user's prompt at once, before the hub echoes it back. */
@@ -965,7 +1045,43 @@ export class TrajectoryEngine {
     };
   }
 
-  private extractStepBlocks(step: Step, stepIndex: number, isStreaming: boolean, blocks: TurnBlock[]) {
+  /**
+   * The blocks of one step. A step the stream sent without its detail: its full copy when a card asked for it
+   * (applyFullStep), else its cards say the detail is still to be read (opening one reads it; nothing is read before).
+   */
+  private extractStepBlocks(streamStep: Step, stepIndex: number, isStreaming: boolean, blocks: TurnBlock[]) {
+    const full = this.fullSteps.get(stepIndex);
+    let step = streamStep;
+    if (full && full !== streamStep) {
+      if (stepKey(full) === stepKey(streamStep)) step = full;
+      else {
+        // another step is at this index now (a revert, a run again): the old full copy is not about it
+        this.fullSteps.delete(stepIndex);
+        this.fullStepsAsked.delete(stepIndex);
+      }
+    }
+    if (step !== streamStep || !isSlimStep(streamStep)) {
+      this.extractStepBlocksOf(step, stepIndex, isStreaming, blocks);
+      return;
+    }
+    const key = stepKey(streamStep);
+    const prev = this.slimStepKeys.get(stepIndex);
+    this.slimStepKeys.set(stepIndex, key);
+    if (prev != null && prev !== key) this.fullStepsAsked.delete(stepIndex);
+    if (this.noDetailSteps.get(stepIndex) === key) {
+      // its full copy had nothing more: the card shows what there is
+      this.extractStepBlocksOf(streamStep, stepIndex, isStreaming, blocks);
+      return;
+    }
+    const from = blocks.length;
+    this.extractStepBlocksOf(streamStep, stepIndex, isStreaming, blocks);
+    for (let i = from; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.kind === 'tool') blocks[i] = { ...b, toolCall: { ...b.toolCall, detailPending: true } };
+    }
+  }
+
+  private extractStepBlocksOf(step: Step, stepIndex: number, isStreaming: boolean, blocks: TurnBlock[]) {
     if (isUserInput(step)) return;
 
     if (step.type === T('PLANNER_RESPONSE') || step.planner_response != null) {

@@ -1364,6 +1364,9 @@ export class AppHost {
       case 'toolAction':
         await this.backendFor(this.agentOf(msg.conversationId) ?? v.agent)?.toolAction?.(msg.conversationId, msg.toolId, msg.action);
         return;
+      case 'toolDetail':
+        await this.backendFor(this.agentOf(msg.conversationId) ?? v.agent)?.toolDetail?.(msg.conversationId, msg.toolId);
+        return;
       case 'setQuotaGroup':
         this.backendFor(msg.agent)?.setQuotaGroup?.(msg.modelId, msg.group);
         return;

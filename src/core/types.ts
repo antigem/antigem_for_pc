@@ -125,6 +125,8 @@ export interface AgentBackend {
   search?(query: string): Promise<{ conversationId: string; snippet: string }[]>;
   /** Tool card actions (terminate a running command…). */
   toolAction?(conversationId: string, toolId: string, action: string): Promise<void>;
+  /** A card opened whose step came without its detail (ToolCall.detailPending): read that one step in full. */
+  toolDetail?(conversationId: string, toolId: string): Promise<void>;
   /** Model sheet edit mode: put a model in another usage-limit group (null = automatic). */
   setQuotaGroup?(modelId: string, group: string | null): void;
   /** Footer ↻: run the prompt of this reply again (optional). May return a toast text. */
