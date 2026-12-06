@@ -12,7 +12,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChatMessage, ToolCall } from '../shared/model';
-import { ClaudeTranscript } from '../src/core/claude/ClaudeTranscript';
+import { agentResultText, ClaudeTranscript, cliNoteCardText, contentText, isRoutinePermission, permissionText, systemCardText, unescapeXml, webSearchText } from '../src/core/claude/ClaudeTranscript';
+import { NumberedLines } from '../src/core/numberedLines';
 import { OpenCodeTranscript } from '../src/core/opencode/OpenCodeTranscript';
 import { TrajectoryEngine } from '../src/core/agy/trajectory';
 
@@ -109,8 +110,161 @@ const check = (ok: boolean, what: string, detail = '') => {
 };
 const tools = (l: Loaded): ToolCall[] => l.messages.flatMap((m) => m.toolCalls);
 
+const byName = (all: Loaded[], name: string) => all.find((x) => x.name === name);
+const toolOf = (l: Loaded | undefined, id: string) => (l ? tools(l).find((c) => c.id === id) : undefined);
+const systemCards = (l: Loaded | undefined) => (l ? tools(l).filter((c) => c.toolType === 'SYSTEM_NOTIFICATION') : []);
+const replies = (l: Loaded | undefined) => (l ? l.messages.filter((m) => m.role === 'ASSISTANT') : []);
+const users = (l: Loaded | undefined) => (l ? l.messages.filter((m) => m.role === 'USER') : []);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The ported Claude mapping (app ClaudeTranscript.kt), with the expectations of the app's own tests. */
+function claudeChecks(all: Loaded[]) {
+  // p1 history: exit codes, tool_use_error tags, skill text, CLI rows, system cards, read numbers, reply details
+  {
+    const l = byName(all, 'claude/p1-history.jsonl');
+    const t1 = toolOf(l, 't1');
+    check(t1?.exitCode === 3 && t1?.status === 'FAILED', 'claude p1-history: Bash shows its real exit code (3)', `${t1?.status} exit=${t1?.exitCode}`);
+    check(toolOf(l, 't8')?.exitCode === 0, 'claude p1-history: a Bash that worked has exit code 0');
+    check(toolOf(l, 't2')?.exitCode == null && toolOf(l, 't4')?.exitCode == null, 'claude p1-history: other tools have no exit code');
+    const t3 = toolOf(l, 't3');
+    check(!!t3 && !t3.output.includes('tool_use_error') && t3.output.includes('String to replace not found'), 'claude p1-history: <tool_use_error> tags are stripped', clip(t3?.output));
+    check(!!toolOf(l, 't5')?.output.includes('# Keybindings Skill'), 'claude p1-history: skill instructions go under their Skill card', clip(toolOf(l, 't5')?.output));
+    check(users(l).length === 1, 'claude p1-history: CLI rows and reports are no user bubbles', users(l).map((m) => clip(m.content, 50)).join(' | '));
+    check(!l?.messages.some((m) => m.content.includes('[Image: original')), 'claude p1-history: "[Image: original" rows are dropped');
+    const sys = systemCards(l);
+    check(sys.length === 2 && sys[0].command.includes('Monitor event') && sys[0].name === 'system_notice', 'claude p1-history: task notification is a system card', sys.map((c) => c.command).join(' | '));
+    check(sys[1]?.command === 'Subagent report · ae7668f33c8de41e1' && sys[1]?.output === 'Files: hello.py (245 B).\nhello.py is 15 lines long.', 'claude p1-history: subagent report is a system card', `${sys[1]?.command} / ${clip(sys[1]?.output)}`);
+    check(replies(l).length === 1, 'claude p1-history: one reply (notifications do not split it)', `${replies(l).length} replies`);
+    const t2 = toolOf(l, 't2');
+    check(t2?.firstLine === 1 && t2?.output === 'line one\nline two' && t2?.command === 'notes.txt' && t2?.filePath === '/tmp/notes.txt', 'claude p1-history: Read keeps its first line number and full path', `${t2?.firstLine} ${t2?.command} ${t2?.filePath} ${clip(t2?.output)}`);
+    check(t1?.durationMs === 1000, 'claude p1-history: tool duration from the row timestamps', String(t1?.durationMs));
+    const u = replies(l)[0]?.tokenUsage;
+    check(u?.durationMs === 6000 && u?.stopReason === 'end_turn' && u?.apiCalls?.length === 2, 'claude p1-history: reply time from its rows, stop reason, 2 api calls', JSON.stringify(u));
+  }
+  // p1 live: the skill text of a live isSynthetic row, a notification inside the running reply
+  {
+    const l = byName(all, 'claude/p1-live.jsonl');
+    check(users(l).length === 1, 'claude p1-live: the isSynthetic skill row is no user bubble', users(l).map((m) => clip(m.content, 50)).join(' | '));
+    check(!!toolOf(l, 'lt1')?.output.includes('# Keybindings Skill'), 'claude p1-live: skill instructions go under the Skill card', clip(toolOf(l, 'lt1')?.output));
+    const sys = systemCards(l);
+    check(sys.length === 1 && sys[0].command === 'Background command "Print ticks" completed (exit code 0)', 'claude p1-live: task notification is a system card', sys.map((c) => c.command).join(' | '));
+    check(replies(l).length === 1, 'claude p1-live: one reply', `${replies(l).length} replies`);
+  }
+  // p2a history: pictures, created files, paths
+  {
+    const l = byName(all, 'claude/p2a-history.jsonl');
+    const r1 = toolOf(l, 'r1');
+    const img = r1?.images?.[0];
+    check(r1?.images?.length === 1 && img?.isImage === true && img.mimeType === 'image/png' && !!img.base64 && !img.base64.startsWith('data:') && img.path === '/tmp/p2a/checker.png', 'claude p2a-history: a Read picture goes on its card', JSON.stringify({ ...img, base64: img?.base64?.slice(0, 12) }));
+    check(!!r1 && !r1.output.includes('[image]'), 'claude p2a-history: no "[image]" line under a shown picture', clip(r1?.output));
+    const shot = toolOf(l, 'm1t');
+    check(shot?.images?.length === 1 && shot.output === 'Screenshot of https://example.com', 'claude p2a-history: an MCP screenshot goes on its card', `${shot?.images?.length} ${clip(shot?.output)}`);
+    check(toolOf(l, 'w1')?.createdFile === true && !toolOf(l, 'w2')?.createdFile && !toolOf(l, 'e1')?.createdFile, 'claude p2a-history: only the Write that made a file is createdFile');
+    check(toolOf(l, 'e1')?.filePath === '/tmp/p2a/app.py' && toolOf(l, 'w1')?.filePath === '/tmp/p2a/new_file.py', 'claude p2a-history: file tools carry the full path');
+    check(toolOf(l, 'f1')?.status === 'FAILED' && toolOf(l, 'f1')?.exitCode == null, 'claude p2a-history: a failed MCP call has no exit code');
+  }
+  // p3 history: subagent link, permission lines, durations, ToolSearch, reply details (ClaudeP3Test)
+  {
+    const l = byName(all, 'claude/p3-history.jsonl');
+    const ag = toolOf(l, 'ag1');
+    check(ag?.durationMs === 12_000 && ag?.permission === 'Allowed by the auto-mode check' && ag?.subagentConversationId === 'fixture:agent-ae7668f33c8de41e1', 'claude p3-history: Agent duration, permission line, subagent link', `${ag?.durationMs} ${ag?.permission} ${ag?.subagentConversationId}`);
+    const b1 = toolOf(l, 'b1');
+    check(b1?.permission === 'You allowed it (once)' && b1?.durationMs === 4000 && b1?.exitCode === 0, 'claude p3-history: Bash permission line and duration', `${b1?.permission} ${b1?.durationMs} ${b1?.exitCode}`);
+    const ts = toolOf(l, 'ts1');
+    check(ts?.command === 'select:WebSearch,WebFetch' && ts?.output === 'Loaded: WebSearch, WebFetch' && ts?.permission == null, 'claude p3-history: ToolSearch is shown with its query', `${ts?.command} / ${ts?.output}`);
+    const u = replies(l)[0]?.tokenUsage;
+    check(u?.durationMs === 19_000 && u?.stopReason === 'end_turn' && same(u?.requestIds, ['req_p3_one', 'req_p3_two']) && u?.permissionMode === 'acceptEdits', 'claude p3-history: reply time, stop reason, request ids, permission mode', JSON.stringify(u));
+    check(u?.apiCalls?.length === 2 && same(u.apiCalls[0], { input: 120, output: 40, cacheRead: 2000, cacheWrite: 0, requestId: 'req_p3_one' }), 'claude p3-history: per-call usage of a two-call reply', JSON.stringify(u?.apiCalls));
+  }
+  // p3 live: a reply the CLI starts after its result continues the turn: one footer, results added up
+  {
+    const l = byName(all, 'claude/p3-live.jsonl');
+    const r = replies(l);
+    const u = r[0]?.tokenUsage;
+    check(r.length === 1 && !r[0].isStreaming && r[0].content.includes('Started it') && r[0].content.includes('The build finished'), 'claude p3-live: the CLI\'s own reply continues the last turn', `${r.length} replies`);
+    check(u?.outputTokens === 32 && u?.durationMs === 3500 && Math.abs((u?.costUsd ?? 0) - 0.02) < 1e-9, 'claude p3-live: one footer with both results added up', JSON.stringify(u));
+    const sys = systemCards(l);
+    check(sys.length === 1 && sys[0].command === 'Background command "build" completed' && sys[0].status === 'SUCCESS', 'claude p3-live: task notification is a system card', sys.map((c) => c.command).join(' | '));
+  }
+  // cases from the app's unit tests (ClaudeP4Test, ClaudeTranscriptExposureTest, ClaudeP3Test)
+  {
+    const l = byName(all, 'extra/claude-read-lines-background');
+    const rd = toolOf(l, 'rd');
+    check(rd?.output === 'val a = 1\nval b = 2' && rd?.firstLine === 40 && rd?.command === 'a.kt (lines 40-41)', 'claude extra: a partial Read gets its range and first line', `${rd?.command} ${rd?.firstLine} ${clip(rd?.output)}`);
+    const rn = toolOf(l, 'rn');
+    check(rn?.output === 'x\ny' && rn?.firstLine === 5 && rn?.command === 'b.kt (lines 5-6)', 'claude extra: numbered lines are stripped when the result has no file', `${rn?.command} ${rn?.firstLine} ${clip(rn?.output)}`);
+    const bg = toolOf(l, 'bg');
+    check(!!bg?.output.endsWith('── Result when the task ended ──\nBackground command "sleep" completed (exit code 0)') && bg?.exitCode === 0, 'claude extra: a background result goes on the card that started it', clip(bg?.output, 200));
+    check(systemCards(l).length === 1, 'claude extra: the notification is also a system card');
+  }
+  {
+    const l = byName(all, 'extra/claude-cli-notes');
+    const all2 = tools(l!);
+    const skill = all2.find((c) => c.name === 'Skill');
+    check(!!skill?.output.includes('# Keybindings Skill') && !skill.output.includes('Stop after the tests'), 'claude extra: a CLI note without its tool is not part of an earlier Skill card', clip(skill?.output));
+    const sys = systemCards(l);
+    check(sys[0]?.command === 'The coordinator sent a message while you were working' && sys[0]?.output === 'Stop after the tests.', 'claude extra: a CLI note is a system card titled by its header line', `${sys[0]?.command} / ${sys[0]?.output}`);
+    check(!!sys[1]?.command.includes('ae76') && sys[1]?.output === '15 lines', 'claude extra: a report under a header line is a system card', `${sys[1]?.command} / ${sys[1]?.output}`);
+    check(users(l).length === 1, 'claude extra: no CLI note becomes a user bubble');
+    const b1 = toolOf(l, 'b1');
+    check(b1?.status === 'SUCCESS' && b1?.output === 'a.txt' && b1?.permission == null, 'claude extra: a permissionDecision of another shape keeps the result', `${b1?.status} ${b1?.output} ${b1?.permission}`);
+  }
+  {
+    const l = byName(all, 'extra/claude-live-cli-rows');
+    check(users(l).length === 1, 'claude extra live: CLI rows are no user bubbles', users(l).map((m) => clip(m.content, 50)).join(' | '));
+    check(same(systemCards(l).map((c) => c.command), ['Your response above was stopped by a safety classifier.']), 'claude extra live: notes for the model are left out, others are system cards', systemCards(l).map((c) => c.command).join(' | '));
+    check(!l?.messages.some((m) => m.content.includes('note for the model') || m.content.includes('# A skill')), 'claude extra live: system reminders and skill bases are dropped');
+  }
+  {
+    const l = byName(all, 'extra/claude-live-synthetic-turn');
+    const r = replies(l);
+    check(r.length === 3 && same(r[2]?.tokenUsage?.requestIds, ['req_live']) && r[1].content.includes('Set model to Opus') && !r[2].content.includes('Set model'), 'claude extra live: a reply after a synthetic turn does not continue it', `${r.length} replies ${JSON.stringify(r[2]?.tokenUsage?.requestIds)}`);
+  }
+  {
+    const l = byName(all, 'extra/claude-live-background-agent');
+    const r = replies(l);
+    const ag = toolOf(l, 'ag1');
+    check(r.length === 1 && !r[0].isStreaming, 'claude extra live: the reply to a background agent continues the turn', `${r.length} replies`);
+    check(ag?.status === 'SUCCESS' && ag.exitCode == null && ag.output.startsWith('- notes.py: 30') && ag.output.endsWith('── Result when the task ended ──\nAgent "Explore" completed') && ag.durationMs === 13198, 'claude extra live: the hand-back report and the result on the Agent card', `${ag?.status} ${ag?.exitCode} ${ag?.durationMs} ${clip(ag?.output, 200)}`);
+    const sys = systemCards(l);
+    check(sys.length === 2 && sys[0].command === 'Subagent report · a58c' && sys[0].output === '- notes.py: 30', 'claude extra live: the peer hand-back is also a system card', sys.map((c) => `${c.command}: ${clip(c.output, 60)}`).join(' | '));
+    check(sys[1]?.command === 'Agent "Explore" completed' && !!sys[1]?.output.includes('usage: 19.7k tokens · 4 tool uses · 13.2s') && !sys[1]?.output.includes('tool-use-id'), 'claude extra live: notification card body (usage as one line, ids hidden)', clip(sys[1]?.output, 200));
+  }
+  // helpers, with the app's test values
+  {
+    check(same(NumberedLines.strip('    12→a\n    13→\n    14→b'), [12, 'a\n\nb']) && same(NumberedLines.strip('1: x: 1\n2: y\n'), [1, 'x: 1\ny']), 'numberedLines: strip keeps the first number');
+    check(NumberedLines.strip('plain text\n2: y') == null && NumberedLines.strip('1: a\n3: b') == null && NumberedLines.range(12, 3) === ' (lines 12-14)', 'numberedLines: not numbered → null; range');
+    const handback =
+      '  This agent\'s report was delivered to you as a message from "a58c" (its SubagentHandback call). Read it there; it is not repeated here.\n  \n' +
+      "  [Harness note, not part of the agent's report: WebFetch saved no files during this run.]\n" +
+      "agentId: a58c (use SendMessage with to: 'a58c', summary: '<5-10 word recap>' to continue this agent)\n" +
+      '<usage>subagent_tokens: 19690\ntool_uses: 4\nduration_ms: 13198</usage>';
+    check(agentResultText(handback, null) === '19.7k tokens · 4 tool uses · 13.2s', 'agentResultText: notes stripped, one usage line', agentResultText(handback, null));
+    check(agentResultText(handback, { agentId: 'a58c', handbackReport: { text: '- notes.py: 30' } }) === '- notes.py: 30\n\n19.7k tokens · 4 tool uses · 13.2s', 'agentResultText: handbackReport.text is the report');
+    check(agentResultText('Found 5 files.', null) === 'Found 5 files.' && agentResultText('Found 5 files.', { handbackReport: { text: ['not', 'a', 'string'] } }) === 'Found 5 files.', 'agentResultText: a plain report stays');
+    const search =
+      'Web search results for query: "python"\n\nLinks: [{"title":"Active Python releases","url":"https://www.python.org/downloads/"},{"title":"dup","url":"https://www.python.org/downloads/"},{"title":"Python 3.14.0","url":"https://python.org/downloads/release/python-3140"}]\n\n' +
+      'The latest is 3.15.\n\n\nREMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.';
+    const ws = webSearchText(search);
+    check(ws.includes('Links:\n• Active Python releases: https://www.python.org/downloads/\n• Python 3.14.0: https://python.org/downloads/release/python-3140') && !ws.includes('REMINDER') && !ws.includes('[{') && ws.endsWith('The latest is 3.15.'), 'webSearchText: links as a list, no reminder', clip(ws, 300));
+    check(webSearchText('Links: [{"title":"ok","url":"https://a.example"},{"title":{"x":1},"url":["b"]}]') === 'Links:\n• ok: https://a.example', 'webSearchText: links of another shape are skipped');
+    check(contentText([{ type: 'tool_reference', tool_name: 'WebSearch' }]) === 'Loaded: WebSearch' && contentText([{ type: 'text', text: { x: 1 } }, { type: 'tool_reference', tool_name: ['x'] }, { type: 'text', text: 'kept' }]) === 'kept', 'contentText: tool_reference, fields of another shape skipped');
+    check(permissionText({ decision: 'reject', source: 'config', reasonCode: 'unknown' })?.startsWith('Denied') === true && permissionText({ source: 'config' }) == null, 'permissionText: denied, no decision → none');
+    check(permissionText({ decision: 'accept', source: 'config', reasonType: 'mode' }) === 'Allowed by your permission mode' && permissionText({ decision: 'accept', source: 'config', reasonType: 'other' }) === 'Allowed by your settings' && permissionText({ decision: 'accept', grantScope: 'once', reasonCode: 'workingDir', source: 'user_temporary' }) === 'You allowed it (once)', 'permissionText: the app\'s wording');
+    check(isRoutinePermission({ decision: 'accept', source: 'config', reasonType: 'mode' }) && isRoutinePermission({ decision: 'accept', source: 'config', reasonType: 'other' }) && !isRoutinePermission({ decision: 'accept', source: 'config', reasonType: 'classifier' }) && !isRoutinePermission({ decision: 'accept', grantScope: 'once', source: 'user_temporary' }) && !isRoutinePermission({ decision: 'reject', source: 'config', reasonCode: 'unknown' }), 'isRoutinePermission: only mode/settings allows are routine');
+    const [title] = systemCardText('<task-notification>\n<status>completed</status>\n<summary>Background command "cd x &amp;&amp; make &gt; log" completed</summary>\n</task-notification>');
+    check(title.includes('cd x && make > log') && unescapeXml('&amp;lt;') === '&lt;', 'systemCardText: values are unescaped', title);
+    const note = 'x'.repeat(100);
+    const [t2, b2] = cliNoteCardText(note);
+    check(t2.length === 80 && t2.endsWith('…') && b2 === note, 'cliNoteCardText: a long note gets a short title');
+  }
+}
+
+// Antigravity (TrajectoryEngine.kt): step types, failed steps keeping their card, pictures, paths, results on cards
+
 function runChecks(all: Loaded[]) {
   console.log('\n── checks');
+  claudeChecks(all);
   for (const l of all) {
     // a saved (finished) chat has nothing running: interrupted / invalid / failed steps end, they do not spin
     if (l.note.includes('live stream')) continue;
@@ -191,6 +345,77 @@ const extraAgy: { name: string; steps: any[] }[] = [
 ];
 for (const x of extraAgy) {
   const l = loadAgy(x.name, x.steps);
+  loaded.push(l);
+  print(l);
+}
+// Claude cases from the app's unit tests (history rows, or stream-json rows when they carry session_id)
+const cPrompt = { type: 'user', uuid: 'u1', message: { role: 'user', content: [{ type: 'text', text: 'go' }] } };
+const cAssistant = (uuid: string, ...uses: any[]) => ({ type: 'assistant', uuid, message: { id: `m_${uuid}`, role: 'assistant', model: 'claude-opus-5-5', content: uses } });
+const cUse = (id: string, name: string, input: any = {}) => ({ type: 'tool_use', id, name, input });
+const cResult = (uuid: string, id: string, content: any, extra: any = {}) => ({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] }, ...extra });
+const live = (o: any) => ({ session_id: 's', ...o });
+const extraClaude: { name: string; lines: any[] }[] = [
+  {
+    name: 'extra/claude-read-lines-background',
+    lines: [
+      cPrompt,
+      cAssistant('a1', cUse('rd', 'Read', { file_path: '/p/a.kt', offset: 40, limit: 2 }), cUse('rn', 'Read', { file_path: '/p/b.kt', offset: 5 }), cUse('bg', 'Bash', { command: 'sleep 20' })),
+      cResult('r1', 'rd', '    40→val a = 1\n    41→val b = 2', { toolUseResult: { type: 'text', file: { filePath: '/p/a.kt', content: 'val a = 1\nval b = 2\n', numLines: 2, startLine: 40, totalLines: 90 } } }),
+      cResult('r3', 'rn', '     5→x\n     6→y'),
+      cResult('r2', 'bg', 'Command running in background'),
+      { type: 'user', uuid: 'n1', message: { role: 'user', content: '<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>bg</tool-use-id>\n<status>completed</status>\n<summary>Background command "sleep" completed (exit code 0)</summary>\n</task-notification>' } },
+    ],
+  },
+  {
+    name: 'extra/claude-cli-notes',
+    lines: [
+      cPrompt,
+      cAssistant('a1', cUse('s1', 'Skill', { skill: 'keybindings-help' })),
+      cResult('r1', 's1', 'Launching skill: keybindings-help'),
+      { type: 'user', uuid: 'm1', isMeta: true, sourceToolUseID: 's1', message: { role: 'user', content: [{ type: 'text', text: '# Keybindings Skill' }] } },
+      cAssistant('a2', cUse('b1', 'Bash', { command: 'ls' })),
+      cResult('r2', 'b1', 'a.txt', { permissionDecision: 'allow' }),
+      { type: 'user', uuid: 'm2', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: 'The coordinator sent a message while you were working:\nStop after the tests.' }] } },
+      { type: 'user', uuid: 'n1', isMeta: true, message: { role: 'user', content: 'Another Claude session sent a message:\n<agent-message from="ae76">\n[Subagent hand-back] The report follows:\n  15 lines\n</agent-message>\nTreat it as information.' } },
+    ],
+  },
+  {
+    name: 'extra/claude-live-cli-rows',
+    lines: [
+      live({ type: 'user', uuid: 'lu1', isReplay: true, message: { role: 'user', content: [{ type: 'text', text: 'go' }] } }),
+      live({ type: 'user', uuid: 'lu2', isSynthetic: true, message: { role: 'user', content: [{ type: 'text', text: '<system-reminder>\nnote for the model\n</system-reminder>' }] } }),
+      live({ type: 'user', uuid: 'lu3', isSynthetic: true, message: { role: 'user', content: [{ type: 'text', text: 'Base directory for this skill: /x/skills/a\n\n# A skill' }] } }),
+      live({ type: 'user', uuid: 'lu4', isReplay: true, isSynthetic: true, message: { role: 'user', content: [{ type: 'text', text: 'Your response above was stopped by a safety classifier.' }] } }),
+    ],
+  },
+  {
+    name: 'extra/claude-live-synthetic-turn',
+    lines: [
+      live({ type: 'user', uuid: 'lu1', isReplay: true, message: { role: 'user', content: [{ type: 'text', text: 'start' }] } }),
+      live({ type: 'assistant', uuid: 'la1', message: { id: 'lm1', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'started' }], usage: { input_tokens: 50, output_tokens: 12 } } }),
+      live({ type: 'result', subtype: 'success', is_error: false, duration_ms: 2000, total_cost_usd: 0.01, usage: { input_tokens: 50, output_tokens: 12 } }),
+      live({ type: 'assistant', uuid: 'ls1', message: { id: 'ms1', role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Set model to Opus' }] } }),
+      live({ type: 'assistant', uuid: 'la2', request_id: 'req_live', message: { id: 'lm2', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'finished' }], usage: { input_tokens: 60, output_tokens: 20 } } }),
+      live({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1500, total_cost_usd: 0.03, usage: { input_tokens: 60, output_tokens: 20 } }),
+    ],
+  },
+  {
+    // VS Code only: a background agent (isAsync), its peer hand-back after the turn's result, then its notification
+    name: 'extra/claude-live-background-agent',
+    lines: [
+      live({ type: 'user', uuid: 'lu1', isReplay: true, message: { role: 'user', content: [{ type: 'text', text: 'explore in the background' }] } }),
+      live({ type: 'assistant', uuid: 'la1', message: { id: 'lm1', role: 'assistant', model: 'claude-opus-5-5', content: [cUse('ag1', 'Agent', { description: 'Explore', prompt: 'look', run_in_background: true })], usage: { input_tokens: 10, output_tokens: 5 } } }),
+      live({ type: 'user', uuid: 'lu2', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'ag1', content: 'Async agent launched successfully.\nagentId: a58c' }] }, tool_use_result: { isAsync: true, status: 'async_launched', agentId: 'a58c' } }),
+      live({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1000, total_cost_usd: 0.01, usage: { input_tokens: 10, output_tokens: 5 } }),
+      live({ type: 'user', uuid: 'lu3', origin: { kind: 'peer', from: 'a58c', handback: true, handbackReportText: '[harness: safety banner]\n- notes.py: 30' }, message: { role: 'user', content: '<agent-message from="a58c">\n[Subagent hand-back] The report follows:\n  - notes.py: 30\n</agent-message>' } }),
+      live({ type: 'user', uuid: 'lu4', message: { role: 'user', content: '<task-notification>\n<task-id>a58c</task-id>\n<tool-use-id>ag1</tool-use-id>\n<status>completed</status>\n<summary>Agent "Explore" completed</summary>\n<usage><subagent_tokens>19690</subagent_tokens><tool_uses>4</tool_uses><duration_ms>13198</duration_ms></usage>\n</task-notification>' } }),
+      live({ type: 'assistant', uuid: 'la2', message: { id: 'lm2', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Got the report.' }], usage: { input_tokens: 20, output_tokens: 8 } } }),
+      live({ type: 'result', subtype: 'success', is_error: false, duration_ms: 900, total_cost_usd: 0.02, usage: { input_tokens: 20, output_tokens: 8 } }),
+    ],
+  },
+];
+for (const x of extraClaude) {
+  const l = loadClaude(x.name, x.lines.map((o) => JSON.stringify(o)).join('\n'));
   loaded.push(l);
   print(l);
 }

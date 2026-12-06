@@ -3,7 +3,10 @@
 // Also tracks what the chat controls need: permission mode, model, prompt-cache timing, plan limits.
 // Finished turns keep their ChatMessage object between calls (cached per turn version), so the host sends only diffs.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import fs from 'node:fs';
+import nodePath from 'node:path';
 import type { ChatAttachment, ChatMessage, ChoiceQuestionnaire, TokenUsage, ToolActionView, ToolCall, ToolType } from '../../../shared/model';
+import { NumberedLines } from '../numberedLines';
 import { displayUserText } from '../text';
 import { num, str, type UnifiedWindow } from './protocol';
 
@@ -92,6 +95,15 @@ interface AssistantTurn extends TurnBase {
   resultUsage: TokenUsage | null;
   createdAt: number;
   timed: boolean;
+  /** History: the first and last row of the reply (its duration when no `result` says it). */
+  firstAt: number | null;
+  lastAt: number | null;
+  /** Why the model stopped its last message, the API requests it made, the mode its prompt was sent in. */
+  stopReason: string | null;
+  requestIds: Set<string>;
+  /** Each API call's usage, by message id (a message's rows repeat its usage: the last one counts). */
+  callUsage: Map<string, { u: Usage; requestId: string | null }>;
+  permissionMode: string | null;
 }
 
 type Turn = UserTurn | SummaryTurn | AssistantTurn;
@@ -111,6 +123,19 @@ interface ToolState {
   /** Agent/Task: the subagent's id (links the card to its transcript); background = launched with run_in_background. */
   agentId?: string | null;
   background?: boolean;
+  /** The report the subagent's hand-back put on the card (kept when the tool result only points to it). */
+  handback?: string;
+  /** Pictures in the tool's result (an image Read, an MCP screenshot). */
+  images: ChatAttachment[];
+  /** A Read: the number of its first line, and " (lines a-b)" when only a part of the file was read. */
+  firstLine: number | null;
+  lineRange: string;
+  /** How the background task this call started ended (from its task notification). */
+  backgroundResult: string | null;
+  /** A Write that made a new file (its result says type "create"). */
+  createdFile: boolean;
+  /** How the call was allowed (history: permissionDecision). */
+  permission: string | null;
 }
 
 /** What the bridge knows about a subagent run (from the session list). */
@@ -122,7 +147,20 @@ export interface SubagentInfo {
 }
 
 /** Internal tools that are not interesting to show as cards. */
-const HIDDEN_TOOLS = new Set(['ToolSearch']);
+// ToolSearch shows as a card of its own now (it was hidden: "which tools got loaded" is worth seeing)
+const HIDDEN_TOOLS = new Set<string>();
+/** The name of the cards made from task notifications, subagent reports and other CLI notes (see addSystemCard). */
+export const SYSTEM_TOOL = 'system_notice';
+const TOOL_USE_ERROR_TAG = /<\/?tool_use_error>/g;
+const NOTIFICATION_HIDDEN = new Set(['summary', 'tool-use-id', 'note']);
+const TOOL_USE_ID = /<tool-use-id>([\s\S]*?)<\/tool-use-id>/;
+const BASH_EXIT_CODE = /^\s*(?:Error: )?Exit code (-?\d+)/;
+const XML_FIELD = /<([a-z][a-z-]*)>([\s\S]*?)<\/\1>/g;
+const AGENT_MESSAGE = /<agent-message from="([^"]+)">([\s\S]*?)(?:<\/agent-message>|$)/;
+const SUBAGENT_TOKENS = /<subagent_tokens>(\d+)/;
+const SUBAGENT_TOOL_USES = /<tool_uses>(\d+)/;
+const SUBAGENT_DURATION = /<duration_ms>(\d+)/;
+const BACKGROUND_RESULT_HEADER = '── Result when the task ended ──';
 const OPEN_STATUSES = new Set(['RUNNING', 'PENDING_APPROVAL', 'AWAITING_CHOICE']);
 const CONTEXT_TAG_RE = /<(ide_selection|ide_opened_file|system-reminder)>[\s\S]*?<\/(ide_selection|ide_opened_file|system-reminder)>/g;
 
@@ -191,6 +229,18 @@ export class ClaudeTranscript {
   private afterCompactBoundary = false;
   private lastEventUuid: string | null = null;
   private lastResultCost = 0;
+  /** The permission mode of the latest prompt (history rows carry it), for the reply's details. */
+  private promptMode: string | null = null;
+  /**
+   * A turn just ended with a `result` and no prompt came since: a reply the CLI starts on its own continues it. Any
+   * new turn after it (a prompt, a synthetic message of a model switch, an error card) ends this.
+   */
+  private resumable = false;
+  /**
+   * The Skill call whose result was the last tool result: the instructions the CLI writes right after it (live rows
+   * don't name their tool) belong to its card. Cleared by the next assistant row and once used.
+   */
+  private skillResult: ToolState | null = null;
   /** subagent id → its Agent tool card (from the launch result, a task notification or the bridge's list). */
   private agentToTool = new Map<string, string>();
   /** The bridge's subagent list for this chat, by tool use id. */
@@ -209,6 +259,9 @@ export class ClaudeTranscript {
     this.taskToTool.clear();
     this.bgTasks.clear();
     this.activeTurn = null;
+    this.resumable = false;
+    this.skillResult = null;
+    this.promptMode = null;
     this.currentStreamMessageId = null;
     this.stepCounter = 0;
     this.afterCompactBoundary = false;
@@ -451,15 +504,16 @@ export class ClaudeTranscript {
     switch (ev.type) {
       case 'message_start': {
         this.currentStreamMessageId = typeof ev.message?.id === 'string' ? ev.message.id : null;
+        this.skillResult = null;
         const u = usageOf(ev.message?.usage);
         if (u) this.recordCache(u, Date.now());
-        const turn = this.activeTurn ?? this.beginAssistantTurn();
+        const turn = this.activeTurn ?? this.resumeOrBeginTurn();
         turn.isStreaming = true;
         this.touch(turn);
         break;
       }
       case 'content_block_start': {
-        const turn = this.activeTurn ?? this.beginAssistantTurn();
+        const turn = this.activeTurn ?? this.resumeOrBeginTurn();
         if (typeof ev.index !== 'number') return;
         const key = this.blockKey(this.currentStreamMessageId, ev.index);
         if (turn.partByKey.has(key)) return;
@@ -513,22 +567,32 @@ export class ClaudeTranscript {
       this.seenUuids.add(uuid);
       this.lastEventUuid = uuid;
     }
+    this.skillResult = null;
     const message = e.message;
     const synthetic = message.model === '<synthetic>';
     // a synthetic message outside a turn (e.g. output of a live model switch) is complete on arrival
     let turn = this.activeTurn;
     if (!turn) {
-      turn = this.beginAssistantTurn();
+      turn = synthetic ? this.beginAssistantTurn() : this.resumeOrBeginTurn();
       if (synthetic) {
         turn.isStreaming = false;
         this.activeTurn = null;
       }
     }
+    const ts = parseTime(e.timestamp);
+    // history: when the reply ran, why it stopped, which API requests made it
+    if (ts != null) {
+      if (turn.firstAt == null) turn.firstAt = ts;
+      turn.lastAt = ts;
+    }
+    if (typeof message.stop_reason === 'string') turn.stopReason = message.stop_reason;
+    // (history rows name the API request "requestId", the live stream "request_id")
+    const requestId = str(e.requestId) || str(e.request_id) || null;
+    if (requestId) turn.requestIds.add(requestId);
     if (!synthetic && typeof message.model === 'string') {
       this.sessionModel = message.model;
       turn.model = message.model;
     }
-    const ts = parseTime(e.timestamp);
     if (ts != null && !turn.timed) {
       turn.createdAt = ts;
       turn.timed = true;
@@ -537,6 +601,7 @@ export class ClaudeTranscript {
     const u = usageOf(message.usage);
     if (u && !synthetic) {
       turn.lastMessageUsage = u;
+      turn.callUsage.set(msgId, { u, requestId: requestId ?? turn.callUsage.get(msgId)?.requestId ?? null });
       // history: no message_start events, so the cache timer comes from the stored timestamps
       if (ts != null) this.recordCache(u, ts);
     }
@@ -567,7 +632,9 @@ export class ClaudeTranscript {
       } else if (block.type === 'tool_use') {
         const id = str(block.id);
         if (!id) continue;
-        this.ensureTool(id, str(block.name) || 'tool', obj(block.input), turn);
+        const t = this.ensureTool(id, str(block.name) || 'tool', obj(block.input), turn);
+        // history: the call started when its row was written (its duration ends at its result's row)
+        if (t.status === 'RUNNING' && ts != null) t.startedAt = ts;
         if (!existing && !turn.parts.some((p) => p.kind === 'tool' && p.toolUseId === id)) {
           const part: Part = { kind: 'tool', toolUseId: id };
           turn.partByKey.set(key, part);
@@ -608,17 +675,15 @@ export class ClaudeTranscript {
       return;
     }
     const origin = obj(e.origin);
-    // a subagent's final report (SubagentHandback) goes on its Agent card
+    // a subagent's final report (SubagentHandback) goes on its Agent card, and shows as a system card where it came
     if (origin?.kind === 'peer') {
-      if (origin.handback === true) this.onHandback(origin, contentText(content));
-      if (uuid) this.lastEventUuid = uuid;
-      return;
-    }
-    // a background task ended (a subagent, a background command): its card is updated; Claude's reaction to it
-    // follows in a new message, opened by a short note (the notification itself is not the user's message)
-    const rawText = contentText(content).trimStart();
-    if (origin?.kind === 'task-notification' || rawText.startsWith('<task-notification>')) {
-      this.onTaskNotificationMessage(rawText, live, parseTime(e.timestamp));
+      const text = contentText(content).trim();
+      const report = origin.handback === true ? this.onHandback(origin, text) : '';
+      const m = AGENT_MESSAGE.exec(text);
+      if (m || report) {
+        const [title, body] = m ? systemCardText(text) : [`Subagent report · ${str(origin.from) || str(origin.senderTaskId)}`, report];
+        this.addSystemCard(title, report || body);
+      }
       if (uuid) this.lastEventUuid = uuid;
       return;
     }
@@ -630,17 +695,34 @@ export class ClaudeTranscript {
     const toolResults = blocks.filter((b) => b.type === 'tool_result');
     if (toolResults.length) {
       const structured = e.tool_use_result ?? e.toolUseResult;
-      for (const r of toolResults) this.applyToolResult(r, toolResults.length === 1 ? structured : null);
+      const at = parseTime(e.timestamp);
+      const permission = toolResults.length === 1 ? obj(e.permissionDecision) : null;
+      for (const r of toolResults) this.applyToolResult(r, toolResults.length === 1 ? structured : null, at, permission);
       if (uuid) this.lastEventUuid = uuid;
       return;
     }
-    if (e.isMeta === true) return;
-
     const joined = blocks
       .filter((b) => b.type === 'text' && typeof b.text === 'string')
       .map((b) => b.text as string)
       .join('\n')
       .trim();
+    // rows the CLI writes itself: history marks them isMeta, the live stream isSynthetic (the CLI sets it for
+    // exactly those rows, replays of queued ones included). They are never a prompt of the user.
+    const cliRow = e.isMeta === true || e.isSynthetic === true;
+    // a background task ended (a subagent, a background command): a system card in the current (or last) reply, and
+    // its outcome on the card that started it (the notification itself is not the user's message)
+    if (origin?.kind === 'task-notification' || joined.startsWith('<task-notification>')) {
+      this.onTaskNotificationMessage(joined);
+      if (uuid) this.lastEventUuid = uuid;
+      return;
+    }
+    // a subagent's report delivered as a user row: a system card too, not the user's bubble (a report can come as a
+    // meta row under a header line: "Another Claude session sent a message:")
+    if (joined.startsWith('<agent-message ') || (cliRow && joined.startsWith('<agent-message ', joined.indexOf('\n') + 1))) {
+      this.addNotificationCard(joined);
+      if (uuid) this.lastEventUuid = uuid;
+      return;
+    }
     if (joined.startsWith('[Request interrupted by user')) {
       this.addNotice('Interrupted by user');
       this.endTurn();
@@ -653,6 +735,11 @@ export class ClaudeTranscript {
       return;
     }
     if (joined.startsWith('<local-command-caveat>')) return;
+    if (cliRow) {
+      this.addCliText(joined, str(e.sourceToolUseID) || null);
+      if (uuid) this.lastEventUuid = uuid;
+      return;
+    }
 
     const id = uuid ?? `u_${this.turns.length}`;
     // files sent by path are listed in an <attached-files> block: show them as attachments, not text
@@ -667,6 +754,7 @@ export class ClaudeTranscript {
       this.activeTurn.isStreaming = false;
       this.touch(this.activeTurn);
     }
+    if (typeof e.permissionMode === 'string') this.promptMode = e.permissionMode;
     this.addUserTurn(id, displayText, attachments, createdAt, (typeof e.parentUuid === 'string' ? e.parentUuid : null) ?? this.lastEventUuid, joined);
     this.lastEventUuid = id;
     if (live) this.beginAssistantTurn();
@@ -685,7 +773,8 @@ export class ClaudeTranscript {
       turn.isStreaming = false;
       const u = usageOf(r.usage);
       const tu = u ? toTokenUsage(u, num(r.duration_ms), turnCost) : null;
-      if (tu) turn.resultUsage = tu;
+      // a reply continued after its first result (see resumeOrBeginTurn) adds its own result to the turn's
+      if (tu) turn.resultUsage = turn.resultUsage ? plusUsage(turn.resultUsage, tu) : tu;
       const interrupted = typeof r.terminal_reason === 'string' && r.terminal_reason.startsWith('aborted');
       if (r.is_error === true && !interrupted) {
         const errors: string[] = Array.isArray(r.errors) ? r.errors.map(String) : [];
@@ -705,6 +794,23 @@ export class ClaudeTranscript {
     // tools that never got a result in this turn are no longer running
     for (const t of this.tools.values()) if (t.turn === turn && OPEN_STATUSES.has(t.status)) t.status = 'TERMINATED';
     this.activeTurn = null;
+    this.resumable = turn != null;
+  }
+
+  /**
+   * The turn for a reply that starts while none is open. The CLI answers a background task's notification (or a
+   * subagent's report) on its own after the turn's `result`: that reply continues the last turn, as the history shows
+   * it, instead of opening a new one with a footer of its own.
+   */
+  private resumeOrBeginTurn(): AssistantTurn {
+    const last = this.turns[this.turns.length - 1];
+    if (this.resumable && last?.kind === 'assistant') {
+      this.resumable = false;
+      last.isStreaming = true;
+      this.activeTurn = last;
+      return last;
+    }
+    return this.beginAssistantTurn();
   }
 
   private onSystem(s: any) {
@@ -836,16 +942,25 @@ export class ClaudeTranscript {
       resultUsage: null,
       createdAt: Date.now(),
       timed: false,
+      firstAt: null,
+      lastAt: null,
+      stopReason: null,
+      requestIds: new Set(),
+      callUsage: new Map(),
+      permissionMode: this.promptMode,
       version: 0,
       cached: null,
       cachedVersion: -1,
     };
     this.turns.push(turn);
     this.activeTurn = turn;
+    // the turn that ended with a `result` is no longer the last one (see resumable)
+    this.resumable = false;
     return turn;
   }
 
   private addUserTurn(uuid: string, text: string, attachments: ChatAttachment[], createdAt: number, parentUuid: string | null, sent?: string) {
+    this.resumable = false;
     this.seenUuids.add(uuid);
     this.turns.push({ kind: 'user', uuid, text, attachments, createdAt, stepIndex: this.stepCounter++, parentUuid, version: 0, cached: null, cachedVersion: -1, ...(sent && sent.trim() !== text.trim() ? { sent } : {}) });
   }
@@ -857,19 +972,29 @@ export class ClaudeTranscript {
       if (name.trim()) existing.name = name;
       return existing;
     }
-    const t: ToolState = { id, name, input, stepIndex: this.stepCounter++, turn, status: 'RUNNING', output: '', progress: null, exitCode: null, startedAt: Date.now(), durationMs: null };
+    const t = newToolState(id, name, input, this.stepCounter++, turn);
     this.tools.set(id, t);
     return t;
   }
 
-  private applyToolResult(r: any, structured: any) {
+  private applyToolResult(r: any, structured: any, at: number | null = null, permission: Record<string, any> | null = null) {
     const id = str(r.tool_use_id);
     const tool = id ? this.tools.get(id) : undefined;
     if (!tool) return;
-    const text = contentText(r.content);
+    const readPath = tool.name === 'Read' ? str(tool.input?.file_path) || null : null;
+    // pictures in the result are shown on the card: no "[image]" line for them in the text
+    tool.images = resultImages(r.content, id, readPath);
+    // a picture the history left out: the read file is on this machine, shown from there
+    if (!tool.images.length && readPath) tool.images = localImage(readPath, id);
+    // a loaded skill's instructions come in the next row (see skillResult)
+    this.skillResult = tool.name === 'Skill' ? tool : null;
+    const text = contentText(r.content, !tool.images.length).replace(TOOL_USE_ERROR_TAG, '');
     const isError = r.is_error === true;
+    const st = obj(structured);
+    tool.createdFile = tool.name === 'Write' && !isError && st?.type === 'create';
+    // a call your mode or settings simply allowed says nothing new on every card: only the other answers show
+    if (permission && !isRoutinePermission(permission)) tool.permission = permissionText(permission);
     if (tool.name === 'Agent' || tool.name === 'Task') {
-      const st = obj(structured);
       const agentId = str(st?.agentId) || /\bagentId:\s*([\w-]+)/.exec(text)?.[1] || this.subagentsByTool.get(id)?.agentId || '';
       if (agentId) {
         tool.agentId = agentId;
@@ -888,10 +1013,21 @@ export class ClaudeTranscript {
       }
     }
     tool.output = toolOutput(tool, text, structured);
+    if (tool.name === 'Read' && !isError && !tool.images.length) readLines(tool, st);
     tool.progress = null;
     tool.status = !isError ? 'SUCCESS' : /rejected|denied|doesn't want to proceed/i.test(text) ? 'REJECTED' : 'FAILED';
-    tool.exitCode = isError ? 1 : 0;
-    tool.durationMs = Date.now() - tool.startedAt;
+    // only a shell command has an exit code (the one its result names); other tools get no badge
+    if (tool.name !== 'Bash' || tool.status === 'REJECTED') tool.exitCode = null;
+    else if (!isError) tool.exitCode = 0;
+    else {
+      const code = Number(BASH_EXIT_CODE.exec(text)?.[1]);
+      tool.exitCode = Number.isInteger(code) ? code : 1;
+    }
+    // history: from the call's row to its result's row; live rows have no timestamp
+    const took = (at ?? Date.now()) - tool.startedAt;
+    tool.durationMs = took >= 0 ? took : null;
+    const lastAt = Math.max(tool.turn.lastAt ?? 0, at ?? 0);
+    tool.turn.lastAt = lastAt > 0 ? lastAt : null;
     this.pending.delete(id);
     this.touch(tool.turn);
   }
@@ -907,12 +1043,64 @@ export class ClaudeTranscript {
     this.touch(turn);
   }
 
-  /** A subagent handed back its final report: it becomes the output of its Agent card. */
-  private onHandback(origin: Record<string, any>, content: string) {
-    const agentId = str(origin.from) || str(origin.senderTaskId);
-    const toolId = agentId ? this.agentToTool.get(agentId) : undefined;
-    const tool = toolId ? this.tools.get(toolId) : undefined;
-    if (!tool) return;
+  /**
+   * A system card ([SYSTEM_TOOL], toolType SYSTEM_NOTIFICATION) in the current (or last) reply: a task notification,
+   * a subagent's report, another note the CLI wrote. The command is its [title], the output its [body].
+   */
+  private addSystemCard(title: string, body: string) {
+    const last = this.turns[this.turns.length - 1];
+    let turn = this.activeTurn ?? (last?.kind === 'assistant' ? last : null);
+    if (!turn) {
+      turn = this.beginAssistantTurn();
+      turn.isStreaming = false;
+    }
+    const id = `sys_${turn.parts.length}_${this.stepCounter}`;
+    const tool = newToolState(id, SYSTEM_TOOL, { description: title }, this.stepCounter++, turn);
+    tool.status = 'SUCCESS';
+    tool.output = body;
+    this.tools.set(id, tool);
+    turn.parts.push({ kind: 'tool', toolUseId: id });
+    this.touch(turn);
+  }
+
+  /** A `<task-notification>` or `<agent-message>` row as a system card; a notification's outcome also goes on the card of the call that started the task. */
+  private addNotificationCard(raw: string) {
+    const [title, body] = systemCardText(raw);
+    const started = this.tools.get(TOOL_USE_ID.exec(raw)?.[1]?.trim() ?? '');
+    if (started) {
+      started.backgroundResult = title;
+      this.touch(started.turn);
+    }
+    this.addSystemCard(title, body);
+  }
+
+  /**
+   * A row the CLI wrote itself (not a prompt of the user):
+   *  - a skill's instructions go under the Skill card that loaded them (history names it in sourceToolUseID; live
+   *    rows don't, there it is the Skill call whose result came right before, see skillResult);
+   *  - notes meant only for the model are left out: system reminders, picture sizes, the instructions of a skill run
+   *    by a slash command;
+   *  - anything else is shown as a system card, as it tells what happened in the chat: a message of the coordinator
+   *    or of another session, a reply stopped by the safety classifier, a retry the CLI asked for.
+   */
+  private addCliText(text: string, sourceToolUseId: string | null) {
+    if (!text.trim() || text.startsWith('<system-reminder>') || text.startsWith('[Image: original')) return;
+    const named = sourceToolUseId ? this.tools.get(sourceToolUseId) : undefined;
+    const candidate = named ?? this.skillResult;
+    const skill = candidate?.name === 'Skill' ? candidate : null;
+    this.skillResult = null;
+    if (skill) {
+      skill.output = [skill.output, text].filter((x) => x.trim()).join('\n\n');
+      this.touch(skill.turn);
+      return;
+    }
+    if (text.startsWith('Base directory for this skill:')) return;
+    const [title, body] = cliNoteCardText(text);
+    this.addSystemCard(title, body);
+  }
+
+  /** A subagent handed back its final report: it becomes the output of its Agent card. Returns the report ('' when none). */
+  private onHandback(origin: Record<string, any>, content: string): string {
     let report = typeof origin.handbackReportText === 'string' ? origin.handbackReportText : '';
     if (!report) {
       // older CLIs: the report is indented by two spaces after "The report follows:"
@@ -921,43 +1109,45 @@ export class ClaudeTranscript {
     }
     // the CLI's safety banner is for the parent model, not for people
     report = report.replace(/^\s*\[harness:[^\n]*\]\s*/, '').trim();
-    if (!report) return;
-    tool.output = report;
-    tool.progress = null;
-    if (tool.status === 'RUNNING') tool.status = 'SUCCESS';
-    this.touch(tool.turn);
+    if (!report) return '';
+    const agentId = str(origin.from) || str(origin.senderTaskId);
+    const toolId = agentId ? this.agentToTool.get(agentId) : undefined;
+    const tool = toolId ? this.tools.get(toolId) : undefined;
+    if (tool) {
+      tool.output = report;
+      tool.handback = report;
+      tool.progress = null;
+      if (tool.status === 'RUNNING') tool.status = 'SUCCESS';
+      this.touch(tool.turn);
+    }
+    return report;
   }
 
-  /** `<task-notification>` (a background subagent or command ended), as transcripts and replays carry it. */
-  private onTaskNotificationMessage(text: string, live: boolean, at: number | null) {
+  /**
+   * `<task-notification>` (a background subagent or command ended), as transcripts and replays carry it: the card that
+   * started the task gets its end state and outcome; the notification shows as a system card in the current (or last)
+   * reply, and Claude's answer to it continues that reply (see resumeOrBeginTurn).
+   */
+  private onTaskNotificationMessage(text: string) {
     const tag = (name: string) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1]?.trim() ?? '';
     const taskId = tag('task-id');
     const toolId = tag('tool-use-id') || this.taskToTool.get(taskId) || this.agentToTool.get(taskId) || '';
     const status = tag('status').toLowerCase();
-    const summary = tag('summary');
+    const summary = unescapeXml(tag('summary'));
     const tool = toolId ? this.tools.get(toolId) : undefined;
+    const [title, body] = systemCardText(text);
     if (tool) {
       this.finishBackgroundTool(tool, status, summary);
-      const result = tag('result');
+      const result = unescapeXml(tag('result'));
       // the report usually came as a hand-back already ("…delivered to you as a message…")
       if (result && !tool.output.trim() && !/^This agent's report was delivered/.test(result)) tool.output = result;
       const ms = Number(tag('duration_ms'));
       if (Number.isFinite(ms) && ms > 0) tool.durationMs = ms;
+      // how the task ended also goes on the card of the call that started it
+      tool.backgroundResult = title;
       this.touch(tool.turn);
     }
-    if (live && this.activeTurn) {
-      this.activeTurn.isStreaming = false;
-      this.touch(this.activeTurn);
-    }
-    const turn = this.beginAssistantTurn();
-    if (at != null) {
-      turn.createdAt = at;
-      turn.timed = true;
-    }
-    const label = summary || (status ? `Background task ${status}` : 'Background task finished');
-    turn.parts.push({ kind: 'text', text: `_${label.replace(/[_*]/g, (c) => `\\${c}`)}_` });
-    if (!live) turn.isStreaming = false;
-    this.touch(turn);
+    this.addSystemCard(title, body);
   }
 
   /** A background tool's end state from a task notification ("completed", "failed", "killed"…). */
@@ -968,8 +1158,13 @@ export class ClaudeTranscript {
     else if (/kill|stop|cancel|abort/.test(status)) tool.status = 'TERMINATED';
     else return;
     tool.progress = null;
-    if (!tool.output.trim() && summary && tool.status !== 'SUCCESS') tool.output = summary;
-    tool.exitCode = tool.status === 'SUCCESS' ? 0 : 1;
+    // how it ended shows under the card's output (the notification's own row gives the same line)
+    if (summary && !tool.backgroundResult) tool.backgroundResult = notificationTitle(summary, status);
+    // only a shell command has an exit code: the one the notification names ("… completed (exit code 0)")
+    if (tool.name === 'Bash') {
+      const code = Number(/exit code (-?\d+)/i.exec(summary)?.[1]);
+      tool.exitCode = Number.isInteger(code) ? code : tool.status === 'SUCCESS' ? 0 : 1;
+    }
   }
 
   private addLocalCommandOutput(raw: string) {
@@ -1068,8 +1263,23 @@ export class ClaudeTranscript {
         contentParts.push(`<!-- error -->\n${JSON.stringify(err)}\n<!-- /error -->`);
       }
     }
-    const base = turn.resultUsage ?? (turn.lastMessageUsage ? toTokenUsage(turn.lastMessageUsage) : null);
-    const usage = base ? { ...base, model: turn.model } : null;
+    // a reopened chat has no `result`: its time comes from the rows' timestamps
+    const rowsTime = turn.firstAt != null && turn.lastAt != null && turn.lastAt - turn.firstAt > 0 ? turn.lastAt - turn.firstAt : 0;
+    const base = turn.resultUsage ?? (turn.lastMessageUsage ? toTokenUsage(turn.lastMessageUsage, rowsTime) : null);
+    const calls = [...turn.callUsage.values()];
+    const usage: TokenUsage | null = base
+      ? {
+          ...base,
+          model: turn.model,
+          stopReason: turn.stopReason,
+          requestIds: [...turn.requestIds],
+          permissionMode: turn.permissionMode,
+          apiCalls:
+            calls.length > 1
+              ? calls.map(({ u, requestId }) => ({ input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens, requestId }))
+              : [],
+        }
+      : null;
     const thought = thoughts.join('\n\n').trim();
     return {
       id: turn.id,
@@ -1099,8 +1309,29 @@ export function toolTypeFor(name: string): ToolType {
   if (name === 'WebSearch') return 'SEARCH_WEB';
   if (name === 'WebFetch') return 'READ_URL';
   if (name === 'AskUserQuestion') return 'ASK_CHOICE';
+  if (name === SYSTEM_TOOL) return 'SYSTEM_NOTIFICATION';
   if (name.startsWith('mcp__')) return 'MCP';
   return 'UNKNOWN';
+}
+
+/** The file or folder a file tool worked on (a read, an edit, the folder a search ran in), as a full path. */
+export function toolPath(name: string, input: Record<string, any>): string | null {
+  const s = (k: string) => (typeof input[k] === 'string' && input[k].trim() ? (input[k] as string) : null);
+  switch (name) {
+    case 'Read':
+    case 'Write':
+    case 'Edit':
+    case 'MultiEdit':
+      return s('file_path');
+    case 'NotebookEdit':
+      return s('notebook_path');
+    case 'Glob':
+    case 'Grep':
+    case 'LS':
+      return s('path');
+    default:
+      return null;
+  }
 }
 
 export function describeTool(name: string, input: Record<string, any>): string {
@@ -1127,7 +1358,11 @@ export function describeTool(name: string, input: Record<string, any>): string {
       out = s('pattern') + (s('path') ? ` in ${s('path')}` : '');
       break;
     case 'WebSearch':
+    case 'ToolSearch':
       out = s('query');
+      break;
+    case SYSTEM_TOOL:
+      out = s('description');
       break;
     case 'WebFetch':
       out = s('url');
@@ -1180,15 +1415,19 @@ export function questionnaireFrom(input: Record<string, any>): ChoiceQuestionnai
   return { title: typeof header === 'string' ? header : 'Claude has a question', questions, allowCustomNote: true };
 }
 
-export function contentText(content: any): string {
+/** A tool result's text; a picture in it is an "[image]" line unless [imagePlaceholder] is false (shown on the card). */
+export function contentText(content: any, imagePlaceholder = true): string {
   if (content == null) return '';
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
     return content
       .map((el) => {
         if (!obj(el)) return null;
+        // (type checks: a field of another shape is skipped, it never fails the whole row)
         if (el.type === 'text') return typeof el.text === 'string' ? el.text : null;
-        if (el.type === 'image') return '[image]';
+        if (el.type === 'image') return imagePlaceholder ? '[image]' : null;
+        // ToolSearch answers with the tools it loaded
+        if (el.type === 'tool_reference') return typeof el.tool_name === 'string' ? `Loaded: ${el.tool_name}` : null;
         return null;
       })
       .filter((x): x is string => x != null)
@@ -1197,14 +1436,37 @@ export function contentText(content: any): string {
   return typeof content === 'object' ? JSON.stringify(content) : String(content);
 }
 
+function newToolState(id: string, name: string, input: Record<string, any> | null, stepIndex: number, turn: AssistantTurn): ToolState {
+  return {
+    id,
+    name,
+    input,
+    stepIndex,
+    turn,
+    status: 'RUNNING',
+    output: '',
+    progress: null,
+    exitCode: null,
+    startedAt: Date.now(),
+    durationMs: null,
+    images: [],
+    firstLine: null,
+    lineRange: '',
+    backgroundResult: null,
+    createdFile: false,
+    permission: null,
+  };
+}
+
 function toToolCall(t: ToolState): ToolCall {
   const input = t.input ?? {};
-  const shown = t.output.trim() ? t.output : t.name === 'TodoWrite' ? todoChecklist(input) : t.name === 'ExitPlanMode' ? str(input.plan) : (t.progress ?? '');
-  return {
+  let shown = t.output.trim() ? t.output : t.name === 'TodoWrite' ? todoChecklist(input) : t.name === 'ExitPlanMode' ? str(input.plan) : (t.progress ?? '');
+  if (t.backgroundResult) shown = [shown, `${BACKGROUND_RESULT_HEADER}\n${t.backgroundResult}`].filter((x) => x.trim()).join('\n\n');
+  const call: ToolCall = {
     id: t.id,
     name: t.name,
     toolType: toolTypeFor(t.name),
-    command: describeTool(t.name, input),
+    command: describeTool(t.name, input) + t.lineRange,
     status: t.status,
     output: shown,
     exitCode: t.exitCode,
@@ -1213,6 +1475,34 @@ function toToolCall(t: ToolState): ToolCall {
     interactionType: 'claude',
     questionnaire: t.name === 'AskUserQuestion' ? questionnaireFrom(input) : null,
   };
+  if (t.images.length) call.images = t.images;
+  if (t.createdFile) call.createdFile = true;
+  if (t.permission) call.permission = t.permission;
+  const filePath = toolPath(t.name, input);
+  if (filePath) call.filePath = filePath;
+  if (t.firstLine != null) call.firstLine = t.firstLine;
+  return call;
+}
+
+/** A Read's text without its line numbers (kept as firstLine), and the range when a part was read. */
+function readLines(tool: ToolState, structured: Record<string, any> | null) {
+  const file = obj(structured?.file);
+  const raw = typeof file?.content === 'string' ? (file.content as string) : null;
+  const startLine = typeof file?.startLine === 'number' ? file.startLine : typeof file?.startLine === 'string' ? Number(file.startLine) : NaN;
+  let first: number;
+  let body: string;
+  if (raw != null && Number.isInteger(startLine)) {
+    first = startLine;
+    body = raw.replace(/\n+$/, '');
+  } else {
+    const s = NumberedLines.strip(tool.output);
+    if (!s) return;
+    [first, body] = s;
+  }
+  tool.firstLine = first;
+  tool.output = body;
+  const partial = tool.input != null && (tool.input.offset != null || tool.input.limit != null);
+  if (partial) tool.lineRange = NumberedLines.range(first, body.split('\n').length);
 }
 
 function toolOutput(tool: ToolState, text: string, structured: any): string {
@@ -1248,14 +1538,307 @@ function toolOutput(tool: ToolState, text: string, structured: any): string {
       break;
     case 'Agent':
     case 'Task':
-      // drop the CLI's hand-back preamble so the card shows the subagent's report
-      if (text.startsWith('[Subagent hand-back]')) {
-        const i = text.indexOf('\n\n');
-        return (i >= 0 ? text.slice(i + 2) : text).trim();
-      }
-      break;
+      return agentResultText(text, o, tool.handback);
+    case 'WebSearch':
+      return webSearchText(text);
   }
   return text;
+}
+
+// ---------------------------------------------------------------- tool pictures
+
+const IMAGE_FILE = /.+\.(png|jpe?g|webp|gif)$/i;
+/** The biggest picture file read from this machine for a card (base64 in the chat message). */
+const MAX_LOCAL_IMAGE = 5 * 1024 * 1024;
+
+/**
+ * The pictures inside a tool result (base64). One the bridge left out ("omitted") has nothing to show and is skipped.
+ * A Read's picture is named after the file it read ([readPath]).
+ */
+function resultImages(content: any, toolUseId: string, readPath: string | null): ChatAttachment[] {
+  if (!Array.isArray(content)) return [];
+  const out: ChatAttachment[] = [];
+  content.forEach((el, i) => {
+    if (!obj(el) || el.type !== 'image') return;
+    const src = obj(el.source);
+    const data = src && src.type === 'base64' && typeof src.data === 'string' ? src.data.trim() : '';
+    if (!data) return;
+    const known = readPath && out.length === 0;
+    out.push({
+      id: `tool_${toolUseId}_att_${i}`,
+      name: known ? nodePath.basename(readPath) : `image_${i + 1}`,
+      path: known ? readPath : '',
+      kind: 'image',
+      isImage: true,
+      isAudio: false,
+      size: Math.floor((data.length * 3) / 4),
+      mimeType: typeof src!.media_type === 'string' ? src!.media_type : null,
+      base64: data.startsWith('data:') && data.includes(';base64,') ? data.slice(data.indexOf(';base64,') + 8) : data,
+    });
+  });
+  return out;
+}
+
+/** A picture file on this machine as a tool picture (a Read whose picture the history left out). */
+function localImage(p: string, toolUseId: string): ChatAttachment[] {
+  if (!nodePath.isAbsolute(p) || !IMAGE_FILE.test(p)) return [];
+  try {
+    const st = fs.statSync(p);
+    if (!st.isFile() || st.size <= 0 || st.size > MAX_LOCAL_IMAGE) return [];
+    const ext = nodePath.extname(p).slice(1).toLowerCase();
+    return [
+      {
+        id: `tool_${toolUseId}_local`,
+        name: nodePath.basename(p),
+        path: p,
+        kind: 'image',
+        isImage: true,
+        isAudio: false,
+        size: st.size,
+        mimeType: ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg',
+        base64: fs.readFileSync(p).toString('base64'),
+      },
+    ];
+  } catch {
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------- system cards
+
+/** XML character references back to their characters (&amp; last, so "&amp;lt;" stays "&lt;"). */
+export function unescapeXml(v: string): string {
+  if (!v.includes('&')) return v;
+  return v.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+}
+
+/** A notification's title: its summary, and its status when the summary doesn't already say it ("… completed (exit code 0)"). */
+function notificationTitle(summary: string | undefined, status: string | undefined): string {
+  const s = summary ?? 'Task notification';
+  const st = status != null && !s.toLowerCase().includes(status.toLowerCase()) ? status : null;
+  return st ? `${s} · ${st}` : s;
+}
+
+/** 19690 → "19.7k", 1_234_567 → "1.2M" (a subagent's token count). */
+function compactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
+/** Title and body of a system card: a notification's summary and fields, or a subagent's report. */
+export function systemCardText(raw: string): [string, string] {
+  const agent = AGENT_MESSAGE.exec(raw);
+  if (agent) {
+    const msg = agent[2];
+    const i = msg.indexOf('The report follows:');
+    const report = (i >= 0 ? msg.slice(i + 'The report follows:'.length) : msg)
+      .split(/\r\n|\n|\r/)
+      .map((l) => (l.startsWith('  ') ? l.slice(2) : l))
+      .join('\n')
+      .trim();
+    return [`Subagent report · ${agent[1]}`, report];
+  }
+  let inner = raw.startsWith('<task-notification>') ? raw.slice('<task-notification>'.length) : raw;
+  const end = inner.lastIndexOf('</task-notification>');
+  if (end >= 0) inner = inner.slice(0, end);
+  // the CLI escapes the values like XML ("cd x &amp;&amp; make"): shown as written
+  const fields = new Map<string, string>();
+  for (const m of inner.matchAll(XML_FIELD)) fields.set(m[1], unescapeXml(m[2].trim()));
+  const title = notificationTitle(fields.get('summary'), fields.get('status'));
+  // ids and notes meant for the model are left out; a subagent's usage becomes one readable line
+  const body = [...fields.entries()]
+    .filter(([k, v]) => !NOTIFICATION_HIDDEN.has(k) && !(k === 'result' && v.startsWith("This agent's report was delivered")))
+    .map(([k, v]) => {
+      if (k !== 'usage') return `${k}: ${v}`;
+      const n = (re: RegExp) => {
+        const x = Number(re.exec(v)?.[1]);
+        return Number.isFinite(x) ? x : null;
+      };
+      const tokens = n(SUBAGENT_TOKENS);
+      const uses = n(SUBAGENT_TOOL_USES);
+      const ms = n(SUBAGENT_DURATION);
+      const line = [tokens != null ? `${compactCount(tokens)} tokens` : null, uses != null ? `${uses} tool uses` : null, ms != null ? `${(ms / 1000).toFixed(1)}s` : null]
+        .filter((x): x is string => x != null)
+        .join(' · ');
+      return `usage: ${line.trim() ? line : v}`;
+    })
+    .join('\n');
+  return [title, body.trim() ? body : raw];
+}
+
+/**
+ * Title and body of a system card for another note the CLI wrote (see addCliText): its first line is the title
+ * ("The coordinator sent a message while you were working"); the body is the rest under such a header line, else the
+ * whole note.
+ */
+export function cliNoteCardText(text: string): [string, string] {
+  const note = text.trim();
+  const nl = note.indexOf('\n');
+  const first = (nl >= 0 ? note.slice(0, nl) : note).trim();
+  const rest = nl >= 0 ? note.slice(nl + 1).trim() : '';
+  const bare = first.endsWith(':') ? first.slice(0, -1) : first;
+  const title = bare.length > 80 ? `${bare.slice(0, 79).trimEnd()}…` : bare;
+  return [title, first.endsWith(':') && rest ? rest : note];
+}
+
+// ---------------------------------------------------------------- permission lines
+
+const fieldOf = (d: Record<string, any>, k: string): string | null => (typeof d[k] === 'string' && d[k].trim() ? (d[k] as string) : null);
+
+/** True for a call that was allowed by the permission mode or the settings: no prompt, no auto-mode check, no hook. */
+export function isRoutinePermission(d: Record<string, any>): boolean {
+  const decision = fieldOf(d, 'decision');
+  if (decision !== 'accept' && decision !== 'allow') return false;
+  const source = fieldOf(d, 'source') ?? '';
+  const code = fieldOf(d, 'reasonCode');
+  const reason = fieldOf(d, 'reasonType') ?? (code !== 'unknown' ? code : null);
+  if (source.startsWith('user') || source === 'hook' || reason === 'hook' || reason === 'classifier') return false;
+  return reason === 'mode' || source === 'config' || source === '';
+}
+
+/**
+ * A tool's permissionDecision as words: "Allowed by your settings", "Allowed by the auto-mode check", "You allowed it
+ * (once)", "Denied by your settings".
+ */
+export function permissionText(d: Record<string, any>): string | null {
+  const decision = fieldOf(d, 'decision');
+  let allowed: boolean;
+  if (decision === 'accept' || decision === 'allow') allowed = true;
+  else if (decision === 'reject' || decision === 'deny') allowed = false;
+  else if (decision == null) return null;
+  else return [decision, fieldOf(d, 'source')].filter((x): x is string => x != null).join(' · ');
+  const source = fieldOf(d, 'source') ?? '';
+  const code = fieldOf(d, 'reasonCode');
+  const reason = fieldOf(d, 'reasonType') ?? (code !== 'unknown' ? code : null);
+  const grant = fieldOf(d, 'grantScope');
+  let scope: string | null;
+  switch (grant) {
+    case null:
+      scope = null;
+      break;
+    case 'once':
+      scope = '(once)';
+      break;
+    case 'session':
+      scope = '(for this session)';
+      break;
+    case 'always':
+    case 'permanent':
+    case 'project':
+    case 'user':
+    case 'local':
+      scope = '(always)';
+      break;
+    default:
+      scope = `(${grant})`;
+  }
+  let text: string;
+  if (source.startsWith('user')) text = allowed ? 'You allowed it' : 'You denied it';
+  else if (reason === 'classifier') text = allowed ? 'Allowed by the auto-mode check' : 'Denied by the auto-mode check';
+  else if (source === 'hook' || reason === 'hook') text = allowed ? 'Allowed by a hook' : 'Denied by a hook';
+  else if (reason === 'mode') text = allowed ? 'Allowed by your permission mode' : 'Denied by your permission mode';
+  else if (source === 'config' || source === '') text = allowed ? 'Allowed by your settings' : 'Denied by your settings';
+  else text = `${allowed ? 'Allowed' : 'Denied'} · ${source}`;
+  return scope ? `${text} ${scope}` : text;
+}
+
+// ---------------------------------------------------------------- tool result texts
+
+const HANDBACK_NOTE = /^\s*This agent's report was delivered to you as a message from[\s\S]*?(?=\n\s*\n|\n\s*\[Harness note|\nagentId:|$)/;
+const HARNESS_NOTE = /\[Harness note, not part of the agent's report:[\s\S]*?\]\s*(?=\nagentId:|\n\s*\n|$)/g;
+const AGENT_ID_LINE = /^agentId: .*$/gm;
+const USAGE_BLOCK = /<usage>([\s\S]*?)<\/usage>/g;
+const BLANK_LINES = /\n{3,}/g;
+const usageNumber = (u: string, k: string): number | null => {
+  const x = Number(new RegExp(`^\\s*${k}:\\s*(\\d+)`, 'm').exec(u)?.[1]);
+  return Number.isFinite(x) ? x : null;
+};
+
+/**
+ * A subagent's result as the card shows it: its report (the CLI's hand-back notes, its id line and the raw usage block
+ * taken off) and one line of what it used: "20.7k tokens · 2 tool uses · 11.5s". [handedBack]: the report its hand-back
+ * already put on the card, kept when the result itself only points to it.
+ */
+export function agentResultText(text: string, structured: Record<string, any> | null, handedBack = ''): string {
+  const hb = obj(structured?.handbackReport);
+  const report = typeof hb?.text === 'string' && hb.text.trim() ? (hb.text as string) : null;
+  let body = text;
+  if (text.startsWith('[Subagent hand-back]')) {
+    const i = text.indexOf('\n\n');
+    if (i >= 0) body = text.slice(i + 2);
+  }
+  const usage = new RegExp(USAGE_BLOCK.source).exec(body)?.[1] ?? null;
+  body = body
+    .replace(USAGE_BLOCK, '')
+    .replace(HANDBACK_NOTE, '')
+    .replace(HARNESS_NOTE, '')
+    .replace(AGENT_ID_LINE, '')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .replace(BLANK_LINES, '\n\n')
+    .trim();
+  let usageLine: string | null = null;
+  if (usage != null) {
+    const tokens = usageNumber(usage, 'subagent_tokens') ?? usageNumber(usage, 'total_tokens');
+    const uses = usageNumber(usage, 'tool_uses');
+    const ms = usageNumber(usage, 'duration_ms');
+    const line = [
+      tokens != null ? `${compactCount(tokens)} tokens` : null,
+      uses != null ? `${uses} tool uses` : null,
+      ms != null ? (ms >= 60_000 ? `${Math.floor(ms / 60_000)}m ${Math.floor((ms % 60_000) / 1000)}s` : `${(ms / 1000).toFixed(1)}s`) : null,
+    ]
+      .filter((x): x is string => x != null)
+      .join(' · ');
+    usageLine = line.trim() ? line : null;
+  }
+  const out = [report ?? (body.trim() ? body : handedBack.trim() ? handedBack.trim() : null), usageLine].filter((x): x is string => x != null).join('\n\n');
+  return out.trim() ? out : text;
+}
+
+const LINKS_LINE = /^Links: (\[.*\])[ \t]*$/m;
+const SOURCES_REMINDER = /\s*REMINDER: You MUST include the sources above[\s\S]*$/;
+
+/** WebSearch's result: its links as a list ("• title: url") instead of raw JSON, without the note to the model. */
+export function webSearchText(text: string): string {
+  let out = text.replace(SOURCES_REMINDER, '');
+  const m = LINKS_LINE.exec(out);
+  if (m) {
+    let links: unknown = null;
+    try {
+      links = JSON.parse(m[1]);
+    } catch {
+      links = null;
+    }
+    if (Array.isArray(links)) {
+      const seen = new Set<string>();
+      const list: string[] = [];
+      for (const el of links) {
+        if (!obj(el) || typeof el.url !== 'string') continue;
+        if (seen.has(el.url)) continue;
+        seen.add(el.url);
+        const title = typeof el.title === 'string' ? el.title : '';
+        list.push(title.trim() ? `• ${title}: ${el.url}` : `• ${el.url}`);
+      }
+      out = out.slice(0, m.index) + `Links:\n${list.join('\n')}` + out.slice(m.index + m[0].length);
+    }
+  }
+  return out.trim();
+}
+
+/** Two results of one turn added up (a reply the CLI continued on its own after the turn's first result). */
+function plusUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
+  return {
+    ...b,
+    promptTokens: a.promptTokens + b.promptTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    cachedTokens: a.cachedTokens + b.cachedTokens,
+    cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+    durationMs: a.durationMs + b.durationMs,
+    costUsd: a.costUsd == null && b.costUsd == null ? null : (a.costUsd ?? 0) + (b.costUsd ?? 0),
+  };
 }
 
 /** A short title for an error of a custom provider ("API Error: 429 …", "Connection refused…"). */
