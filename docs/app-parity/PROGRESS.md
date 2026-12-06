@@ -13,7 +13,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 3 · Chat: OpenCode + Antigravity | done | Antigravity 2e2a23d + adc0361 + a82a452 + 4f6c7df + 69cd728; OpenCode 964f52e. Live `/compact` passed |
 | 4 · Chat: rest of the screen | done | 7bc03c9 (small items), eb62366 (Prompts chip), e504270 (⋮ header), a5b5308 (back from child chat), c733599 (multi-file sites, /playground). Browser-checked in the mock |
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
-| 6 · Per-agent features | not started | |
+| 6 · Per-agent features | in progress | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), app 46c5ee81 (bridge: subagent title). Codex custom providers: helper working. Chat backups: dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | not started | |
 | 8 · Teams replaces Crew | not started | |
 | 9 · DeepSeek Harness | not started | |
@@ -81,8 +81,6 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   is gone but its summary row stays in conversation_summaries.db; DeleteCascadeTrajectory on either hub answers {} and
   leaves it (two other ghosts went away after a delete on a fresh hub). Not edited by hand (two hubs had the db open).
   It may need removing from the db while no hub runs (the user's decision).
-- AGY `/context` (the app's context dialog), Turbo/Default + Thinking level + Context % chips and the model sheet
-  changes of 4048600b are not ported yet (03-agents.md, Phase 6).
 - The webview's `toolDetail` request (a card opened) is only unit-checked; the open → read → fill path was live-tested
   from Node (dev/test-agy-step-detail.ts), not by clicking in the browser.
 
@@ -99,6 +97,14 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   touched.
 
 ## Log
+
+- 2026-12-06 · Phase 6 part 1 (2868bcd): Antigravity strip (preset / thinking level / context % + /context card /
+  Browser / Update agy), hub level families read raw (field 16) + compaction limits; model sheet provider chips;
+  OpenCode variants as Effort + Thinking chips; Claude subagent rename/delete (bridge 46c5ee81 adds `title` to the
+  per-session list); switches for skills (all agents), Claude MCP, Codex plugins (not committed yet: with the Codex
+  work), Antigravity plugins. `dev/test-agy-chips.ts` passes live on 1254/1255 (4 levels of Gemini 4 Hydrogen, 512k
+  limit, context cards). Mock UI checked (provider chips, level row). Not live-tested: OpenCode variants, subagent
+  rename/delete, switches (they write the user's agent configs). User: no chat backups in VS Code.
 
 - 2026-12-06 · Phase 5 done: theme list generated from the app's AppTheme.kt (31 old themes identical; + Discord + 18
   wallpaper themes), the 18 scenes ported to Canvas2D by a helper (java.util.Random bit-identical, checked against
