@@ -10,8 +10,8 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 0 · Fixes the user hit (subagents, usage/context, sign-in, Antigravity diff bugs) | done | VSIX not installed yet |
 | 1 · One bridge | done (phone test pending) | app commit cb45a5a1; fork deleted |
 | 2 · Chat: Claude | done | webview 0f01efe, mapper 919c366, bridge-restart fix 534a897; live checks pass |
-| 3 · Chat: OpenCode + Antigravity | done | Antigravity 2e2a23d + adc0361 (per-call usage) + a82a452 (step detail on open) + 4f6c7df (/compact, checkpoint rows); OpenCode 964f52e. Live `/compact` (LIVE=1) not run yet |
-| 4 · Chat: rest of the screen | not started | |
+| 3 · Chat: OpenCode + Antigravity | done | Antigravity 2e2a23d + adc0361 + a82a452 + 4f6c7df + 69cd728; OpenCode 964f52e. Live `/compact` passed |
+| 4 · Chat: rest of the screen | ~50% | 7bc03c9: footnotes, $5/$6, +N context, summary copy, eye button, diff blocks, expand box. Left: Prompts chip, ⋮ header menu, back from child chat, multi-file html_app, /playground |
 | 5 · Themes, wallpapers, agent chooser | not started | default theme unchanged |
 | 6 · Per-agent features | not started | |
 | 7 · Pets | not started | |
@@ -34,14 +34,17 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 the user chats with Claude through the installed extension's bridge on 1244, and the repo's newer bridge binary makes
 the test restart it, which cuts the user's own chat (this is what "interrupted" the live check on 2026-12-05 and
 2026-12-06; the user never stopped it). Around each run: save `~/.antigem_bridge/launched-binary.json`, restore it
-after, stop the test bridge + hub by PID (`ss -ltnp | grep 125[45]`). Each uses a little of the user's Claude usage
+after, stop the test bridge + hub with the bridge's `/api/shutdown` (BridgeManager.shutdown), not `kill`: a hub
+killed seconds after deleting a chat leaves the chat's row in `~/.gemini/antigravity-ide/conversation_summaries.db`
+(a ghost that lists but cannot be opened; 2026-12-06 one is left: 9f1d483e "Reply With One"). Each uses a little of the user's Claude usage
 (haiku): `dev/test-claude-live-state.ts` (~90 s), `dev/test-claude-bridge-restart.ts` (~15 s). OpenCode read-only
 (no model use, loads 3 of the user's chats): `dev/test-opencode.ts` with the same env. Antigravity read-only (no
 model use): `dev/test-agy-step-detail.ts`, `dev/test-agy-compact.ts` (same env).
 
 **Next steps, in order:**
-1. Ask the user before running the live `/compact` check (`dev/test-agy-compact.ts` with `LIVE=1`: one new chat, a
-   one-word reply, then `/compact`; uses their Antigravity quota). The read-only part passed.
+1. Phase 4 rest: Prompts chip (PromptNavigator.kt), ⋮ menu in the chat header, back from a child chat keeps open
+   cards and returns to the tapped card, multi-file `html_app` sites, `/playground`. Browser-check the webview items of
+   7bc03c9 (mock UI) with them.
 2. Phase 4 (02-chat.md §6 remaining rows), then phases 5–10 per 06-phases.md.
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
@@ -75,18 +78,17 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
 
 ## Open issues found while working
 
-- Global context is not sent again after a compaction (any agent): the Agent memory text is (memory.ts counts summary
-  rows), but `settings.wrap` only re-sends on a changed fingerprint or a rewound first prompt. The app re-sends both
-  (GlobalContext.forget on compaction). Small host fix: forget the context when a chat's summary count grows.
+- Ghost Antigravity chat 9f1d483e ("Reply With One", workspace /tmp/antigem-test-ws) from a live test: its trajectory
+  is gone but its summary row stays in conversation_summaries.db; DeleteCascadeTrajectory on either hub answers {} and
+  leaves it (two other ghosts went away after a delete on a fresh hub). Not edited by hand (two hubs had the db open).
+  It may need removing from the db while no hub runs (the user's decision).
 - AGY `/context` (the app's context dialog), Turbo/Default + Thinking level + Context % chips and the model sheet
   changes of 4048600b are not ported yet (03-agents.md, Phase 6).
 - The webview's `toolDetail` request (a card opened) is only unit-checked; the open → read → fill path was live-tested
   from Node (dev/test-agy-step-detail.ts), not by clicking in the browser.
 
-- **Android app: same bridge-restart bug as fixed in VS Code 534a897.** `ClaudeChatBackend.kt` drops every line with
-  `seq <= lastSeq` (:1444) and its `attached` case (:1536) only handles a forward gap, so after the phone's bridge
-  restarts (crash, Troubleshoot restart, update) an open Claude chat would stay on "Claude Code is starting…" until
-  it is reopened. Fix = the same check (`next_seq <= lastSeq` → `loadAndAttach`). Not touched: waits for the user.
+- Android app: the bridge-restart fix of VS Code 534a897 ported to `ClaudeChatBackend.kt` (2026-12-06, user OK'd;
+  committed on `standalone` after the debug compile check; not phone-tested).
 
 - Bridge switch, left for later (from the API audit): a `--x-bin` path is not the only place looked at in the app
   bridge (it falls back to PATH; the fork stopped there), plugins in `~/extensions` now need hash approval and VS Code
@@ -99,6 +101,9 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
 
 ## Log
 
+- 2026-12-06 · User OK'd all three: live `/compact` passed (after a test fix: it sent an empty model id; product fix
+  69cd728: empty id = picker's model, a queued /compact shows its label); global context sent again after any
+  compaction (1c36fc1); app port of the bridge-restart fix. Phase 4 small items (7bc03c9).
 - 2026-12-06 · Antigravity §5 done: each model call + thinking tokens (adc0361); cards without their detail read
   their step when opened (a82a452; the user's newest 6 chats had 217 such cards, edits showed no diff before);
   `/compact` via the hub's command list as a scope item, "Compacting…" label, checkpoint summary rows with captions
