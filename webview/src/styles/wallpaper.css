@@ -1,0 +1,210 @@
+/*
+ * The wallpaper (wallpaper/page.ts): one picture at the window's size, painted fixed to the viewport by every page
+ * that shows it (ThemeExtras pageWallpaper: the chat, the sidebar, Notes), so they all show the same picture in the
+ * same place. The chat's top bar and input area let it show through (chatPartBackground).
+ */
+html.has-wallpaper .app,
+html.has-wallpaper .drawer,
+html.has-wallpaper .nt-screen {
+  background: var(--background) var(--wallpaper) left top / var(--wallpaper-w) var(--wallpaper-h) no-repeat fixed;
+}
+html.has-wallpaper .topbar,
+html.has-wallpaper .input-bar {
+  background: transparent;
+}
+
+/* theme cards: a wallpaper theme's scene behind its preview (themeCardWallpaper) */
+.theme-preview .tp-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  z-index: 0;
+}
+.theme-preview .tp-card {
+  position: relative;
+  z-index: 1;
+}
+.theme-preview .tp-bubble,
+.theme-preview .tp-bottom {
+  z-index: 1;
+}
+.theme-preview .tp-star {
+  z-index: 2;
+}
+.tp-star.custom {
+  background: var(--tertiary);
+  color: var(--on-surface);
+}
+.art-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Settings → Themes → Chat wallpaper (ChatWallpaperCard.kt) */
+.cw-card {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--on-surface) 8%, transparent);
+}
+.cw-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--on-surface);
+}
+.cw-hint {
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--on-surface) 60%, transparent);
+}
+.cw-gap {
+  margin-top: 8px;
+}
+.cw-choices {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.cw-choice {
+  font-size: 12.5px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: none;
+  color: color-mix(in srgb, var(--on-surface) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--on-surface) 12%, transparent);
+  cursor: pointer;
+}
+.cw-choice.on {
+  font-weight: 600;
+  color: var(--claude);
+  background: color-mix(in srgb, var(--claude) 14%, transparent);
+  border-color: color-mix(in srgb, var(--claude) 45%, transparent);
+}
+.cw-picture {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+}
+.cw-preview {
+  position: relative;
+  width: 64px;
+  height: 104px;
+  flex: none;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--on-surface) 12%, transparent);
+  background-size: cover;
+  background-position: center;
+  cursor: pointer;
+  padding: 0;
+}
+.cw-preview-fade {
+  position: absolute;
+  inset: 0;
+  background: var(--background);
+}
+.cw-preview-lines {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px;
+}
+.cw-preview-lines span {
+  height: 4px;
+  width: 44px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--on-background) 85%, transparent);
+}
+.cw-preview-lines span.short {
+  width: 26px;
+}
+.cw-fade {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.cw-slider {
+  width: 100%;
+  accent-color: var(--claude);
+}
+.cw-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.cw-switch-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.cw-switch-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.cw-switch {
+  accent-color: var(--claude);
+  width: 18px;
+  height: 18px;
+}
+
+/* the one-time intro (WallpaperThemesIntro.kt) */
+.wi-body,
+.wi-note {
+  font-size: 13px;
+  color: color-mix(in srgb, var(--on-surface) 80%, transparent);
+}
+.wi-note {
+  font-size: 12px;
+  margin-top: 12px;
+  color: color-mix(in srgb, var(--on-surface) 60%, transparent);
+}
+.wi-list {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 12px 2px 6px;
+}
+.wi-theme {
+  flex: none;
+  width: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--on-surface);
+}
+.wi-thumb {
+  width: 92px;
+  height: 150px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+}
+.wi-theme.on .wi-thumb {
+  border-color: var(--primary);
+}
+.wi-name {
+  font-size: 12px;
+  text-align: center;
+}
+.wi-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}

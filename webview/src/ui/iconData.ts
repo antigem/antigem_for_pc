@@ -55,6 +55,8 @@ import i_expand_more_o from '@material-design-icons/svg/outlined/expand_more.svg
 import i_expand_less from '@material-design-icons/svg/filled/expand_less.svg?raw';
 import i_open_in_full from '@material-design-icons/svg/outlined/open_in_full.svg?raw';
 import i_close_fullscreen from '@material-design-icons/svg/outlined/close_fullscreen.svg?raw';
+import i_landscape from '@material-design-icons/svg/filled/landscape.svg?raw';
+import i_brush from '@material-design-icons/svg/filled/brush.svg?raw';
 import i_format_list_numbered from '@material-design-icons/svg/filled/format_list_numbered.svg?raw';
 import i_error_o from '@material-design-icons/svg/outlined/error_outline.svg?raw';
 import i_info_o from '@material-design-icons/svg/outlined/info.svg?raw';
@@ -266,6 +268,8 @@ const raw = {
   expand_less: i_expand_less,
   open_in_full: i_open_in_full,
   close_fullscreen: i_close_fullscreen,
+  landscape: i_landscape,
+  brush: i_brush,
   format_list_numbered: i_format_list_numbered,
   error_o: i_error_o,
   info_o: i_info_o,

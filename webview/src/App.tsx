@@ -39,6 +39,7 @@ import { host } from './host';
 import { openSettings } from './state/settings';
 import { openConversation } from './state/store';
 import { PromptListDialog } from './components/PromptNav';
+import { WallpaperThemesIntro } from './components/WallpaperUi';
 import { Icon } from './ui/primitives';
 
 export function App() {
@@ -136,6 +137,7 @@ export function App() {
           <InputBar />
         </main>
         <PromptListDialog />
+        <WallpaperThemesIntro />
       </div>
       <Drawer
         open={drawerOpen()}

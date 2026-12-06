@@ -1,7 +1,8 @@
 // ui/settings/ThemeGallery.kt (ThemeCard previews, light / dark grids), the Themes page's mode cards, and
 // ui/settings/ThemeQuickPanel.kt (the floating switcher opened from the drawer).
 import { createEffect, createMemo, createSignal, For, on, onMount, Show } from 'solid-js';
-import { DARK_DEFAULT, hex, LIGHT_DEFAULT, resolveTheme, type AppTheme } from '../themes';
+import { DARK_DEFAULT, hex, LIGHT_DEFAULT, resolveTheme, themeWallpaper, type AppTheme } from '../themes';
+import { ArtThumb, ChatWallpaperCard, themeBadge } from './WallpaperUi';
 import { allThemes, currentTheme, darkThemeId, lightThemeId, matchingVscode, themeMode, themeModeSetting, uiPrefs, type ModeSetting } from '../theme';
 import { setThemePanelOpen, setUiPref, themePanelOpen } from '../state/settings';
 import { Dialog, Icon, IconButton, type IconName } from '../ui/primitives';
@@ -39,6 +40,10 @@ export function ThemeCard(props: { theme: AppTheme; selected: boolean; cardBg: s
       title={props.theme.about}
     >
       <div class="theme-preview" style={{ background: c()('background') }}>
+        {/* a theme with a wallpaper: its scene behind the preview (themeCardWallpaper) */}
+        <Show when={themeWallpaper(props.theme) && 'art' in themeWallpaper(props.theme)!}>
+          <ArtThumb theme={props.theme} class="tp-art" />
+        </Show>
         <div class="tp-card" style={{ background: c()('card') }}>
           <span style={{ width: '80%', height: '5px', background: c()('on_background') }} />
           <span style={{ width: '55%', height: '4px', background: c()('text_secondary') }} />
@@ -53,18 +58,18 @@ export function ThemeCard(props: { theme: AppTheme; selected: boolean; cardBg: s
           </span>
           <For each={['success', 'warning', 'danger', 'info']}>{(k) => <span class="tp-dot" style={{ background: c()(k) }} />}</For>
         </div>
-        <Show when={isDefault()}>
-          <span class="tp-star" style={{ 'border-color': c()('background') }} title="Default theme">
-            <Icon name="star" size={11} />
-          </span>
+        {/* the default's star, a wallpaper's landscape, a custom theme's brush (no text line: every card keeps its height) */}
+        <Show when={themeBadge(props.theme, isDefault())}>
+          {(b) => (
+            <span class="tp-star" classList={{ custom: b().icon === 'brush' }} style={{ 'border-color': c()('background') }} title={b().title}>
+              <Icon name={b().icon} size={11} />
+            </span>
+          )}
         </Show>
       </div>
       <div class="theme-card-foot">
         <span class="theme-card-names">
           <span class="theme-card-name">{props.theme.name}</span>
-          <Show when={!props.theme.builtIn}>
-            <span class="theme-card-custom">Custom</span>
-          </Show>
         </span>
         <Show when={props.onDelete}>
           <span
@@ -127,6 +132,8 @@ export function ThemesPage() {
       <Show when={modeHint()}>
         <div class="gallery-hint mode-hint">{modeHint()}</div>
       </Show>
+      {/* what shows behind the chat: the theme's wallpaper, none, or your picture */}
+      <ChatWallpaperCard />
       <div class="gallery" classList={{ dimmed: vscode() && matchingVscode() }}>
         <GalleryHeader title="Light theme" hint="Used in Light mode, and by Auto when VS Code is light." />
         <ThemeGrid themes={allThemes().filter((t) => !t.dark)} selected={vscode() && matchingVscode() ? '' : lightThemeId()} onDelete={setToDelete} />

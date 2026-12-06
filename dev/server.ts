@@ -176,7 +176,7 @@ const mcp = new McpHost({ port: Number(process.env.ANTIGEM_MCP_PORT ?? 1246), de
 const notes = new NotesStore();
 host.attachNotes(notes);
 mcp.register(notesMcp(notes));
-mcp.register(themeMcp({ get: () => host.getUiPrefs(), set: (p) => host.patchUiPrefs(p) }));
+mcp.register(themeMcp({ get: () => host.getUiPrefs(), set: (p) => host.patchUiPrefs(p), pictureDir: path.join(os.homedir(), '.antigem-vscode-dev', 'theme_wallpapers') }));
 // Jarvis (the command center): the engine runs its loops only in the process that serves the MCP port
 const jarvis = new JarvisEngine({ host: host.jarvisApi(), store: kv, log, bridge, mcp });
 host.attachJarvis(jarvis);

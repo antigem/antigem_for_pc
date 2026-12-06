@@ -8,6 +8,7 @@ import './state/groups';
 import { render } from 'solid-js/web';
 import { App } from './App';
 import { initTheme } from './theme';
+import { initWallpaper } from './wallpaper/page';
 import { startHost } from './state/store';
 import 'katex/dist/katex.min.css';
 import './styles/theme.css';
@@ -30,6 +31,8 @@ import './styles/groups.css';
 import './styles/crew.css';
 
 initTheme();
+// the wallpaper behind the chat, the sidebar and Notes (the theme's art or a picture)
+initWallpaper();
 let root = document.getElementById('root');
 if (!root) {
   root = document.createElement('div');
