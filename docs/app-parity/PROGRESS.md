@@ -21,13 +21,14 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Resume here (next chat) — state at 2026-12-06
 
-Overall ≈ 50% of the plan (by phase size). 16 commits on branch `app-parity` of antigem-vscode, 1 on `standalone` of
-the app repo (cb45a5a1); nothing pushed; no VSIX installed by the user (built ones:
-`antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase0.vsix`, `…-phase1.vsix` in the repo folder).
+Overall ≈ 50% of the plan (by phase size): phases 0–5 done. 31 commits on branch `app-parity` of antigem-vscode, 2 on
+`standalone` of the app repo (cb45a5a1 one bridge, 12c22215 Claude bridge-restart fix); nothing pushed. Newest build
+for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase5.vsix` (not installed by them yet; installing
+restarts the extension and cuts the chat running in it).
 Nothing uncommitted.
 
 Fixture checks: `npx esbuild dev/test-fixtures.ts --bundle --platform=node --target=node20
---outfile=dist/test-fixtures.js --log-level=warning && node dist/test-fixtures.js` → "all checks passed · 22
+--outfile=dist/test-fixtures.js --log-level=warning && node dist/test-fixtures.js` → "all checks passed · 23
 fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-claude.ts(64,41) error allowed).
 
 **Live Claude checks run on the TEST ports only** (`ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255`), never on 1244:
