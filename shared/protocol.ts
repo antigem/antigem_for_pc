@@ -428,6 +428,20 @@ export interface SettingsPage {
   error?: string | null;
 }
 
+/** One search result of Settings (src/core/settingsIndex.ts): a page link (item null) or a setting on a page. */
+export interface SettingsIndexEntry {
+  /** The page to open. */
+  page: string;
+  pageTitle: string;
+  /** Page titles on the way there, from the root ("Claude Code", "Advanced"). */
+  trail: string[];
+  /** The setting to scroll to and flash (null: the page itself). */
+  item: string | null;
+  label: string;
+  description?: string | null;
+  section?: string | null;
+}
+
 /** View preferences shared by every view (sidebar + editor tabs), kept by the host. */
 export interface UiPrefs {
   /** Theme id ('auto' = follow VS Code light/dark). */
@@ -740,6 +754,8 @@ export type HostToView =
   | { type: 'commands'; agent: AgentKind; commands: SlashCommandView[] }
   /** A settings page (answer to requestSettings, and again whenever its values change while open). */
   | { type: 'settings'; page: SettingsPage }
+  /** Every page link and setting of the host's pages, for Settings search (requestSettingsIndex). */
+  | { type: 'settingsIndex'; entries: SettingsIndexEntry[] }
   /** A settingAction / settingChange finished (buttons show "Working…" until then). */
   | { type: 'settingDone'; page: string; id: string; rowId?: string | null; actionId?: string | null; ok: boolean; error?: string | null }
   /** Shared view preferences (theme…), on init and whenever they change. */
@@ -1020,6 +1036,8 @@ export type ViewToHost =
   | { type: 'rewind'; conversationId: string; messageId: string; /** Also restore files the agent changed since (Claude checkpoints, OpenCode revert). */ restoreFiles?: boolean }
   /** Open / refresh a settings page ('root' = main screen). */
   | { type: 'requestSettings'; page: string }
+  /** Settings search opened: the host walks its pages (cached a while) and answers with settingsIndex. */
+  | { type: 'requestSettingsIndex' }
   /** The settings screen was closed (the host stops pushing updates). */
   | { type: 'closeSettings' }
   | { type: 'settingChange'; page: string; id: string; value: unknown; rowId?: string }

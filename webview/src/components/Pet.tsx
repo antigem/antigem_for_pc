@@ -14,6 +14,7 @@ import { host } from '../host';
 import { uiPrefs } from '../theme';
 import { closeSettings, LOCAL_PETS, openSettings, setUiPref } from '../state/settings';
 import { awaitingReply, firstRun, openConversation, petPlayCmd, petRasterizeReq, state } from '../state/store';
+import { securityReviewDue } from './SecurityReview';
 import { bestChatToOpen, glanceChats, PetGlanceCard, titledChats } from './PetGlance';
 import { MAX_PARTICLES, PetLoop, PetSim, type PetTuning } from '../pets/sim';
 import type { PetArt } from '../pets/art';
@@ -127,7 +128,7 @@ export function PetLayer() {
 
   // "Meet Gemmy": once the first-run setup is done, ask once whether to show the buddy (on by default, can be turned
   // off right there); the pet itself only appears after this is answered
-  const introDue = () => ready() && !firstRun() && !gemmyIntroSeen();
+  const introDue = () => ready() && !firstRun() && !gemmyIntroSeen() && !securityReviewDue();
   const [showIntro, setShowIntro] = createSignal(false);
   let introTimer: number | undefined;
   createEffect(

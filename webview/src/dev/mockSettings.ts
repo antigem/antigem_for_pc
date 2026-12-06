@@ -1,5 +1,6 @@
 // Dev only: the mock host's settings pages (every SettingItem kind, sub-pages, an agent section, lists with add /
 // edit forms, a read-only install log) and the shared view prefs (UiPrefs).
+import { buildSettingsIndex } from '../../../src/core/settingsIndex';
 import type { HostToView, SettingFormField, SettingItem, SettingsPage, UiPrefs, ViewToHost } from '@shared/protocol';
 import type { AgentKind } from '@shared/model';
 
@@ -497,7 +498,17 @@ const NEON: UiPrefs['customThemes'] = [
 export function createMockSettings(post: Post) {
   const pages = buildPages();
   const open = new Set<string>();
-  let prefs: UiPrefs = { theme: 'auto', lightTheme: 'antigem_light', darkTheme: 'midnight_aurora', chatFontScale: 1, groupByWorkspace: false, quotaPillWindow: '5h', customThemes: NEON };
+  let prefs: UiPrefs = {
+    theme: 'auto',
+    lightTheme: 'antigem_light',
+    darkTheme: 'midnight_aurora',
+    chatFontScale: 1,
+    groupByWorkspace: false,
+    quotaPillWindow: '5h',
+    customThemes: NEON,
+    // the one-time security review: done, unless `?security` asks to see it
+    ...(new URLSearchParams(location.search).has('security') ? {} : { securityReview: 'passed' }),
+  };
 
   const sendPage = (id: string, delay = 120) => {
     const p = pages[id];
@@ -528,6 +539,12 @@ export function createMockSettings(post: Post) {
           open.add(m.page);
           // the first time a page loads slowly (header spinner)
           sendPage(m.page, m.page === 'root' ? 500 : 350);
+          return true;
+        case 'requestSettingsIndex':
+          // the host's walk over its pages (src/core/settingsIndex.ts) over the mock's pages
+          void buildSettingsIndex({ build: async (id) => JSON.parse(JSON.stringify(pages[id] ?? { id, title: id, sections: [], error: 'no page' })) }).then((entries) =>
+            setTimeout(() => post({ type: 'settingsIndex', entries }), 600),
+          );
           return true;
         case 'closeSettings':
           open.clear();

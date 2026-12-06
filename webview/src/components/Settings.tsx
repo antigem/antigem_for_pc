@@ -31,7 +31,7 @@ import { AgentMark } from './AgentStatus';
 import { hasIcon } from '../ui/iconData';
 import { agentAccent, alpha, stateColor } from '../util/format';
 import { ThemesPage, themeName } from './Themes';
-import { fontScale, groupAgentSteps, groupStepsMin, showMessageStats, showReplyCost } from '../theme';
+import { appFontScale, fontScale, groupAgentSteps, groupStepsMin, showMessageStats, showReplyCost } from '../theme';
 import { gemmyEnabled, petSettings } from './Pet';
 import { PackEditPage, packPageId, PetEditPage, petPageKind, PetsPage } from './PetsPage';
 import { PetStorePage } from './PetStorePage';
@@ -40,6 +40,7 @@ import { petDisplayName } from '../pets/kinds';
 import { T as PET_TEXTS } from '../pets/texts';
 import { renderState } from '../state/render';
 import { DOC_PAGE_PREFIX, DocPage } from './DocPage';
+import { searchQuery, SettingsSearchBox } from './SettingsSearch';
 import { TeamsSettingsContent } from '../teams/TeamsSettings';
 import { openTeams, teams } from '../teams/state';
 import { T as TEAM_TEXTS } from '../teams/texts';
@@ -203,7 +204,11 @@ function HostPage(props: { id: string }) {
   const error = () => page()?.error || (late() && !page() ? "The extension didn't send this page. It may still be starting." : null);
   return (
     <div class="settings-content">
+      {/* Settings search (SettingsSearch.tsx): while there is a query the root shows only its results */}
       <Show when={isRoot()}>
+        <SettingsSearchBox />
+      </Show>
+      <Show when={isRoot() && !searchQuery().trim()}>
         <RowGroup
           rows={[
             { icon: 'palette', tint: 'var(--accent-pink)', title: 'Themes', value: themeName(), onClick: () => pushPage({ id: LOCAL_THEMES, title: 'Themes', subtitle: 'Light and dark mode, and the theme gallery' }) },
@@ -212,7 +217,7 @@ function HostPage(props: { id: string }) {
               tint: 'var(--accent-alt)',
               title: 'Appearance',
               value: fontScale() !== 1 ? `${Math.round(fontScale() * 100)}%` : undefined,
-              onClick: () => pushPage({ id: LOCAL_APPEARANCE, title: 'Appearance', subtitle: 'Chat text size, agent steps and message stats' }),
+              onClick: () => pushPage({ id: LOCAL_APPEARANCE, title: 'Appearance', subtitle: 'Text size, agent steps and message stats' }),
             },
             // Settings → Pets (the floating buddy: which one, its look and how it behaves)
             {
@@ -243,22 +248,24 @@ function HostPage(props: { id: string }) {
         />
       </Show>
       <Show
-        when={!error()}
+        when={!(isRoot() && searchQuery().trim()) && !error()}
         fallback={
-          <div class="settings-error">
-            <Icon name="cloud_off" size={40} />
-            <div class="settings-error-title">Couldn't load this page</div>
-            <div class="settings-error-text">{error()}</div>
-            <button
-              class="filled-btn accent"
-              onClick={() => {
-                setLate(false);
-                retryPage(props.id);
-              }}
-            >
-              <Icon name="refresh_f" size={16} /> Retry
-            </button>
-          </div>
+          <Show when={!(isRoot() && searchQuery().trim())}>
+            <div class="settings-error">
+              <Icon name="cloud_off" size={40} />
+              <div class="settings-error-title">Couldn't load this page</div>
+              <div class="settings-error-text">{error()}</div>
+              <button
+                class="filled-btn accent"
+                onClick={() => {
+                  setLate(false);
+                  retryPage(props.id);
+                }}
+              >
+                <Icon name="refresh_f" size={16} /> Retry
+              </button>
+            </div>
+          </Show>
         }
       >
         <Show
@@ -480,6 +487,7 @@ function pageRow(it: Extract<SettingItem, { kind: 'page' }>, section: SettingsSe
   const agent = section.agent ?? agentOfPage(it);
   const own = agentOfPage(it);
   return {
+    id: it.id,
     icon,
     tint: agent ? agentAccent(agent) : (PAGE_TINTS[icon] ?? 'var(--primary)'),
     title: it.label,
@@ -495,6 +503,8 @@ function pageRow(it: Extract<SettingItem, { kind: 'page' }>, section: SettingsSe
 // ------------------------------------------------------------------------------------------------ rows (SettingsRows.kt)
 
 interface RowItem {
+  /** A page link's id (Settings search scrolls to it). */
+  id?: string;
   icon: IconName;
   tint: string;
   title: string;
@@ -511,7 +521,7 @@ function RowGroup(props: { rows: RowItem[] }) {
         <For each={props.rows}>
           {(r, i) => (
             <>
-              <button class="settings-row" onClick={r.onClick}>
+              <button class="settings-row" data-setting-id={r.id} onClick={r.onClick}>
                 <span class="row-icon" style={{ background: alpha(r.tint, 0.14), color: r.tint }}>
                   <Icon name={r.icon} size={19} />
                 </span>
@@ -543,6 +553,7 @@ function ItemView(props: { item: SettingItem; pageId: string; section: SettingsS
   return (
     <div
       class="setting-item"
+      data-setting-id={props.item.id}
       classList={{
         // a read-only log (disabled multi-line text) stays at full strength
         disabled: 'disabled' in it() && !!(it() as { disabled?: boolean }).disabled && !(it().kind === 'text' && (it() as { multiline?: boolean }).multiline),
@@ -1785,9 +1796,39 @@ function AppearancePage() {
         </div>
       </div>
       <div class="settings-label sub">Live Preview</div>
-      <div class="settings-card preview-card" style={{ '--chat-scale': String(fontScale()) }}>
+      {/* (the chat's own text unit, like the feed: the app text size doesn't reach chat messages) */}
+      <div class="settings-card preview-card" style={{ '--chat-scale': String(fontScale()), '--sp': '0.965px' }}>
         <div class="pv-user">How does AntiGem connect to the agents?</div>
         <div class="pv-assistant">The extension talks to each agent's own server and streams its steps and tool calls into this chat.</div>
+      </div>
+      {/* the text of every page, list, menu and dialog (theme.ts appFontScale); chat messages keep the size above */}
+      <div class="scale-head">
+        <div>
+          <div class="settings-label">App Text Size ({Math.round(appFontScale() * 100)}%)</div>
+          <div class="hint">Settings, lists, menus and dialogs. Chat messages keep their own size.</div>
+        </div>
+        <Show when={appFontScale() !== 1}>
+          <button class="text-btn small" onClick={() => setUiPref('appFontScale', 1)}>
+            Reset
+          </button>
+        </Show>
+      </div>
+      <div class="settings-card">
+        <div class="slider-row">
+          <span class="slider-a small">A</span>
+          <input
+            class="m-slider"
+            type="range"
+            min="0.75"
+            max="1.3"
+            step="0.05"
+            aria-label="App Text Size"
+            value={appFontScale()}
+            style={{ '--fill': `${((appFontScale() - 0.75) / 0.55) * 100}%` }}
+            onInput={(e) => setUiPref('appFontScale', Math.round(+e.currentTarget.value * 100) / 100)}
+          />
+          <span class="slider-a big">A</span>
+        </div>
       </div>
       {/* runs of a reply's thinking and tool calls fold into one progress pill (state/stepGroups.ts) */}
       <div class="settings-card toggle-card" onClick={() => setUiPref('groupAgentSteps', !groupAgentSteps())}>

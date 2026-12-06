@@ -2,6 +2,7 @@
 // My picture, the picture's fade with its readability minimum, Soften), ui/settings/WallpaperThemesIntro.kt, and the
 // small drawn previews (ThemeExtras themeArtPreview / themeCardWallpaper).
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { securityReviewDue } from './SecurityReview';
 import { resolveTheme, themeWallpaper, type AppTheme } from '../themes';
 import { allThemes, currentTheme, darkThemeId, lightThemeId, themeMode, themeModeSetting, uiPrefs } from '../theme';
 import { setUiPref } from '../state/settings';
@@ -206,7 +207,8 @@ export function WallpaperThemesIntro() {
   let timer: number | undefined;
   createEffect(
     on(uiPrefs, (p) => {
-      if (!p || p.wallpaperIntroShown === true || open() || timer) return;
+      // (after the security review: one thing at a time)
+      if (!p || p.wallpaperIntroShown === true || open() || timer || securityReviewDue()) return;
       timer = window.setTimeout(() => {
         if (uiPrefs()?.wallpaperIntroShown === true) return;
         setUiPref('wallpaperIntroShown', true);

@@ -2,7 +2,7 @@
 // appearance), the pages the host sent, and optimistic edits. The host re-sends a page after every change.
 import { batch, createSignal } from 'solid-js';
 import { createStore, produce, reconcile } from 'solid-js/store';
-import type { SettingItem, SettingsPage, UiPrefs } from '@shared/protocol';
+import type { SettingItem, SettingsIndexEntry, SettingsPage, UiPrefs } from '@shared/protocol';
 import { host } from '../host';
 import { patchUiPrefs } from '../theme';
 
@@ -58,8 +58,22 @@ export function retryPage(id: string) {
   requestPage(id);
 }
 
+// ------------------------------------------------------------------ search (src/core/settingsIndex.ts)
+
+/** The host's page links and settings (null: not asked yet / on the way). */
+export const [settingsIndex, setSettingsIndex] = createSignal<SettingsIndexEntry[] | null>(null);
+let indexAsked = 0;
+
+/** The search box got focus: the host walks its pages (it keeps them 2 minutes), the view filters as the user types. */
+export function requestSettingsIndex() {
+  if (Date.now() - indexAsked < 30_000) return;
+  indexAsked = Date.now();
+  host.send({ type: 'requestSettingsIndex' });
+}
+
 host.onMessage((m) => {
-  if (m.type === 'settings') setSettings('pages', m.page.id, reconcile(m.page, { key: 'id', merge: false }));
+  if (m.type === 'settingsIndex') setSettingsIndex(m.entries);
+  else if (m.type === 'settings') setSettings('pages', m.page.id, reconcile(m.page, { key: 'id', merge: false }));
   else if (m.type === 'settingDone') {
     const exact = busyKey(m.page, m.id, m.rowId, m.actionId);
     batch(() => {

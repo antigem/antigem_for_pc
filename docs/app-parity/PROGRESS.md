@@ -16,8 +16,8 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
 | 8 · Teams replaces Crew | done (8.0–8.7) | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 0703ef7 (8.4 growth), fafd814 (8.5 safety + Needs you), 7278af0 (8.5 live test + policy fix), a9d9552 (8.6 routines), 81c4006 (Jarvis whole commands), 8.7 share / templates / Jarvis (this commit). Phase 8 done |
-| 9 · DeepSeek Harness | not started | |
-| 10 · Finishing | not started | |
+| 9 · DeepSeek Harness | skipped | user 2026-12-06: "we are not adding deepseek for now" |
+| 10 · Finishing | in progress | Settings search, app text size, security review; Jarvis avatar 69bc96f; Antigravity WebSocket transport (helper, running); plugins consent + labels were done in 2a1cf6f |
 
 ## Resume here (next chat) — state at 2026-12-06 (late night)
 
@@ -157,6 +157,36 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   `src/core/types.ts:46` cites the deleted docs/crew/PLAN.md; ARCHITECTURE.md still describes Crew.
 
 ## Log
+
+- 2026-12-06 · Phase 10 (user: skip Phase 9 / DeepSeek, "proceed next"). Mine:
+  - **App text size** (the app's AppFontScale, 58beace5): Settings → Appearance → App Text Size 75–130 %, the root text
+    unit `--sp` on `<body>` (dialogs and menus mount there), live (the app restarts its screen only for Android's popup
+    windows); the chat feed and the Appearance chat preview keep their own unit. `uiPrefs.appFontScale`.
+  - **Settings search** (05 § E): `src/core/settingsIndex.ts` walks the host's pages from the root at run time (≤ 120
+    pages, depth 4, 5 s a page, 25 s in all, an offline agent's pages skipped; never the plugin store / MCP catalog / chat
+    history; lists' rows = user data left out; "STEM & diagrams" walked too), kept 2 minutes; `shared/settingsSearch.ts`
+    matches every word (label, description, options, section, the way there; label first). Webview
+    `SettingsSearch.tsx`: a box at the Settings root (focus asks for the index), the view's own pages listed there
+    (Themes, Appearance's rows, Pets, Teams' rows), a result opens its page, scrolls to the setting and flashes it
+    (`data-setting-id` on host items / page rows; the view's pages by row title). `dev/test-settings-search.ts`.
+  - **Security review** (the app's SecurityReviewDialog, 62ac9822): `SecurityReview.tsx` over the whole view once
+    after the first-run agent picker: intro, 7 questions (options shuffled every try), result, "proceed anyway" sheet;
+    only all-right or a confirmed skip ends it (`uiPrefs.securityReview` = passed / skipped, shared by every view);
+    Escape never skips it; the Gemmy and wallpaper intros wait for it. Texts from the app's en.json by
+    `node scripts/gen-safety-texts.mjs` (phone → computer). The guide button opens the app's guide (English / हिन्दी)
+    on GitHub as the app does (no local DocPage copy). Mock: `?mock&security` shows it (else the mock marks it done).
+  - Plugins consent + labels: already done in 2a1cf6f (approval of new / changed files, "Community · by @owner",
+    antigem/antigem_plugins); the app asks nothing more on install (its dialog only appears for a taken folder name,
+    which VS Code also handles).
+  - **Jarvis avatar** (helper, 69bc96f; the app's e9395a91 + bc253b8e): Settings → Jarvis → Screen & look, pictures
+    for Idle / Thinking / Banner (no voice / floating orb in VS Code, so not their states), crop (drag, zoom, rotate,
+    Adjust from the kept original), size in the orb, Import a folder; ~/.antigem/jarvis_avatar; drawer icons, panel orb,
+    command strip. `dev/test-jarvis-avatar.ts` 63. Mock `?mock&jarvisavatar&jarvislook`. Browser-checked by me (page,
+    slot menu, crop dialog, the picture in the drawer chip / chat row / footer button); Settings search has its rows.
+  Browser-checked in my own tab (mock): the review (intro, a wrong answer → not passed, the sheet, retake, passed →
+  Continue), search ("text size" → App Text Size scrolled + flashed; "bridge" → host results, Restart bridge flashed),
+  the text size slider (Settings text ×1.2, the chat preview unchanged; found + fixed: the preview grew with it, the
+  result's subtitle repeated the page title).
 
 - 2026-12-06 · Phase 8.7: templates, export / import, Jarvis' Teams tools (the app's Phase 7). `shared/teams.ts`
   TeamPlan / PlanTeam / PlanMember / PlanRoutine / PlanPick + `normalizePlan` (reads the phone's kotlinx JSON:

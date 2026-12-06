@@ -1,6 +1,7 @@
 // The single screen of the app (ui/chat/ChatScreen.kt): drawer, top bar, chat feed, the panels docked above the
 // input, and the input bar. Sidebar = phone layout; an editor tab centers the same column (max 820px).
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { SecurityReview } from './components/SecurityReview';
 import { Drawer } from './components/Drawer';
 import { TopBar } from './components/TopBar';
 import { Feed } from './components/Feed';
@@ -168,6 +169,8 @@ export function App() {
       <Show when={firstRun()}>
         <FirstRunAgents onDone={chooseFirstAgents} />
       </Show>
+      {/* once, after the agent picker: what agents can do and a short check (the app's SecurityReviewDialog) */}
+      <SecurityReview />
       <Toasts />
     </div>
   );

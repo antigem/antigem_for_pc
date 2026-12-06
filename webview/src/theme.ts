@@ -123,6 +123,12 @@ export function initTheme() {
       uiPrefs();
       apply();
     });
+    // the app text size: the root text unit on <body> (dialogs and menus mount there too); 1 = theme.css' own
+    createEffect(() => {
+      const k = appFontScale();
+      if (k === 1) document.body.style.removeProperty('--sp');
+      else document.body.style.setProperty('--sp', `calc(0.965px * ${k})`);
+    });
     // the side on screen now (theme_mcp's "on screen now" in auto mode): told to the host whenever it changes
     createEffect(
       on(state.side, (side) => {
@@ -151,6 +157,16 @@ export function initTheme() {
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', update);
 }
+
+/**
+ * Settings → Appearance → App Text Size (0.75–1.30, the app's AppFontScale): the text of every page, list, menu and
+ * dialog. Chat messages keep their own Chat Text Scaling (the feed sets its own --sp). Live in VS Code: the app restarts
+ * its screen only because Android's popup windows read the size once.
+ */
+export const appFontScale = () => {
+  const v = Number(uiPrefs()?.appFontScale);
+  return Number.isFinite(v) && v > 0 ? Math.min(1.3, Math.max(0.75, v)) : 1;
+};
 
 /** Settings → Appearance → Chat Text Scaling (0.75–1.6; scales the chat feed like the app's chatFontScale). */
 export const fontScale = () => {

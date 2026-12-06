@@ -1566,3 +1566,85 @@
   line-height: 1.4;
   color: color-mix(in srgb, var(--on-surface) 60%, transparent);
 }
+
+/* ------------------------------------------------------------------ Settings search (SettingsSearch.tsx) */
+
+.settings-search {
+  margin-bottom: 12px;
+}
+.settings-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 10px 0 14px;
+  border-radius: 21px;
+  background: var(--card, color-mix(in srgb, var(--on-surface) 6%, transparent));
+  border: 1px solid color-mix(in srgb, var(--on-surface) 10%, transparent);
+  color: color-mix(in srgb, var(--on-surface) 60%, transparent);
+}
+.settings-search-box:focus-within {
+  border-color: var(--primary);
+}
+.settings-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--on-surface);
+  font-size: calc(14 * var(--sp));
+}
+.settings-search-box input::-webkit-search-cancel-button {
+  display: none;
+}
+.settings-search-clear {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: inherit;
+}
+.settings-search-results {
+  margin-top: 10px;
+}
+.settings-search-row .row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+}
+.settings-search-row .row-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-search-where {
+  font-size: calc(12 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 58%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-search-empty {
+  padding: 14px 16px;
+  font-size: calc(13 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 60%, transparent);
+}
+/* a search result's setting, once its page is open */
+.search-flash {
+  animation: search-flash 1.6s ease-out;
+  border-radius: 12px;
+}
+@keyframes search-flash {
+  0%,
+  35% {
+    box-shadow: 0 0 0 2px var(--primary);
+    background-color: color-mix(in srgb, var(--primary) 16%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}

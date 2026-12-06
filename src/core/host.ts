@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import type { AgentKind, ChatAttachment, ChatMessage, Conversation } from '../../shared/model';
-import type { ChatPatch, ChatSearchHit, EditorContextView, FileSuggestion, HostToView, ProjectView, SettingItem, SettingsPage, SettingsSection, UiPrefs, ViewToHost, WorkspaceFolder } from '../../shared/protocol';
+import type { ChatPatch, ChatSearchHit, EditorContextView, FileSuggestion, HostToView, ProjectView, SettingItem, SettingsIndexEntry, SettingsPage, SettingsSection, UiPrefs, ViewToHost, WorkspaceFolder } from '../../shared/protocol';
 import path from 'node:path';
 import { HostSettings } from './settings';
 import { ChatNotifier, type ChatAlert } from './notifications';
@@ -24,6 +24,7 @@ import type { TeamCore } from './teams/TeamCore';
 import type { TeamDms } from './teams/dms';
 import { transcriptOf } from './teams/run/turnNotes';
 import * as Share from './teams/share/teamShare';
+import { buildSettingsIndex } from './settingsIndex';
 import type { Member, MemberHealthView, TeamsAction } from './teams/models';
 import type { AgentBackend, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from './types';
 import { RenderBundle } from './render/bundle';
@@ -986,6 +987,24 @@ export class AppHost {
     }
   }
 
+  private searchIndex: { at: number; entries: Promise<SettingsIndexEntry[]> } | null = null;
+
+  /** Settings search: every page link and setting, walked from the root (kept 2 minutes; an offline agent's pages skipped). */
+  private settingsIndex(): Promise<SettingsIndexEntry[]> {
+    if (this.searchIndex && Date.now() - this.searchIndex.at < 120_000) return this.searchIndex.entries;
+    const entries = buildSettingsIndex({
+      build: (p) => this.buildSettings(p),
+      skip: (p) => p !== 'root' && !!this.offlineReason(p),
+      // (the webview's root rows link it)
+      extra: [{ id: 'stem', title: 'STEM & diagrams' }],
+    }).catch((e) => {
+      this.log(`[host] settings index: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    });
+    this.searchIndex = { at: Date.now(), entries };
+    return entries;
+  }
+
   /** Why an agent's settings page can't load (its status), or null when it looks fine. */
   private offlineReason(page: string): string | null {
     if (this.platform.isOff()) return 'AntiGem is turned off — press Reconnect to start it.';
@@ -1551,6 +1570,9 @@ export class AppHost {
       case 'requestSettings':
         v.settingsPage = msg.page;
         await this.postSettings(v);
+        return;
+      case 'requestSettingsIndex':
+        v.port.post({ type: 'settingsIndex', entries: await this.settingsIndex() });
         return;
       case 'closeSettings':
         v.settingsPage = null;
