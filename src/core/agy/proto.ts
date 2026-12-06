@@ -4,7 +4,8 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import protobuf from 'protobufjs';
-import { GrpcClient, GrpcError } from './grpc';
+import { GrpcError } from './grpc';
+import type { HubCallClient } from './hubTransport';
 
 const PKG = 'exa.language_server_pb';
 const SERVICE = `${PKG}.LanguageServerService`;
@@ -55,9 +56,9 @@ export function encodeAs(typeName: string, obj: object): Uint8Array {
   return t.encode(msg).finish();
 }
 
-/** Typed-ish RPC helper bound to the hub's LanguageServerService. */
+/** Typed-ish RPC helper bound to the hub's LanguageServerService (over gRPC or the hub's WebSocket: hubTransport.ts). */
 export class HubRpc {
-  constructor(private client: GrpcClient) {}
+  constructor(private client: HubCallClient) {}
 
   private method(name: string): protobuf.Method {
     const svc = loadRoot().lookupService(SERVICE);

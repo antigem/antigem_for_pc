@@ -10,7 +10,8 @@ import { compactTokens, usageTone } from '../claude/protocol';
 import type { AgentBackend, BackendChange, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
 import { AGY_TEAM_SERVER, softPreamble } from '../teams/engine/agy';
 import type { BridgeManager } from '../bridge/BridgeManager';
-import { GrpcClient, GrpcError } from './grpc';
+import { GrpcError } from './grpc';
+import { hubClient, savedHubTransport, type HubCallClient, type HubTransportMode } from './hubTransport';
 import { HubRpc, decodeAs, encodeAs, lengthDelimited, patchMessage, rawFields } from './proto';
 import { CLIENT_MSG_TAG_PREFIX, TrajectoryEngine, interactionTypeOf } from './trajectory';
 import { attachedFilesBlock, cleanTitle, collapseExpansions } from '../text';
@@ -701,7 +702,9 @@ export class AgyBackend implements AgentBackend {
   private hubDetail: string | null = 'Starting Antigravity…';
   private csrf = '';
   private rpc: HubRpc;
-  private client: GrpcClient;
+  private client: HubCallClient;
+  /** The hub transport this connection uses (Settings → Account & CLI → WebSocket connection; gRPC by default). */
+  private transport: HubTransportMode;
   private started = false;
   private disposed = false;
   private summariesAc: AbortController | null = null;
@@ -733,7 +736,9 @@ export class AgyBackend implements AgentBackend {
     this.settings = new AgySettings(this);
     this.accounts = new AgyAccounts(bridge, { changed: () => this.notifySettings(), accountChanged: () => void this.accountChanged(), log });
     this.media = new HubMedia(this);
-    this.client = new GrpcClient({ baseUrl: bridge.hubUrl, headers: (): Record<string, string> => (this.csrf ? { 'x-codeium-csrf-token': this.csrf } : {}) });
+    this.transport = savedHubTransport(store);
+    if (this.transport === 'websocket') log('[agy] hub connection: WebSocket');
+    this.client = this.newClient();
     this.rpc = new HubRpc(this.client);
     this.selectedModel = store.get<string>('agy.model') ?? null;
   }
@@ -890,6 +895,33 @@ export class AgyBackend implements AgentBackend {
       this.bridge.state = 'stopped';
       this.setHub('offline', `Bridge not reachable: ${errText(e)}`);
     }
+  }
+
+  private newClient(): HubCallClient {
+    return hubClient(this.transport, { baseUrl: this.bridge.hubUrl, headers: (): Record<string, string> => (this.csrf ? { 'x-codeium-csrf-token': this.csrf } : {}) }, this.log);
+  }
+
+  /** The hub transport in use (the saved one applies from the next connection: reconnectHub). */
+  hubTransportInUse(): HubTransportMode {
+    return this.transport;
+  }
+
+  /**
+   * The WebSocket connection switch's Reconnect: the connection starts again on the saved transport, and every list,
+   * the account and each open chat's stream are read again (as after a hub restart). Calls running on the old one end
+   * on it. Only the user switches transports; nothing here does it on errors.
+   */
+  reconnectHub(): HubTransportMode {
+    const old = this.client;
+    this.transport = savedHubTransport(this.store);
+    this.client = this.newClient();
+    this.rpc = new HubRpc(this.client);
+    old.close();
+    // bytes read over one transport are not written back over the other (the WebSocket's carry its kept JSON keys)
+    this.rawAnnotations.clear();
+    this.log(`[agy] hub connection switched to ${this.transport === 'websocket' ? 'the WebSocket' : 'gRPC'}`);
+    if (this.hubState === 'online') this.reconnectAll();
+    return this.transport;
   }
 
   invalidateCsrf() {

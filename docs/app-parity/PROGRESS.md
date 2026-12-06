@@ -17,7 +17,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
 | 8 · Teams replaces Crew | done (8.0–8.7) | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 0703ef7 (8.4 growth), fafd814 (8.5 safety + Needs you), 7278af0 (8.5 live test + policy fix), a9d9552 (8.6 routines), 81c4006 (Jarvis whole commands), 8.7 share / templates / Jarvis (this commit). Phase 8 done |
 | 9 · DeepSeek Harness | skipped | user 2026-12-06: "we are not adding deepseek for now" |
-| 10 · Finishing | in progress | Settings search, app text size, security review; Jarvis avatar 69bc96f; Antigravity WebSocket transport (helper, running); plugins consent + labels were done in 2a1cf6f |
+| 10 · Finishing | done | 887a00e (Settings search, app text size, security review), 69bc96f (Jarvis avatar), Antigravity WebSocket transport (this commit); plugins consent + labels were done in 2a1cf6f |
 
 ## Resume here (next chat) — state at 2026-12-06 (late night)
 
@@ -88,11 +88,12 @@ real `.antigem-team.md` (export → parse), created as two talk-only haiku membe
 file's Antigravity suggestion moved to Claude), then `jarvisTeams.send("Review pair", …, task)` → task #1 for Ben with
 its card; Ben answered "Vee (Reviewer)" from the roster; one level-2 report in the team chat. All pass (~4 s of haiku).
 
-**Next steps, in order:**
+**All VS Code phases are done** (9 skipped by the user). **Next steps, in order:**
 1. A browser look at the 8.4 screens in the mock (Growth tab, 👍 / 👎 / Tell … on chat lines, Settings → Teams →
    Growth, rule suggestion on the team page's Notes).
-2. Phase 9 (DeepSeek Harness, 03-agents.md), then 10 (finishing: VSIX, the phone test of the shared bridge incl. the
-   attention `full` field of app 012e18bf).
+2. A new VSIX for the user: rebuild `bin/` bridges first (they predate app 46c5ee81 and 012e18bf); the user installs it.
+3. The phone test (needs the user + phone): the shared bridge's Android checklist in 01-one-bridge.md (debug build,
+   never release) + app 012e18bf (attention `full`, whole commands, exact Always keys).
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
    Teams texts: `node scripts/gen-team-texts.mjs`.
 
@@ -183,6 +184,16 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
     Adjust from the kept original), size in the orb, Import a folder; ~/.antigem/jarvis_avatar; drawer icons, panel orb,
     command strip. `dev/test-jarvis-avatar.ts` 63. Mock `?mock&jarvisavatar&jarvislook`. Browser-checked by me (page,
     slot menu, crop dialog, the picture in the drawer chip / chat row / footer button); Settings search has its rows.
+  - **Antigravity WebSocket transport** (helper; the app's hubws/): `src/core/agy/hubJson.ts` (proto3 JSON ⇄ our
+    protobuf bytes via protobufjs: prefixed enums, WKTs, int64 strings, bytes, renamed fields, grouped_models → field
+    16; the 194 hub fields our Nov-10 proto lacks are KEPT in a private field 536870911 so read-patch-write of user
+    settings / projects / annotations never drops them), `hubSocket.ts` (one socket to /connect-websocket, the app's
+    frames / limits / ping / backoff; `HubWsClient` = GrpcClient's interface and codes), `hubTransport.ts`
+    (`agy.hubTransport` http2 | websocket, default gRPC; no auto switching). Settings → Antigravity → Account & CLI →
+    "WebSocket connection" (the app's words); the switch only saves, "Reconnect Antigravity" applies it at once
+    (AgyBackend.reconnectHub), else at the next start. `dev/test-agy-ws.ts` 16, `dev/test-agy-ws-live.ts` (test ports;
+    read-only 28, `--send` adds one short chat: 31) — I re-ran 16 + 28. Not tried: real writes over WS, a socket drop
+    mid-stream, approvals / questions / cancel over WS, the switch on screen in a real VS Code.
   Browser-checked in my own tab (mock): the review (intro, a wrong answer → not passed, the sheet, retake, passed →
   Continue), search ("text size" → App Text Size scrolled + flashed; "bridge" → host results, Restart bridge flashed),
   the text size slider (Settings text ×1.2, the chat preview unchanged; found + fixed: the preview grew with it, the
