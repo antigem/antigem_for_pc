@@ -19,33 +19,30 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
-## Resume here (next chat) — state at 2026-12-06
+## Resume here (next chat) — state at 2026-12-06 (afternoon)
 
-Overall ≈ 58% of the plan (by phase size): phases 0–6 done. 31 commits on branch `app-parity` of antigem-vscode, 2 on
-`standalone` of the app repo (cb45a5a1 one bridge, 12c22215 Claude bridge-restart fix); nothing pushed. Newest build
-for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase6.vsix` (2026-12-06, bridges rebuilt from
-the app's current tree; not installed by them yet: their VS Code still runs the 2026-11-22 build, which is why they saw
-no Antigravity chips; installing restarts the extension and cuts the chat running in it).
-Nothing uncommitted.
+Phases 0–6 done, Phase 7a (pets, Settings → Pets) and 7b (attention: badge, reactions, glance, double-click) done and
+committed (5905ff4, c504609); before them 8e499f3 (one-line "Claude" in the chooser, Browser card tidy + Copy the
+link). Newest build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7ab.vsix` (bridges
+rebuilt from the app's tree; not installed by them: their VS Code still runs the 2026-11-22 build, which is why they
+saw no Antigravity chips). Nothing uncommitted.
 
 Fixture checks: `npx esbuild dev/test-fixtures.ts --bundle --platform=node --target=node20
 --outfile=dist/test-fixtures.js --log-level=warning && node dist/test-fixtures.js` → "all checks passed · 23
-fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-claude.ts(64,41) error allowed).
+fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-claude.ts(64,41) error allowed) and
+`npx tsc --noEmit -p webview/tsconfig.json`.
 
-**Live Claude checks run on the TEST ports only** (`ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255`), never on 1244:
-the user chats with Claude through the installed extension's bridge on 1244, and the repo's newer bridge binary makes
-the test restart it, which cuts the user's own chat (this is what "interrupted" the live check on 2026-12-05 and
-2026-12-06; the user never stopped it). Around each run: save `~/.antigem_bridge/launched-binary.json`, restore it
-after, stop the test bridge + hub with the bridge's `/api/shutdown` (BridgeManager.shutdown), not `kill`: a hub
-killed seconds after deleting a chat leaves the chat's row in `~/.gemini/antigravity-ide/conversation_summaries.db`
-(a ghost that lists but cannot be opened; 2026-12-06 one is left: 9f1d483e "Reply With One"). Each uses a little of the user's Claude usage
-(haiku): `dev/test-claude-live-state.ts` (~90 s), `dev/test-claude-bridge-restart.ts` (~15 s). OpenCode read-only
-(no model use, loads 3 of the user's chats): `dev/test-opencode.ts` with the same env. Antigravity read-only (no
-model use): `dev/test-agy-step-detail.ts`, `dev/test-agy-compact.ts` (same env).
+**Live Claude checks run on the TEST ports only** (`ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255`), never on 1244
+(the user's own chat). Save/restore `~/.antigem_bridge/launched-binary.json`; stop the test bridge with its
+`/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. Phase 7 (pets, 05-pets-themes-home.md A), then phases 8–10 per 06-phases.md.
-   When the app's themes change: `node scripts/gen-app-themes.mjs` (writes webview/src/themes.app.ts).
+1. Phase 7c (picture pets: pack manifest + sprite player, import dsh-Go / Codex zips, `pet_mcp` at /pet + preset
+   tile, Pet Store). WAITING on the user: `pet_create` needs PNG / GIF / APNG decoding and PNG encoding in the
+   extension host (runtime deps today: protobufjs + ws only): own small codecs on Node's zlib vs. a library, and SVG
+   frames (no rasterizer in Node).
+2. Then phases 8–10 per 06-phases.md (Teams member faces use the pets; dsh in 9 with its Browser chip).
+   When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`.
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
 `http://127.0.0.1:5173/?mock&cards` (every kind of tool card) or `?mock&empty&signedout=CLAUDE|AGY` (sign-in flow).
