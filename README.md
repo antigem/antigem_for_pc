@@ -21,6 +21,22 @@ based editors). Or search **AntiGem** in the Extensions view.
 
 ---
 
+## What's new in 0.3.0
+
+AntiGem for VS Code now matches the Android app much more closely:
+- **[Teams](#teams-ai-colleagues):** AI members you work with like colleagues: their own chats, teams with a lead,
+  group chats, tasks with reviews and reports, routines you set, and templates you can share with the phone.
+- **[Pets](#pets):** Gemmy and 7 more drawn pets, or your own picture pets, float over the chat and follow every chat
+  for you.
+- **The app's themes:** the whole theme gallery, drawn wallpaper scenes, or your own picture behind the chat.
+- **Richer chat cards:** pictures with a gallery, file paths you can open, line numbers, diffs, and each reply's API
+  calls and cost.
+- **More per agent:** Antigravity's preset, thinking level, context meter, `/context` and `/compact`; provider chips;
+  OpenCode effort and thinking; Codex custom providers; your own on/off switches for each agent's skills, MCP servers
+  and plugins.
+- **Settings search, an app text size, a custom Jarvis avatar,** and a one-time security review.
+- **One bridge:** the extension now uses the app's own bridge, so the phone's *Connect to PC* always matches.
+
 ## Supported agents
 
 | Agent | What AntiGem uses | You need |
@@ -37,12 +53,17 @@ You only need the agents you want to use. On first start AntiGem asks which ones
 - **Custom CLI locations:** set them under *Settings → Agents*.
 - **Antigravity chat history:** AntiGem shows your **Antigravity IDE** history by default. You can switch to the
   Antigravity app's history, or the agy CLI's, under *Settings → Antigravity → Chat history*.
+- **Antigravity connection:** gRPC by default. *Settings → Antigravity → Account & CLI → WebSocket connection* switches
+  to the hub's WebSocket instead (a preview, off by default; it never switches by itself).
 
 ## Features
 
 ### Chat
 - **Live replies:** streaming answers, collapsible thinking, and a card for every tool call (commands, file edits with
   diffs, searches, web fetches, MCP calls) with its status, output and duration.
+  - Cards show pictures (click for a gallery), file paths you can open, line numbers and folding.
+  - Runs of thinking and tool calls fold into one progress pill (*Settings → Appearance → Group Agent Steps*).
+  - Under each reply: tokens, cache and time for every API call, and the cost if you turn on *Show cost*.
 - **Approvals and questions:**
   - Allow once, always, or deny.
   - Answer the agent's multiple-choice questions.
@@ -53,11 +74,19 @@ You only need the agents you want to use. On first start AntiGem asks which ones
   - **Mermaid diagrams**.
   - Tables, images and links.
 - **Run code blocks:** ▶ runs a shell block in an *AntiGem* terminal. Long output and diffs open in an editor tab.
+- **Live pages in the chat:** an `html_app` block runs as an interactive page right in the chat, including sites of
+  several files.
+- **Your prompts:** the *Prompts* chip lists what you asked in a long chat and jumps between them.
 - **Edit and retry:** edit an earlier message and continue from there, or regenerate a reply. With Claude Code you
   can also restore the files changed since that message.
 - **Queue messages:** send while the agent is still working; your message waits its turn.
 - **Per-chat controls:** model, reasoning effort, thinking, permission mode and fast mode, depending on what the
   agent supports.
+  - **Antigravity:** permission preset, thinking level, how full the context is, `/context` and `/compact`.
+  - **Claude Code and OpenCode:** chips to switch between your third-party providers.
+  - **OpenCode:** each model's effort and thinking variants.
+  - **Codex:** your own OpenAI-compatible providers, with an option to present them as the official Codex client.
+- **Sign in from the chat:** a signed-out agent signs in right there, without a trip to Settings.
 - **Models with usage limits:** the model picker shows each plan's remaining quota (5-hour and weekly windows) and
   when it resets.
 - **Slash commands:** each agent's own commands plus your custom commands. A *global context* can be added to every
@@ -66,7 +95,7 @@ You only need the agents you want to use. On first start AntiGem asks which ones
   happened.
 - **Subagents:**
   - Claude Code subagents and Antigravity subagent chats appear nested under their chat in the sidebar.
-  - Open one to read its full run (read-only).
+  - Open one to read its full run (read-only). Rename or delete Claude Code subagent chats.
   - Background agents show live status, then their final report.
 
 ### Built into VS Code
@@ -96,7 +125,12 @@ No trips to the VS Code settings page. Everything is in AntiGem's own settings:
   - Server status, tool counts, Test and Refresh.
   - One-tap **presets** (see below), or add any stdio / HTTP / SSE server.
 - **Chat:** custom slash commands and global context.
-- **Themes:** 25 built-in themes, light / dark / follow VS Code, and custom themes.
+- **Your switches:** turn each agent's skills, MCP servers and plugins on or off.
+- **Themes and wallpapers:** the app's whole theme gallery (over 40), drawn wallpaper scenes, your own picture behind
+  the chat, light / dark / follow VS Code, and custom themes.
+- **Appearance:** an app text size for every page, menu and dialog, and a separate chat text size.
+- **Search:** the box at the top of Settings finds any setting; a result opens its page and shows where it is.
+- **Pets, Teams and Jarvis** each have their own pages.
 - **Bridge and connection.**
 
 ### Built-in MCP servers
@@ -105,13 +139,16 @@ AntiGem runs a few MCP servers of its own on `127.0.0.1`. Add any of them to any
 | Preset | What the agent can do |
 |---|---|
 | **Notes & To-dos** | Read and edit your notes and to-do lists. AntiGem has a Notes screen for them too. |
-| **Theme** | Create, change and switch AntiGem themes |
+| **Theme** | Create, change and switch AntiGem themes and wallpapers |
+| **Pets** | Make, change and choose the floating pet (picture pets too) |
 | **Jarvis** | Let Jarvis hand tasks to your agents (see below) |
 | **Browser** | Control Chrome through the AntiGem Chrome extension |
 | **Plugin Developer** | Build, package, install and test AntiGem plugins |
 | **Custom Plugin MCP** | Use an installed plugin's skills and tools |
 | **Stitch** | Google Stitch UI design (your API key) |
 | **Google Flow** | Veo and Imagen through the DeepX Chrome extension |
+
+Team members get their own team tools automatically (see [Teams](#teams-ai-colleagues)); they are not a preset.
 
 ### Jarvis mode
 A manager chat that works with your other agents:
@@ -121,8 +158,42 @@ A manager chat that works with your other agents:
   activity overlay and a Jarvis panel.
 - **Your choice:** pick the Jarvis agent and model, its personality, the approval policy, and whether Jarvis chats
   appear in the list.
+- **Custom avatar:** your own picture for each state instead of the robot, with crop and size (*Settings → Jarvis →
+  Screen & look*).
+- **Teams:** Jarvis can read your Teams, hand your request to a member or a team, and answer what waits on you, when
+  you ask it to.
 
 There is no voice on the desktop; everything else works like the app.
+
+### Teams: AI colleagues
+The app's Teams, in VS Code. A member is an AI colleague with a name, a face, a role and a personality you write,
+running on the agent and model you pick. Open it from the people button at the bottom of the chat list.
+- **Members as people:** each keeps its own memory, what it learned about you and its colleagues, and a life log, and
+  is told "since you were last here" when you come back.
+- **Chats:** message a member directly, or put several in a group or team chat. `@Name` asks one, `@all` asks
+  everyone, and members can pull each other in.
+- **Teams with a lead:** work for a team goes to its lead, who splits it into tasks for the others.
+- **Tasks:** a board with owners, reviews by a colleague, questions back to you, and one report when it is done.
+- **Growth:** 👍 / 👎 and "Tell them what was wrong" become lessons the member keeps; every change can be undone.
+- **Routines:** work at set times, only the ones you add or accept (members can only suggest). They run while VS Code
+  is open.
+- **Templates and sharing:** start from Dev squad, Research desk or Review pair, or export a team as a
+  `.antigem-team.md` file and import it here or on the phone. You pick each member's agent and model before anything
+  is made.
+- **Safety:**
+  - Each member has an access level (talk only, read, edit, auto, full).
+  - Outward actions (`git push`, publishing, sending messages) always ask you, at every level.
+  - Everything that waits on you is in one *Needs you* list.
+  - A daily budget limits the work members start by themselves.
+- **No notifications:** the status bar, the chat list and the pet show what is going on.
+
+### Pets
+- **A floating buddy:** Gemmy and 7 more pets, drawn like the app's, over the chat. Pick one and change its look,
+  size and behaviour in *Settings → Pets*.
+- **It follows your chats:** a badge counts chats waiting for you, it reacts when one finishes or fails, a long press
+  shows them with Approve / Deny, and a double-click opens the one waiting longest.
+- **Picture pets:** your own PNG, GIF or APNG pets, the Pet Store, or pets imported from other apps. Ask an agent to
+  make one with the *Pets* MCP.
 
 ### Browser control: the AntiGem Chrome extension
 - **Your real browser:** agents can use Chrome (or Brave / Edge) through the bundled AntiGem Chrome extension and
@@ -176,6 +247,8 @@ There is no voice on the desktop; everything else works like the app.
 - **Plugin tools:** they reach your agents as an MCP server.
 - **Build your own:** with the *Plugin Developer* MCP. Ask an agent to write, package, install and test a plugin for
   you.
+- **You approve new code:** a plugin that is new in a folder, or whose files changed, stays off until you approve it.
+  Community plugins say who made them.
 
 ---
 
@@ -185,6 +258,7 @@ There is no voice on the desktop; everything else works like the app.
 2. Install at least one agent CLI: `agy`, `claude`, `codex` or `opencode` (or use *Install* in AntiGem's settings).
 3. Click the **AntiGem** icon in the activity bar.
 4. Pick the agents you want to use, then sign in to each one in its own CLI or from its *Account & CLI* page.
+   A short security review comes once, after that: what agents can do on your computer and how to stay safe.
 5. Start a chat. Pick the project folder, model and agent, then type.
 
 AntiGem starts its local bridge automatically. All VS Code windows share one bridge, so chats keep running while you
@@ -224,9 +298,12 @@ Almost everything is configured inside AntiGem. Only the local ports and the def
   their CLIs do.
 - **AntiGem's own network requests:**
   - Plugin repositories on GitHub (listing and update checks).
+  - The Pet Store, only when you open it (each pet pinned to a commit and checked with SHA-256).
   - Official CLI installers, only when you press *Install* or *Update*.
   - Images that appear in chats.
 - **The agy binary is never modified.** On the desktop AntiGem starts it as it is.
+- **Team members are limited:** by their access level, and outward actions always ask you. Team exports never include
+  chats, and keys and passwords are removed from them.
 - **Source included:** the source code of the extension and of its bridge ships inside the package.
   [ARCHITECTURE.md](ARCHITECTURE.md) explains every process, port, file and permission.
 
@@ -243,8 +320,10 @@ on Windows it uses a named pipe and the registry, and has not been tested on a W
 - No voice (Jarvis voice and dictation are phone-only).
 - Antigravity cloud agents are not shown.
 - The phone app's terminal MCP and Android-only tools are not part of the desktop version.
-- With several VS Code windows open, the first window runs the built-in MCP servers, Jarvis, plugins and the browser
-  link for all of them.
+- With several VS Code windows open, the first window runs the built-in MCP servers, Jarvis, plugins, the browser
+  link and Teams (members' turns and routines) for all of them.
+- Routines run only while VS Code is open. There are no system notifications.
+- DeepSeek Harness, the app's fifth agent, is not in the desktop version.
 - *Connect phone* is tested on Linux. On macOS and Windows it is written for them (the SSH key file, the admin prompt,
   the Wi-Fi announcement) but not tested on a real PC yet; if the phone does not list the PC, type the address shown in
   *Settings → Connect phone*.
