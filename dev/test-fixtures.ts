@@ -471,6 +471,25 @@ const extraAgy: { name: string; steps: any[] }[] = [
       },
     ],
   },
+  {
+    // two model calls (a reply that ran a tool): each call's usage and the thinking tokens (app 55185530)
+    name: 'extra/agy-usage',
+    steps: [
+      { type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE', user_input: { query: 'list' } },
+      {
+        type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+        status: 'CORTEX_STEP_STATUS_DONE',
+        planner_response: { thinking: 'List it.', response: '' },
+        metadata: { model_usage: { input_tokens: '1000', output_tokens: '40', cache_read_tokens: '500', cache_write_tokens: '100', thinking_output_tokens: '25', response_id: 'resp_1' } },
+      },
+      {
+        type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+        status: 'CORTEX_STEP_STATUS_DONE',
+        planner_response: { response: 'Done.' },
+        metadata: { model_usage: { input_tokens: '1200', output_tokens: '10', cache_read_tokens: '900', cache_write_tokens: '0', thinking_output_tokens: '5', response_id: '' } },
+      },
+    ],
+  },
 ];
 for (const x of extraAgy) {
   const l = loadAgy(x.name, x.steps);
@@ -648,6 +667,11 @@ runChecks(loaded);
   const l = loaded.find((x) => x.name === 'extra/agy-edit-diff')!;
   const edit = tools(l).find((c) => c.output.includes('print('));
   check(!!edit && edit.output.split('\n').join('|') === ' def main():|-    print("old")|+    print("new")', 'extra/agy-edit-diff: edit diff is signed', clip(edit?.output));
+}
+{
+  const u = loaded.find((x) => x.name === 'extra/agy-usage')?.messages.find((m) => m.role === 'ASSISTANT')?.tokenUsage;
+  const c = u?.apiCalls ?? [];
+  check(u?.reasoningTokens === 30 && c.length === 2 && c[0].input === 1000 && c[0].cacheWrite === 100 && c[0].requestId === 'resp_1' && c[1].requestId === null && c[1].output === 10, 'extra/agy-usage: each model call of the reply and the thinking tokens', JSON.stringify(u));
 }
 console.log(`\n${failures ? `${failures} check(s) FAILED` : 'all checks passed'} · ${loaded.length} fixture(s) · output in ${path.relative(ROOT, OUT)}/`);
 process.exit(failures ? 1 : 0);

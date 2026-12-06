@@ -730,6 +730,17 @@ export class TrajectoryEngine {
     const promptTokens = Number(planner[planner.length - 1]?.metadata?.model_usage?.input_tokens ?? 0);
     const cachedTokens = planner.reduce((a, s) => a + Number(s.metadata?.model_usage?.cache_read_tokens ?? 0), 0);
     if (!outputTokens && !promptTokens && !cachedTokens && !durationMs) return null;
+    const usageOf = (s: Step) => s.metadata?.model_usage;
+    const reasoningTokens = planner.reduce((a, s) => a + Number(usageOf(s)?.thinking_output_tokens ?? 0), 0);
+    // what each model call of the reply used, when it took more than one (a reply that ran tools)
+    const apiCalls =
+      planner.length > 1
+        ? planner.map((s) => {
+            const u = usageOf(s);
+            const requestId = typeof u?.response_id === 'string' && u.response_id.trim() ? u.response_id : null;
+            return { input: Number(u?.input_tokens ?? 0), output: Number(u?.output_tokens ?? 0), cacheRead: Number(u?.cache_read_tokens ?? 0), cacheWrite: Number(u?.cache_write_tokens ?? 0), requestId };
+          })
+        : [];
     return {
       promptTokens,
       outputTokens,
@@ -738,6 +749,8 @@ export class TrajectoryEngine {
       totalTokens: promptTokens + outputTokens,
       durationMs,
       isEstimated: false,
+      ...(reasoningTokens ? { reasoningTokens } : {}),
+      ...(apiCalls.length ? { apiCalls } : {}),
     };
   }
 
