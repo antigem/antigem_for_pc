@@ -110,6 +110,7 @@ export class ChatTurns {
     }
     const isNew = !row;
     const sessionId = row?.id ?? `s_${randomBytes(6).toString('hex')}`;
+    c.askGlobalToolsOnce(m.agent);
     const setup = this.dms.setupFor(m, sessionId);
     if (!row) {
       row = {
@@ -183,6 +184,7 @@ export class ChatTurns {
 
     const key = `${m.id}\n${chat.id}`;
     const working = `in ${chat.title}`;
+    const folder = m.folder?.trim() || os.homedir();
     c.db.turnStarted(sessionId);
     c.working.set(m.id, working);
     c.bump();
@@ -197,9 +199,11 @@ export class ChatTurns {
         text: prompt,
         modelId: h.model.trim() || m.talk.model.trim() || null,
         effort: h.effort.trim() || m.talk.effort.trim() || undefined,
-        folder: m.folder?.trim() || os.homedir(),
+        folder,
         setup,
         access: effectiveAccess(m, c.company.raiseTo),
+        // its approvals: by its level, outward / risky ones wait in Needs you (safety/broker.ts)
+        approve: c.broker ? (a) => c.broker!.approve({ member: m, approval: a, folders: [folder], why: `in ${chat.title}`, taskId: null, chatId: r0.nativeChatId }) : undefined,
         cancelled: () => this.stopping.has(key),
         isRunning: agent === 'AGY' ? () => !!be.conversations().find((x) => x.id === r0.nativeChatId)?.isRunning : undefined,
         settleMs: this.opts.settleMs,

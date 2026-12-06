@@ -47,6 +47,8 @@ import { SpritePetArt } from '../pets/pack/spriteArt';
 import { fmt, T } from '../pets/texts';
 import { nextFrame } from '../ui/primitives';
 import { MSwitch } from './Settings';
+import { openTeamsNeeds, teams, teamsOpen, teamsRoute } from '../teams/state';
+import { needsLine } from '../teams/Needs';
 import '../styles/gemmy.css';
 
 // ------------------------------------------------------------------------------------------------ prefs
@@ -381,9 +383,12 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
   // ---- other chats (PetAttentionEffects + AgentNotifier's pet cues): a badge while some wait for the user, a
   // reaction when one (not the one on screen) needs them, finishes or fails; the glance on long-press
   const glance = createMemo(() => glanceChats(titledChats()));
+  // Teams' Needs-you items join the badge (docs/teams/07-pets.md § 2: the pet is the team's quiet messenger)
+  const teamsLine = createMemo(() => needsLine());
+  const hasGlance = () => glance().length > 0 || !!teamsLine();
   createEffect(() => {
     settingsNow().agentReact; // the badge goes when the pet stops reacting to the agent
-    sim.setWaiting(titledChats().filter((g) => g.chat.waiting.length).length);
+    sim.setWaiting(titledChats().filter((g) => g.chat.waiting.length).length + teams.needItems.length);
   });
   const startedAt = Date.now();
   const announced = new Set<string>();
@@ -416,6 +421,46 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
       for (const k of [...announced]) if (!live.has(k)) announced.delete(k);
       for (const id of [...endSeen.keys()]) if (!list.some((g) => g.chat.id === id)) endSeen.delete(id);
     }),
+  );
+  // Teams (the app's TeamNotifier → pet cues, never a notification): a new item that needs the user ("Raj needs you"),
+  // and a member's reply or result for the user in a chat that is not on screen (a cheer)
+  const needsSeen = new Set<string>();
+  createEffect(
+    on(
+      () => teams.needItems,
+      (items) => {
+        for (const n of items) {
+          if (needsSeen.has(n.id)) continue;
+          needsSeen.add(n.id);
+          // quiet items (a rule suggestion, a lesson to see first) only count in the badge
+          if (n.level < 3 || n.createdAt < startedAt) continue;
+          const who = shortTitle(teams.members.find((v) => v.member.id === n.memberId)?.member.name ?? 'Teams');
+          sim.onChatNeedsYou(sim.lines.waiting(who, fmt(T.attention.pet.needsYouValue, { value: who })));
+        }
+      },
+    ),
+  );
+  const linesSeen = new Map<string, number>();
+  createEffect(
+    on(
+      () => teams.chats,
+      (chats) => {
+        const co = teams.company;
+        for (const v of chats) {
+          const l = v.last;
+          if (!l || (linesSeen.get(v.chat.id) ?? 0) >= l.seq) continue;
+          linesSeen.set(v.chat.id, l.seq);
+          if (l.at < startedAt || l.level < 2 || v.chat.kind === 'side') continue;
+          const m = teams.members.find((x) => x.member.id === l.speaker)?.member;
+          if (!m || m.notify === 'off' || co?.notifyMode !== 'smart') continue;
+          if (v.chat.notifyMode === 'off' || v.chat.mutedUntil > Date.now()) continue;
+          // the chat is open on the Teams page: the user sees the line already
+          const r = teamsRoute();
+          if (!document.hidden && teamsOpen() && r.kind === 'chat' && r.id === v.chat.id) continue;
+          sim.onChatDone();
+        }
+      },
+    ),
   );
   /** Opens a chat from the pet (a little hop first, the settings screen out of the way). */
   const openFromPet = (id: string) => {
@@ -455,11 +500,17 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
       // a chat waits for the user: it opens (the longest waiting); else a spin
       onDoubleTap: () => {
         const best = bestChatToOpen(titledChats());
-        if (best && best.chat.id !== state.chat.conversationId) openFromPet(best.chat.id);
+        if (best && best.chat.waiting.length && best.chat.id !== state.chat.conversationId) openFromPet(best.chat.id);
+        // nothing waits in a chat, but something in Teams does: its Needs-you sheet
+        else if (teams.needItems.length) {
+          sim.onOpenChat();
+          closeSettings();
+          openTeamsNeeds();
+        } else if (best && best.chat.id !== state.chat.conversationId) openFromPet(best.chat.id);
         else sim.onDoubleTap();
       },
       // the glance has more to read: open longer (the app's GLANCE_S)
-      onLongPress: () => sim.onLongPress(glance().length ? 12 : 6),
+      onLongPress: () => sim.onLongPress(hasGlance() ? 12 : 6),
       onDragStart: () => {
         samples.length = 0;
         body.classList.add('held');
@@ -528,8 +579,24 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
         <div
           class="gemmy-pop pet-menu-stack"
           classList={{ in: menuOn(), out: !menuOn() && menuEver() }}
-          onPointerMove={() => menuOn() && sim.keepMenuOpen(glance().length ? 8 : 4)}
+          onPointerMove={() => menuOn() && sim.keepMenuOpen(hasGlance() ? 8 : 4)}
         >
+          {/* Teams: what waits on the user there (the app's Teams entry of the pet, docs/teams/07-pets.md § 2) */}
+          <Show when={menuOn() && teamsLine()}>
+            <button
+              class="pet-glance pet-glance-teams"
+              onPointerDown={() => sim.keepMenuOpen(12)}
+              onClick={(e) => {
+                e.stopPropagation();
+                sim.closeMenu();
+                closeSettings();
+                openTeamsNeeds();
+              }}
+            >
+              <span class="pet-glance-teams-text">👥 {teamsLine()}</span>
+              <span class="pet-glance-teams-open">{T.attention.notifier.open}</span>
+            </button>
+          </Show>
           {/* the chats that wait or work (PetGlancePanel), above the pet's own menu */}
           <Show when={menuOn() && glance().length > 0}>
             <PetGlanceCard

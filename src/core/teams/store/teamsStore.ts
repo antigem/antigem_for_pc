@@ -437,6 +437,11 @@ export class TeamsStore {
       .sort((a, b) => a.createdAt - b.createdAt);
   }
 
+  /** An item by id, open or answered (null: never made). */
+  needById(id: string): NeedRow | null {
+    return this.needsT.get(id) ?? null;
+  }
+
   resolveNeed(id: string) {
     if (!this.needsT.get(id)) return;
     this.needsT.update((t) => {

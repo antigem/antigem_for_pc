@@ -251,6 +251,12 @@ export class TaskEngine implements TeamTasksApi {
     }
   }
 
+  /** A review cut by a pause: the reviewer gets it again when it is back. */
+  reviewLater(t: TeamTask) {
+    if (t.status !== TaskStatus.REVIEW || !t.reviewer) return;
+    this.post({ to: t.reviewer, kind: 'review', taskId: t.id, from: 'core', text: `Review task #${t.num}.`, priority: 3, rootId: t.rootId });
+  }
+
   /** A reviewer's verdict: PASS, or ISSUES (back to the owner, at most MAX_REWORK rounds, then done with issues left). */
   reviewVerdict(t: TeamTask, reviewer: string, text: string) {
     if (taskSettled(t)) return;

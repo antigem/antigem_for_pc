@@ -1,12 +1,14 @@
-// What a Crew bot may do without asking (docs/crew/PLAN.md §11). Every permission request from a bot's chat (room,
-// job, DM) is decided here first; the engines already enforce what they can (engine/*: Claude tools + permission
-// mode, Codex sandbox, OpenCode rules), so this decides what still reaches us:
-//   talk  → refuse (crew tools only)          read → reads only
+// What a team member may do without asking (the app's data/teams/safety/Policy.kt, docs/teams/09-safety.md § The
+// approval broker). Every approval a member's agent raises in its own chats (group seats, side chats, tasks) is decided
+// here first; the engines already enforce what they can (engine/*: Claude tools + permission mode, Codex sandbox,
+// OpenCode rules), so this decides what still reaches us:
+//   talk  → refuse (team tools only)          read → reads only
 //   edit  → files in its folders, ordinary commands; anything outside its folders or risky → ask
 //   auto  → anything but risky                full → anything
 // and in EVERY mode an outward action (git push, publishing, posting, sending, paying; MCP tools that send) asks the
-// user, unless they chose "Always allow" for that exact bot + tool. "ask" = an Inbox item the user answers.
-// (moved from src/core/crew/access/policy.ts; docs/crew/PLAN.md is in git history)
+// user, unless they chose "Always for <member>" for that exact member + key. "ask" = a Needs-you item (broker.ts).
+// Differences from the app: a talk-only or read-only member is refused before the outward check (it never asks for a
+// push), and edits outside the member's folder ask at Edit (the app's 09-safety.md rule; its Policy.kt has no folders).
 import path from 'node:path';
 import type { ApprovalView } from '../../../../shared/protocol';
 import { bashRisk, describeApproval } from '../../jarvis/controller';
@@ -18,9 +20,9 @@ export type Risk = 'READ' | 'NORMAL' | 'RISKY';
 
 export interface Decision {
   verdict: Verdict;
-  /** Why (the Inbox says it; a refusal tells the bot). */
+  /** Why (the Needs-you item says it; a refusal tells the member). */
   reason: string;
-  /** "Always allow" is remembered under this (bot + tool + command / server). */
+  /** "Always for <member>" is remembered under this (tool + command / folder / server). */
   key: string;
   outward: boolean;
   risk: Risk;
@@ -32,7 +34,8 @@ export interface Decision {
 /** Commands that reach outside the machine. */
 const OUTWARD_BASH =
   /\bgit\s+push\b|\bgh\s+(pr|issue|release|repo|gist)\s+(create|merge|comment|edit|delete|close|review)|\b(npm|pnpm|yarn)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bdocker\s+push\b|\bcurl\b[^|\n]*(-X\s*(POST|PUT|DELETE|PATCH)\b|--data\b|\s-d\s|--form\b|\s-F\s)|\bwget\b[^|\n]*--post|\bscp\s|\brsync\b[^|\n]*\S+:|\bssh\s|\bkubectl\s+(apply|delete|create|rollout)|\bterraform\s+(apply|destroy)\b|\b(sendmail|mailx?)\b/i;
-const CREW_TOOL = /(^|__|_|\s)crew_[a-z]+\b|mcp__crew__|antigem_crew/i;
+/** Its own team tools (team_mcp): never asked. */
+const TEAM_TOOL = /mcp__team__|antigem_team|(^|__|\s)team_(info|message|task|ask|note|later|manage)\b/i;
 
 /** The command a Bash approval runs ("$ npm test" → "npm test"). */
 function commandOf(a: ApprovalView): string {
@@ -66,7 +69,7 @@ export interface DecideInput {
   approval: ApprovalView;
   /** Folders its edits may change without asking (its work folder / the room's project / its own folder). */
   folders: string[];
-  /** The user chose "always" / "for this session" for this bot + key. */
+  /** The user chose "Always for <member>" for this key. */
   allowed(key: string): boolean;
 }
 
@@ -80,8 +83,8 @@ export function decide(i: DecideInput): Decision {
   const risk: Risk = cmd ? bashRisk(cmd) : d.risk === 'READ' ? 'READ' : 'NORMAL';
   const outward = (!!cmd && OUTWARD_BASH.test(cmd)) || (/^mcp|mcp__|\bmcp\b/i.test(`${tool} ${a.icon}`) && OUTWARD_TOOL.test(tool));
   const out = (verdict: Verdict, reason: string): Decision => ({ verdict, reason, key, outward, risk, summary: d.summary, tool });
-  // its own crew tools never ask
-  if (CREW_TOOL.test(hay)) return out('allow', 'a crew tool');
+  // its own team tools never ask
+  if (TEAM_TOOL.test(hay)) return out('allow', 'a team tool');
   if (i.access === 'talk') return out('deny', 'it is talk-only');
   if (i.access === 'read') return risk === 'READ' ? out('allow', 'a read') : out('deny', 'it is read-only');
   const remembered = i.allowed(key);
@@ -97,7 +100,7 @@ export function decide(i: DecideInput): Decision {
   return out('allow', risk === 'READ' ? 'a read' : 'edit access');
 }
 
-/** What a refused request tells the bot. */
+/** What a refused request tells the member. */
 export function refusalNote(access: CrewAccess, why: string, note?: string | null): string {
   if (note?.trim()) return `The user said no: ${note.trim()}`;
   if (access === 'talk') return 'You are talk-only here. Do not use tools; just reply.';

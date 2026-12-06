@@ -45,7 +45,7 @@ export interface TurnSpec {
   /** Antigravity: the chat list says whether it runs (its state may lag). */
   isRunning?(): boolean;
   onActivity?(a: Activity): void;
-  /** Answers a permission request (default: by `access`), at once or after the user answered it in the Inbox. */
+  /** Answers a permission request (default: by `access`), at once or after the user answered it in Needs you. */
   approve?(a: ApprovalView): ApproveResult;
   /** What a refused request is told. */
   denyNote?: string;
@@ -75,7 +75,7 @@ export interface TurnResult {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** The default policy until the Inbox (Phase 4): talk denies all, read allows reads, edit and up allow. */
+/** The default policy for a turn without a broker (helper turns): talk denies all, read allows reads, edit and up allow. */
 export function approveByAccess(access: CrewAccess, a: ApprovalView): 'allow' | 'deny' {
   if (access === 'talk') return 'deny';
   if (access === 'read') return describeApproval(a).risk === 'READ' ? 'allow' : 'deny';
@@ -178,7 +178,7 @@ async function sendAndWait(
   const handled = new Set<string>();
   let lastStep: string | null = null;
   let lastStepAt = 0;
-  /** Requests waiting on the user (Inbox): key → cancel. Time spent waiting does not count toward the limit. */
+  /** Requests waiting on the user (Needs you): key → cancel. Time spent waiting does not count toward the limit. */
   const asking = new Map<string, () => void>();
   let waited = 0;
   let tick = Date.now();
@@ -212,7 +212,7 @@ async function sendAndWait(
           });
         } else await answer(a, r);
       }
-      // a request answered elsewhere (the chat card, the agent gave up): its Inbox item goes
+      // a request answered elsewhere (the chat card, the agent gave up): its Needs-you item goes
       for (const [k, cancel] of asking) {
         if (!s.approvals.some((a) => a.key === k)) {
           cancel();

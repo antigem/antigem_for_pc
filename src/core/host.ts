@@ -1443,8 +1443,10 @@ export class AppHost {
             v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null });
             return;
           }
-          // group / team chat actions run where members run: another window's, when this one doesn't
-          if (!t.chats && TEAM_CHAT_ACTIONS.has(a.kind) && this.teamsForward) {
+          // group / team chat actions run where members run: another window's, when this one doesn't (an approval or a
+          // task question waits on a turn there too)
+          const needThere = a.kind === 'answerNeed' && ['approval', 'question'].includes(t.db.openNeeds().find((n) => n.id === a.needId)?.kind ?? '');
+          if (!t.chats && (TEAM_CHAT_ACTIONS.has(a.kind) || needThere) && this.teamsForward) {
             const r = await this.teamsForward(a);
             v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: r.ok, id: r.id ?? null, error: r.error ?? null, text: r.text ?? null });
             return;

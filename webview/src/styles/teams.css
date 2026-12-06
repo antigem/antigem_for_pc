@@ -1105,3 +1105,52 @@ button.tm-row:hover {
 .tm-line-act.on {
   background: color-mix(in srgb, var(--primary) 18%, transparent);
 }
+
+/* ------------------------------------------------------------------ Needs you (Phase 8.5) */
+
+.tm-needs-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 32px);
+  margin: 0 16px 8px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger, #ef4444) 16%, transparent);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-needs-strip:hover {
+  background: color-mix(in srgb, var(--danger, #ef4444) 22%, transparent);
+}
+.tm-needs-strip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: calc(13 * var(--sp));
+}
+.tm-needs-strip-open {
+  font-size: calc(12 * var(--sp));
+  font-weight: 600;
+}
+.tm-needs-list {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.tm-need-detail {
+  margin: 0 0 8px;
+  padding: 8px;
+  max-height: 160px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--code-bg, color-mix(in srgb, var(--on-surface) 8%, transparent));
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: calc(12 * var(--sp));
+  white-space: pre-wrap;
+  word-break: break-word;
+}

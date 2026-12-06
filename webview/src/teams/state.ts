@@ -37,6 +37,8 @@ const EMPTY: TeamsSnapshot = {
   taskWork: {},
   needItems: [],
   you: [],
+  usedToday: { all: 0, free: 0 },
+  allowRules: [],
 };
 
 const [snap, setSnap] = createStore<TeamsSnapshot>(structuredClone(EMPTY));
@@ -100,6 +102,15 @@ export function openTeams(memberId?: string) {
   if (memberId) {
     stack[1]([{ kind: 'home' }, { kind: 'member', id: memberId }]);
   }
+}
+
+/** The Needs-you sheet (the strip, the pet's glance, the status bar item open it). */
+export const [needsSheet, setNeedsSheet] = createSignal(false);
+
+/** Opens the Teams page with the Needs-you sheet on top. */
+export function openTeamsNeeds() {
+  openTeams();
+  setNeedsSheet(true);
 }
 
 export function closeTeams() {

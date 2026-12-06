@@ -15,11 +15,11 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
-| 8 · Teams replaces Crew | 8.0–8.4 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 8.4 growth (this commit). 8.5–8.7 next |
+| 8 · Teams replaces Crew | 8.0–8.5 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 0703ef7 (8.4 growth), 8.5 safety + Needs you (this commit). 8.6–8.7 next |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
-## Resume here (next chat) — state at 2026-12-06 (evening)
+## Resume here (next chat) — state at 2026-12-06 (night)
 
 Phases 0–7 done (7a pets 5905ff4, 7b attention c504609, 7c picture pets 0009a51, plugin approvals 2a1cf6f). Newest
 build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.vsix` (their VS Code still runs the
@@ -29,10 +29,10 @@ build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.
 `src/core/teams/{engine,run,safety,store}/`, `locks.ts`, `usage.ts`) + d1cd8e9 (Teams core, JSON store, Teams page
 shell). 8.1 = 1a7bc58 (members' DMs + team_mcp), 8.1b = 6d2c3e2 (fresh chats + Settings → Teams), 5f00b2a (live DM
 test), 8.2 = 9c4f92a (groups, team chats, side chats, the mailbox scheduler), 8.3 = 1fffb41 (tasks), 8.4 = growth
-(see the log). Nothing uncommitted.
+(see the log), 8.5 = safety + Needs you (see the log). Nothing uncommitted.
 
 Teams checks (each: `npx esbuild dev/<t>.ts --bundle --platform=node --target=node20 --format=esm
---outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, `test-teams-tasks` 22, `test-teams-growth` 16, all pass.
+--outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, `test-teams-tasks` 22, `test-teams-growth` 16, `test-teams-safety` 10, all pass.
 **Live** (`dev/test-teams-live.ts`, cjs build, env `ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255
 ANTIGEM_MCP_PORT=1256`; temp Teams folder, test bridge + test MCP host, chat deleted, bridge stopped,
 launched-binary.json restored): a talk-only Claude member on haiku answered "[Zed] Colleague: Linnea (Reviewer). Saved:
@@ -70,13 +70,14 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. A browser look at the 8.4 screens in the mock when the AntiGem Chrome extension is connected again (Growth tab,
-   👍 / 👎 / Tell … on chat lines, Settings → Teams → Growth, rule suggestion on the team page's Notes).
-2. Phase 8.5 needs-you + safety: the app's `safety/{Policy,Broker,Needs}.kt`, `ui/teams/NeedsUi.kt` (Needs strip +
-   sheet with every kind; `webview/src/teams/Needs.tsx` already has the row for rule / lesson / question), the approval
-   broker by access level (outward actions always ask, Allow always), the daily budget, pause, the AGY / dsh global
-   tools question (`setup` item), the status bar count, the pet as quiet messenger (attention / glance). Then 8.6–8.7,
-   then 9–10.
+1. A browser look at the 8.4 screens in the mock (Growth tab, 👍 / 👎 / Tell … on chat lines, Settings → Teams →
+   Growth, rule suggestion on the team page's Notes): the Chrome extension is connected again (8.5 was checked with it).
+2. 8.5 not tried live: a real member asking for `git push` in a group on the test ports (an approval in Needs you,
+   answered from the sheet). Offline checks cover it with a fake agent.
+3. Phase 8.6: suggested routines (`team_later` → a `routine` Needs-you item, Accept / No; the row already renders and
+   `answerNeed` just closes it until then), the Routines page, routines run only while VS Code runs and only what the
+   user set (memory: only-user-set automation); then 8.7 (share / import `.antigem-team.md`, templates, Jarvis'
+   `jarvis_teams*` tools), then 9–10.
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
    Teams texts: `node scripts/gen-team-texts.mjs`.
 
@@ -135,6 +136,31 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   `src/core/types.ts:46` cites the deleted docs/crew/PLAN.md; ARCHITECTURE.md still describes Crew.
 
 ## Log
+
+- 2026-12-06 · Phase 8.5: safety + Needs you. `safety/broker.ts` is now the app's Broker (TeamBroker): every approval of
+  a member's own chat turn (group seat, side chat, task; not the DMs the user opened, those keep the chat's card) goes
+  through `policy.ts` at the member's level of that moment (raise → never above its ceiling); outward and risky ones
+  become a level-3 Needs-you item in needs.json (who, what, why: "in G" / "for task #1 "X", asked by you" + the
+  policy's reason, the command), the turn waits (waiting time not counted), Allow once / Always for <member> (the
+  member's other waiting requests with that key go too; rules in allow.json, listed in Settings → Teams with Remove) /
+  Deny ("The user said no…"); a request answered on the chat card or a stopped turn drops its item; a new leader
+  drops the old leader's items. `policy.ts`: team tools (mcp__team__ / antigem_team) allowed instead of crew tools.
+  `safety/budget.ts` (the app's Budget: turns today, member-started ones, `capRaisedOn`), `safety/needs.ts`
+  (`answerNeed` for every kind, the one-a-day budget item). Scheduler: member-started work waits once the budget is used
+  (one item), `stopPaused` stops running turns of a paused member / team / everyone (any window: the leader watches the
+  files), a paused task goes back to To do without using a try, a paused review waits for the reviewer (never a PASS).
+  TeamCore: `broker`, `kick`, `askGlobalToolsOnce` (setup item for Antigravity on create, DM, chat and task turns),
+  pause activity lines, `answerNeed` / `removeAllow` actions, snapshot `usedToday` / `allowRules` / last line's
+  level + seq. Host forwards approval / question answers to the leader; the status bar item opens the sheet when
+  something waits. Webview: `teams/Needs.tsx` (NeedsStrip under the held strip, NeedsSheet over any Teams page, a row
+  for approval / question / setup / budget / rule / lesson / routine), Settings → Teams: Daily budget, Fewer questions
+  for a while, Always allowed. Pet: Needs count in the badge, "👋 Raj needs you" for a new level-3 item, a cheer for a
+  member's level-2 line in a chat not on screen (company "smart", chat not muted / off, member not off, never side
+  chats), a "👥 Teams · n need you" row above the glance (opens the sheet), double-click opens the sheet when no chat
+  waits. `dev/test-teams-safety.ts` 10; test-teams updated (paused line, AGY setup item). Browser-checked in my own
+  tab (mock: strip, sheet with all kinds, No limit today, the settings section, the pet's row by a real click).
+  Not in VS Code (no notifications): quiet hours / morning summary. The app's pet bubble says "Raj needs you needs you"
+  (TeamNotifier passes "Raj needs you" into needsYouValue); VS Code passes the name. Not live-tested.
 
 - 2026-12-06 · Phase 8.4: growth (one helper did the core). `growth/growth.ts` (TeamGrowth: signals for 👍 / 👎,
   Tell … what was wrong, DM corrections, chat-reply corrections, praise, review PASS / ISSUES, rule / lesson answers;

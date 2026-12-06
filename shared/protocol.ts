@@ -806,7 +806,7 @@ export type HostToView =
   /** Answer to teamsAction (same reqId): done, or why not; `id` = what it made (a new member or team). */
   | { type: 'teamsDone'; reqId: string; ok: boolean; id?: string | null; error?: string | null; text?: string | null }
   /** Open the Teams page (the status bar item, a command), on a member's page when memberId is set. */
-  | { type: 'teamsShow'; memberId?: string | null }
+  | { type: 'teamsShow'; memberId?: string | null; needs?: boolean }
   /** Answer to teamsChat: a group / team / side chat's newest lines. */
   | { type: 'teamsChatLines'; view: TeamChatLinesView };
 

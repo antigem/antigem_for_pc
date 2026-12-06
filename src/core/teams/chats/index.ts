@@ -1,5 +1,6 @@
-// Groups, team chats, side chats (8.2) and tasks (8.3) in the window that runs members: the chat engine, the task
-// engine, the mailbox scheduler and members' chat and task turns wired together and set as `core.chats` / `core.tasks`.
+// Groups, team chats, side chats (8.2), tasks (8.3) and the approval broker (8.5) in the window that runs members: the
+// chat engine, the task engine, the mailbox scheduler, the broker and members' chat and task turns wired together and
+// set as `core.chats` / `core.tasks` / `core.broker`.
 // Other VS Code windows forward their chat and task actions to this window with forwardToLeader (the hidden
 // `_teams_forward` tool of the team server, which only the leader serves).
 import { Place, type Letter, type TeamsAction } from '../models';
@@ -11,6 +12,7 @@ import { TaskTurns } from '../tasks/turns';
 import { ChatEngine } from './engine';
 import { ChatTurns, type ChatTurnsOptions } from './turns';
 import { TEAMS_FORWARD_TOOL } from '../mcp';
+import { TeamBroker } from '../safety/broker';
 
 export { ChatEngine } from './engine';
 export { Scheduler } from '../mail/scheduler';
@@ -51,7 +53,27 @@ export function attachChats(core: TeamCore, dms: TeamDms, api: DmHostApi, opts: 
     },
     stopSession: (memberId, chatId) => turns.stop(memberId, chatId),
     dropTree: (rootId, why) => tasks.dropTreeQuietly(rootId, why),
+    stopMember: (memberId, chatId) => {
+      if (chatId) turns.stop(memberId, chatId);
+      taskTurns.stopMember(memberId);
+    },
     log: (msg) => api.log(msg),
+  });
+  // approvals of members' own chats (an earlier window's items went with its turns)
+  const broker = new TeamBroker(core);
+  broker.dropStale();
+  core.broker = broker;
+  core.kick = () => scheduler.kick();
+  // a pause from any window (the files changed): running turns of paused members stop; a resume looks at the mail
+  const pauseKey = () => JSON.stringify([core.company.paused, core.teams.filter((t) => t.paused).map((t) => t.id), core.members.filter((m) => m.paused).map((m) => m.id)]);
+  let lastPause = pauseKey();
+  const offPause = core.onChange(() => {
+    scheduler.stopPaused();
+    const k = pauseKey();
+    if (k !== lastPause) {
+      lastPause = k;
+      scheduler.kick();
+    }
   });
   engine.scheduler = scheduler;
   engine.tasks = tasks;
@@ -70,11 +92,14 @@ export function attachChats(core: TeamCore, dms: TeamDms, api: DmHostApi, opts: 
     detach() {
       if (detached) return;
       detached = true;
+      offPause();
       scheduler.dispose();
       engine.dispose();
       tasks.kick = () => undefined;
       if (core.chats === engine) core.chats = null;
       if (core.tasks === tasks) core.tasks = null;
+      if (core.broker === broker) core.broker = null;
+      core.kick = null;
       try {
         core.db.clearRounds();
         core.db.setHeld({ count: 0, places: [] });

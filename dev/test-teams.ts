@@ -95,7 +95,7 @@ await test('create, update, pause and delete a member (files in the phone layout
   assert.equal(core.member(m.id), null);
   assert.equal(fs.existsSync(dir), false);
   const feed = core.snapshot().activity.map((a) => a.text);
-  assert.deepEqual(feed.slice(0, 2), ['Raj left', 'Raj joined']);
+  assert.deepEqual(feed.slice(0, 3), ['Raj left', 'Raj was paused', 'Raj joined']);
   core.dispose();
 });
 
@@ -245,6 +245,10 @@ await test('the act() entry runs the page actions and returns new ids', () => {
   core.act({ kind: 'pauseAll', paused: true });
   assert.equal(core.snapshot().company.paused, true);
   assert.equal(core.snapshot().members[0].paused, true);
+  // an Antigravity member: the one-time question about its global Teams tools (8.5)
+  assert.equal(core.statusLine(), 'Teams: 1 needs you');
+  core.act({ kind: 'answerNeed', needId: 'setup-AGY', action: 'decline' });
+  assert.equal(core.files.readCompany().globalTools.AGY, 'declined');
   assert.equal(core.statusLine(), null);
   core.db.putNeed({ id: 'n', kind: 'question', memberId: id!, taskId: null, chatId: null, payload: '{}', level: 3 });
   core.working.set(id!, 'answering you');

@@ -1,7 +1,7 @@
-// Commands that reach outside the machine, as prefixes the engines can match themselves (docs/crew/PLAN.md §11). At
-// Auto / Full an engine may run a command without asking (Claude's auto mode, OpenCode's allow-all agent); these make
-// it ask, so the access broker (policy.ts) decides: an outward one goes to the Inbox, anything else (a curl GET) runs.
-// (moved from src/core/crew/access/outward.ts; docs/crew/PLAN.md is in git history)
+// Commands that reach outside the machine, as prefixes the engines can match themselves (the app's
+// Policy.CLAUDE_ASK_RULES / OPENCODE_ASK_PREFIXES, docs/teams/09-safety.md). At Auto / Full an engine may run a command
+// without asking (Claude's auto mode, OpenCode's allow-all agent); these make it ask, so the approval broker
+// (broker.ts + policy.ts) decides: an outward one becomes a Needs-you item, anything else (a curl GET) runs.
 export const OUTWARD_PREFIXES = [
   'git push',
   'gh pr create',

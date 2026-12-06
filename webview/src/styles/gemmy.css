@@ -499,3 +499,27 @@
   outline: 2px solid #8f7dff;
   outline-offset: 1px;
 }
+
+/* Teams' line above the glance: what waits on the user there (click: the Needs-you sheet) */
+.pet-glance.pet-glance-teams {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 8px 12px;
+  text-align: left;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.pet-glance-teams-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.pet-glance-teams-open {
+  font-weight: 600;
+  color: #4f46e5;
+}

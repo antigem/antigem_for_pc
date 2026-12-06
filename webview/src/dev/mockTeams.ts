@@ -76,8 +76,25 @@ export function createMockTeams(post: Post, seed: boolean) {
   if (seed) line('c_t_back', 'core', '#1 Fix the login refresh · Raj · waiting\n  #2 Patch auth.ts · Lin · done ✓\n  #3 Test the double refresh · Ava · needs you', 1, { taskRef: 'k1' });
   // growth (8.4): a lead's rule suggestion, Raj's history, Lin saved a lesson, what members know about the user
   const needs: NeedRow[] = seed
-    ? [{ id: 'rule-t_back', kind: 'rule', memberId: 'm_raj', taskId: null, chatId: null, payload: JSON.stringify({ item: 't_back', text: 'Every API change gets a review by Ava.', tool: 'rule', why: 'for team Backend' }), level: 1, createdAt: now - 6e5 }]
+    ? [
+        { id: 'rule-t_back', kind: 'rule', memberId: 'm_raj', taskId: null, chatId: null, payload: JSON.stringify({ item: 't_back', text: 'Every API change gets a review by Ava.', tool: 'rule', why: 'for team Backend' }), level: 1, createdAt: now - 6e5 },
+        // safety (8.5): an outward approval, a task question, the Antigravity setup question, the daily budget
+        {
+          id: 'n_push',
+          kind: 'approval',
+          memberId: 'm_lin',
+          taskId: 'k2',
+          chatId: 'x',
+          payload: JSON.stringify({ item: 'k', text: 'run the command: git push origin fix/login', tool: 'Bash', why: 'for task #2 "Patch auth.ts", asked by Raj · it reaches outside (asks at every level)', detail: '$ git push origin fix/login', key: 'Bash(git push)', outward: true }),
+          level: 3,
+          createdAt: now - 5e5,
+        },
+        { id: 'q_k3', kind: 'question', memberId: 'm_ava', taskId: 'k3', chatId: null, payload: JSON.stringify({ item: 'k3', text: 'Should the test hit the real token server or a stub?', tool: 'task', why: 'Ava asks about task #3 "Test the double refresh"' }), level: 3, createdAt: now - 4e5 },
+        { id: 'setup-AGY', kind: 'setup', memberId: null, taskId: null, chatId: null, payload: JSON.stringify({ item: 'AGY', text: 'Add the Teams tools to Antigravity? Members on it can then see colleagues, write to them and take tasks. It adds one MCP entry to its settings; other chats are refused by the tools themselves.', tool: 'setup', why: 'for members on Antigravity' }), level: 3, createdAt: now - 3e5 },
+        { id: 'budget-today', kind: 'budget', memberId: null, taskId: null, chatId: null, payload: JSON.stringify({ item: '', text: "Today's team budget (300 member turns) is used. Work members started waits until tomorrow; your own chats still answer.", tool: 'budget', why: 'the daily budget in Teams settings' }), level: 3, createdAt: now - 2e5 },
+      ]
     : [];
+  const allow: [string, string][] = seed ? [['m_raj', 'Bash(npm publish)']] : [];
   const grew = new Set(seed ? ['m_lin'] : []);
   const you = seed ? ['- The user likes short answers. (added by Raj, 2026-12-06)'] : [];
   const history: Record<string, GrowthRow[]> = seed
@@ -95,17 +112,23 @@ export function createMockTeams(post: Post, seed: boolean) {
     chats: chats.map((chat) => {
       const ls = lines.get(chat.id) ?? [];
       const last = ls[ls.length - 1];
-      return { chat: structuredClone(chat), unread: ls.filter((l) => l.seq > chat.lastReadSeq && l.level >= 1 && l.speaker !== 'user').length, last: last ? { speaker: last.speaker, text: last.text, at: last.createdAt } : null };
+      return {
+        chat: structuredClone(chat),
+        unread: ls.filter((l) => l.seq > chat.lastReadSeq && l.level >= 1 && l.speaker !== 'user').length,
+        last: last ? { seq: last.seq, speaker: last.speaker, text: last.text, at: last.createdAt, level: last.level } : null,
+      };
     }),
     topics: [],
     activity: [...activity],
-    needs: seed ? 1 : 0,
+    needs: needs.length,
     rounds: structuredClone(rounds),
     held: { count: seed ? 2 : 0, places: seed ? ['Lin · Backend', 'Raj · a DM'] : [] },
     tasks: structuredClone(tasks),
     taskWork: {},
     needItems: structuredClone(needs),
     you: [...you],
+    usedToday: { all: seed ? 42 : 0, free: seed ? 17 : 0 },
+    allowRules: structuredClone(allow),
   });
   const push = () => {
     version++;
@@ -256,8 +279,17 @@ export function createMockTeams(post: Post, seed: boolean) {
         return null;
       case 'answerRule':
       case 'answerLesson':
-        needs.splice(needs.findIndex((n) => n.id === a.needId), 1);
+      case 'answerNeed': {
+        const i = needs.findIndex((n) => n.id === a.needId);
+        if (i >= 0) needs.splice(i, 1);
+        if (a.kind === 'answerNeed' && a.action === 'always') allow.push(['m_lin', 'Bash(git push)']);
         return null;
+      }
+      case 'removeAllow': {
+        const i = allow.findIndex(([m, k]) => m === a.memberId && k === a.key);
+        if (i >= 0) allow.splice(i, 1);
+        return null;
+      }
       case 'importAgentMemory':
         return null;
       case 'cancelTask': {

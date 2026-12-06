@@ -680,7 +680,8 @@ export function activate(context: vscode.ExtensionContext) {
       openChatPanel(context, sidebarViewId ? (host?.viewConversation(sidebarViewId) ?? null) : null);
     }),
     vscode.commands.registerCommand('antigem.teams.open', async () => {
-      await deliver({ type: 'teamsShow', memberId: null });
+      // the status bar item: with something waiting, the Needs-you sheet opens on top
+      await deliver({ type: 'teamsShow', memberId: null, needs: teams.db.openNeeds().length > 0 });
     }),
     vscode.commands.registerCommand('antigem.focus', async () => {
       await deliver({ type: 'focusComposer' });

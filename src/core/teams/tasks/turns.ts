@@ -110,6 +110,11 @@ export class TaskTurns {
     if (this.running.has(k)) this.stopping.add(k);
   }
 
+  /** Stops whatever task turn m runs now (m was paused). */
+  stopMember(memberId: string) {
+    for (const k of this.running) if (k.startsWith(`${memberId}\n`)) this.stopping.add(k);
+  }
+
   /** m's session on t (made the first time); null when it can't work now. */
   private seatFor(m: Member, t: TeamTask, work: boolean): Seat | null {
     const c = this.core;
@@ -120,6 +125,7 @@ export class TaskTurns {
     if (!be) return null;
     const existing = c.db.sessions(m.id).find((s) => s.taskId === t.id && s.place === Place.TASK && !s.archived) ?? null;
     const sessionId = existing?.id ?? `s_${randomBytes(6).toString('hex')}`;
+    c.askGlobalToolsOnce(m.agent);
     const setup = this.dms.setupFor(m, sessionId);
     let row = existing;
     if (!row) {
@@ -162,6 +168,8 @@ export class TaskTurns {
     const key = `${m.id}\n${t.id}`;
     const choice = seat.work ? (m.work ?? m.talk) : m.talk;
     const teamFolder = c.teams.find((x) => x.id === t.team)?.folder?.trim();
+    const folder = m.folder?.trim() || teamFolder || os.homedir();
+    const asker = t.requester === 'user' ? 'you' : this.engine.nameOf(t.requester);
     c.db.turnStarted(seat.row.id);
     c.working.set(m.id, working);
     this.running.add(key);
@@ -177,9 +185,21 @@ export class TaskTurns {
         text: prompt,
         modelId: seat.h.model.trim() || choice.model.trim() || null,
         effort: seat.h.effort.trim() || choice.effort.trim() || undefined,
-        folder: m.folder?.trim() || teamFolder || os.homedir(),
+        folder,
         setup: seat.setup,
         access: effectiveAccess(m, c.company.raiseTo),
+        // its approvals: by its level, outward / risky ones wait in Needs you (safety/broker.ts)
+        approve: c.broker
+          ? (a) =>
+              c.broker!.approve({
+                member: m,
+                approval: a,
+                folders: [...new Set([folder, ...(teamFolder ? [teamFolder] : [])])],
+                why: `for task #${t.num} "${t.title.slice(0, 60)}", asked by ${asker}`,
+                taskId: t.id,
+                chatId: seat.row.nativeChatId,
+              })
+          : undefined,
         cancelled: () => this.stopping.has(key),
         isRunning: seat.agent === 'AGY' ? () => !!seat.be.conversations().find((x) => x.id === seat.row.nativeChatId)?.isRunning : undefined,
         settleMs: this.opts.settleMs,
@@ -304,6 +324,10 @@ export class TaskTurns {
       e.update({ ...cur, status: TaskStatus.WAITING, note: 'waiting for an answer' });
     } else if (r.status === 'done' && r.text) {
       e.ownerFinished(cur, r.text);
+    } else if (r.status === 'stopped' && c.isPaused(c.member(m.id) ?? m)) {
+      // paused mid-way: back to To do without using a try; it starts again when the member is back
+      e.update({ ...cur, status: TaskStatus.TODO, attempts: Math.max(0, cur.attempts - 1), note: `${m.name} was paused` });
+      e.dispatchIfReady(c.db.task(id)!);
     } else if (cur.attempts < 2) {
       // a cut turn runs once more (never after an outward action: Phase 4's broker marks those)
       e.update({ ...cur, status: TaskStatus.TODO, note: `retrying after: ${(r.error ?? r.status).slice(0, 80)}` });
@@ -339,6 +363,12 @@ export class TaskTurns {
     ln();
     notes += REVIEW_RULES;
     const r = await this.runOne(m, seat, t, `${hiddenBlock(notes)}Review task #${t.num}: ${t.title}`, `reviewing #${t.num}`);
+    // paused mid-way: the review waits for the reviewer (a stop is never a PASS)
+    if (r.status === 'stopped' && c.isPaused(c.member(m.id) ?? m)) {
+      const now = c.db.task(t.id);
+      if (now?.status === TaskStatus.REVIEW) e.reviewLater(now);
+      return;
+    }
     c.db.addLife(m.id, `review of #${t.num}`, `you answered: "${r.text.slice(0, 200)}"`, seat.row.id);
     const now = c.db.task(t.id);
     if (!now) return;

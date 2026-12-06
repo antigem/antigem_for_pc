@@ -667,7 +667,8 @@ export interface MemberView {
 export interface TeamChatView {
   chat: TeamChat;
   unread: number;
-  last: { speaker: string; text: string; at: number } | null;
+  /** The newest line (level: 0 log · 1 badge · 2 message · 3 needs you; the pet reacts to level-2 member lines). */
+  last: { seq: number; speaker: string; text: string; at: number; level: number } | null;
 }
 
 /** A chat's round right now (src/core/teams/chats): who speaks, and the user's messages waiting for the speaker. */
@@ -712,6 +713,10 @@ export interface TeamsSnapshot {
   needItems: NeedRow[];
   /** YOU.md: what every member knows about the user, one line each (Settings → Teams → Growth). */
   you: string[];
+  /** Member turns today: all, and those on work members started themselves (Settings → Teams → Daily budget). */
+  usedToday: { all: number; free: number };
+  /** Every "Always for <member>" rule: [member id, key], oldest first (Settings → Teams → Always allowed). */
+  allowRules: [string, string][];
 }
 
 /** One chat's transcript for its page (the newest lines, oldest first). */
@@ -819,4 +824,11 @@ export type TeamsAction =
   /** A lead's team rule suggestion: Accept (with the user's edit) or No. */
   | { kind: 'answerRule'; needId: string; accept: boolean; text?: string | null }
   /** A lesson waiting ("Ask me before keeping a lesson"): Keep (with the user's edit) or Don't keep. */
-  | { kind: 'answerLesson'; needId: string; keep: boolean; text?: string | null };
+  | { kind: 'answerLesson'; needId: string; keep: boolean; text?: string | null }
+  /**
+   * Any Needs-you item (the app's TeamNeeds.answer): approval → approve / always / deny; question → the answer in text;
+   * setup → allow / decline; budget → raise / wait; rule, lesson → accept / no (text: the user's edit).
+   */
+  | { kind: 'answerNeed'; needId: string; action: string; text?: string | null }
+  /** Settings → Teams → Always allowed: Remove. */
+  | { kind: 'removeAllow'; memberId: string; key: string };

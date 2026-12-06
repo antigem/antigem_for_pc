@@ -29,6 +29,10 @@ import { MEMBER_FILES, TeamFiles, teamsRoot } from './store/teamFiles';
 import { TeamsStore } from './store/teamsStore';
 import { TeamSecret } from './secret';
 import { writeAtomic } from './store/fsx';
+import type { TeamBroker } from './safety/broker';
+import { usedToday } from './safety/budget';
+import { answerNeed, SETUP_NEED } from './safety/needs';
+import { sharedTools } from './engine/setup';
 
 /** Agents a member can run on in VS Code (DeepSeek Harness joins in Phase 9). */
 export const MEMBER_AGENTS = ['CLAUDE', 'CODEX', 'OPENCODE', 'AGY'] as const;
@@ -134,6 +138,10 @@ export class TeamCore {
   tasks: TeamTasksApi | null = null;
   /** Growth (every window). */
   growth: TeamGrowthApi | null = null;
+  /** The approval broker (set only where members run: the leader; safety/broker.ts). */
+  broker: TeamBroker | null = null;
+  /** Looks at the mailbox now (set only where members run: the leader). */
+  kick: (() => void) | null = null;
   /** Member id → why it can't work for a while (no credits, signed out, model gone) and until when. */
   private blocked = new Map<string, { why: string; until: number }>();
   private listeners = new Set<() => void>();
@@ -451,9 +459,40 @@ export class TeamCore {
     };
     this.files.writeMember(m);
     if (n.soul.trim()) this.files.writeMemberFile(m.id, 'SOUL.md', `${n.soul.trim()}\n`);
+    this.askGlobalToolsOnce(m.agent);
     this.reload();
     this.db.addActivity('member', `${m.name} joined`, { memberId: m.id });
     return m;
+  }
+
+  /**
+   * Antigravity (and DeepSeek Harness later) members need one global MCP entry: asked once in Needs you
+   * (docs/teams/09-safety.md § Agents that need a global change). Without it they talk only.
+   */
+  askGlobalToolsOnce(agent: string) {
+    if (!sharedTools(agent)) return;
+    if (this.files.readCompany().globalTools[agent] != null) return;
+    const id = `${SETUP_NEED}${agent}`;
+    if (this.db.openNeeds().some((n) => n.id === id)) return;
+    const name = agentName(agent);
+    this.db.putNeed({
+      id,
+      kind: 'setup',
+      memberId: null,
+      taskId: null,
+      chatId: null,
+      payload: JSON.stringify({
+        item: agent,
+        text:
+          `Add the Teams tools to ${name}? Members on it can then see colleagues, write to them and take tasks. ` +
+          'It adds one MCP entry to its settings; other chats are refused by the tools themselves.',
+        tool: 'setup',
+        why: `for members on ${name}`,
+        options: [],
+      }),
+      level: 3,
+    });
+    this.bump();
   }
 
   /** Saves m (the persona reaches its chats on their next message: setups are compared by key). */
@@ -470,11 +509,14 @@ export class TeamCore {
     this.reload();
   }
 
+  /** Pause / Resume a member: its running turns stop (the window that runs members sees it, chats/index.ts). */
   setMemberPaused(id: string, paused: boolean) {
     const m = this.member(id);
     if (!m) return;
     this.files.writeMember({ ...m, paused, updatedAt: Date.now() });
     this.reload();
+    this.db.addActivity('pause', `${m.name} ${paused ? 'was paused' : 'is back'}`, { memberId: m.id });
+    if (!paused) this.kick?.();
   }
 
   writeFile(memberId: string, name: string, text: string) {
@@ -502,9 +544,11 @@ export class TeamCore {
     this.bump();
   }
 
-  /** Teams ⋮ → Pause everyone / Resume everyone. DMs the user writes still answer. */
+  /** Teams ⋮ → Pause everyone / Resume everyone: running turns stop; DMs the user writes still answer. */
   setPausedAll(paused: boolean) {
     this.saveCompany({ ...this.files.readCompany(), paused });
+    this.db.addActivity('pause', paused ? 'You paused everyone' : 'You resumed everyone');
+    if (!paused) this.kick?.();
   }
 
   // ------------------------------------------------------------------ teams
@@ -550,6 +594,8 @@ export class TeamCore {
     if (!t) return;
     this.files.writeTeam({ ...t, paused });
     this.reload();
+    this.db.addActivity('pause', `Team ${t.name} ${paused ? 'was paused' : 'is back'}`, { teamId: t.id });
+    if (!paused) this.kick?.();
   }
 
   writeTeamNotes(teamId: string, text: string) {
@@ -624,7 +670,11 @@ export class TeamCore {
       teams: this.teams,
       chats: this.db.chats().map((chat) => {
         const last = this.db.lines(chat.id, 0, 1)[0];
-        return { chat, unread: this.db.unreadFor(chat.id, chat.lastReadSeq), last: last ? { speaker: last.speaker, text: last.text, at: last.createdAt } : null };
+        return {
+          chat,
+          unread: this.db.unreadFor(chat.id, chat.lastReadSeq),
+          last: last ? { seq: last.seq, speaker: last.speaker, text: last.text, at: last.createdAt, level: last.level } : null,
+        };
       }),
       topics: this.db
         .sessions()
@@ -638,6 +688,8 @@ export class TeamCore {
       taskWork: this.taskWork(),
       needItems: this.db.openNeeds(),
       you: this.growth?.youLines() ?? [],
+      usedToday: usedToday(this),
+      allowRules: this.db.allowRules(),
     };
   }
 
@@ -740,6 +792,13 @@ export class TeamCore {
       case 'importAgentMemory':
         // (the host runs them: they need the chat / Agent Memory)
         throw new Error('Not here');
+      case 'answerNeed':
+        answerNeed(this, a.needId, a.action, a.text ?? null);
+        return {};
+      case 'removeAllow':
+        this.db.removeAllow(a.memberId, a.key);
+        this.bump();
+        return {};
       case 'react':
       case 'tellWrong':
       case 'praise':

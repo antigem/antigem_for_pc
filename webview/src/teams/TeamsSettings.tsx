@@ -1,7 +1,8 @@
-// Settings → Teams: port of the app's ui/teams/TeamsSettings.kt (docs/teams/08-ui.md) — the chat list switch and the
-// fresh-chat cards per agent and per model (docs/teams/02-runtime.md § Fresh chats). Shown on the Teams page (⋮ →
-// Settings) and in VS Code's Settings (with a way to the Teams page). Notifications, safety and growth settings join it
-// with their steps (8.4, 8.5).
+// Settings → Teams: port of the app's ui/teams/TeamsSettings.kt (docs/teams/08-ui.md) — the chat list switch, growth,
+// the daily budget, "Fewer questions for a while" + Always allowed (docs/teams/09-safety.md) and the fresh-chat cards
+// per agent and per model (docs/teams/02-runtime.md § Fresh chats). Shown on the Teams page (⋮ → Settings) and in VS
+// Code's Settings (with a way to the Teams page). The app's notification settings (quiet hours, morning summary) are not
+// here: VS Code shows no notifications.
 import { createSignal, For, Show } from 'solid-js';
 import type { AgentKind } from '@shared/model';
 import { defaultFreshCard, type FreshCard } from '@shared/teams';
@@ -63,6 +64,7 @@ export function TeamsSettingsContent(props: { onOpenTeams?: () => void }) {
             <MSwitch checked={c().showTeamChatsInList} onChange={(v) => void teamsAct({ kind: 'saveCompany', company: { ...c(), showTeamChatsInList: v } })} label={S.showTeamChatsInTheChat} />
           </div>
           <GrowthSettings />
+          <SafetySettings />
           <div class="tm-set-title">{S.freshChats}</div>
           <div class="tm-small muted">{S.aiProvidersKeepAChatsStart}</div>
           <For each={agents()}>{(a) => <FreshCardEditor title={agentName(a)} card={c().fresh[a] ?? null} onChange={(card) => save(a, card)} />}</For>
@@ -237,6 +239,46 @@ function NumberField(props: { label: string; value: number; onValue: (v: number)
       <span class="tm-field-label">{props.label}</span>
       <input class="tm-input" inputMode="numeric" value={props.value} onChange={(e) => commit(e.currentTarget)} onKeyDown={(e) => e.key === 'Enter' && commit(e.currentTarget)} />
     </label>
+  );
+}
+
+/** The daily budget, "Fewer questions for a while" and the Always-allowed rules (the app's TeamsSettings safety part). */
+function SafetySettings() {
+  const c = () => teams.company;
+  const memberName = (id: string) => teams.members.find((v) => v.member.id === id)?.member.name ?? '?';
+  return (
+    <>
+      <div class="tm-set-title">{S.dailyBudget}</div>
+      <div class="tm-small muted">{fmt(S.todayFirstMemberTurnsSecondOf, { first: teams.usedToday.all, second: teams.usedToday.free })}</div>
+      <NumberField label={S.turnsADayForWorkMembers} value={c().dayTurnCap} onValue={(v) => void teamsAct({ kind: 'saveCompany', company: { ...c(), dayTurnCap: Math.max(0, v) } })} />
+      <div class="tm-small muted">{S.whenItIsUsedMembersStop}</div>
+      <div class="tm-set-title">{S.fewerQuestionsForAWhile}</div>
+      <div class="tm-chip-row wrap">
+        <For each={[[null, S.eachMembersOwnLevel], ['auto', S.autoForEveryone], ['full', S.fullForEveryone]] as const}>
+          {([k, label]) => (
+            <button class="control-chip" classList={{ on: (c().raiseTo ?? null) === k }} onClick={() => void teamsAct({ kind: 'saveCompany', company: { ...c(), raiseTo: k } })}>
+              {label}
+            </button>
+          )}
+        </For>
+      </div>
+      <div class="tm-small muted">{S.neverAboveAMembersHighestLevel}</div>
+      <Show when={teams.allowRules.length}>
+        <div class="tm-set-sub">{S.alwaysAllowed}</div>
+        <For each={teams.allowRules}>
+          {([memberId, key]) => (
+            <div class="tm-set-row">
+              <span class="tm-switch-title">
+                {memberName(memberId)} · {key}
+              </span>
+              <button class="text-btn" onClick={() => void teamsAct({ kind: 'removeAllow', memberId, key })}>
+                {S.remove}
+              </button>
+            </div>
+          )}
+        </For>
+      </Show>
+    </>
   );
 }
 

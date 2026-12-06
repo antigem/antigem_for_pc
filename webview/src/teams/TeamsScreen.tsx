@@ -14,9 +14,11 @@ import { GroupDialog, TeamDialog, TeamPage } from './TeamPage';
 import { TeamChatPage } from './TeamChat';
 import { NewTaskDialog, TaskPage, TasksList } from './Tasks';
 import { chatWith } from './MemberStrip';
+import { NeedsSheet, NeedsStrip } from './Needs';
 import {
   closeTeams,
   openTeams,
+  openTeamsNeeds,
   popTeams,
   pushTeams,
   teams,
@@ -118,7 +120,10 @@ export function TeamsScreen() {
   // a Teams button / status bar item / command asks for the page
   onMount(() =>
     host.onMessage((m) => {
-      if (m.type === 'teamsShow') openTeams(m.memberId ?? undefined);
+      if (m.type === 'teamsShow') {
+        openTeams(m.memberId ?? undefined);
+        if (m.needs) openTeamsNeeds();
+      }
     }),
   );
   let root: HTMLDivElement | undefined;
@@ -177,6 +182,8 @@ export function TeamsScreen() {
             </div>
           )}
         </Show>
+        {/* over any Teams page (the strip, the pet's glance and the status bar item open it) */}
+        <NeedsSheet />
       </Show>
     </div>
   );
@@ -228,6 +235,7 @@ function TeamsHome() {
         <div class="tm-note">Members run in another VS Code window; this one shows them.</div>
       </Show>
       <HeldStrip />
+      <NeedsStrip />
       <TeamsTabs labels={labels} tab={homeTab()} onTab={setHomeTab} />
       <div class="tm-body" ref={body}>
         <Switch>

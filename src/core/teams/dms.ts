@@ -199,6 +199,8 @@ export class TeamDms {
       c.db.addActivity('dm', `You started a chat with ${m.name}`, { memberId: m.id });
     }
     if (!m) return null;
+    // Antigravity members: the one-time question about its global Teams tools (Needs you)
+    c.askGlobalToolsOnce(m.agent);
     const setup = this.setupFor(m, row.id);
     const growth = growthOf(c);
     // "no, that's wrong…": recorded, and handed over with the nudge in this very turn (docs/teams/05-growth.md)
