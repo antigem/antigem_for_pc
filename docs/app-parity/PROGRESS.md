@@ -10,7 +10,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 0 · Fixes the user hit (subagents, usage/context, sign-in, Antigravity diff bugs) | done | VSIX not installed yet |
 | 1 · One bridge | done (phone test pending) | app commit cb45a5a1; fork deleted |
 | 2 · Chat: Claude | done | webview 0f01efe, mapper 919c366, bridge-restart fix 534a897; live checks pass |
-| 3 · Chat: OpenCode + Antigravity | ~80% | Antigravity mapper 2e2a23d (§5 items 12–14 left); OpenCode mapper 964f52e (all 11 items) |
+| 3 · Chat: OpenCode + Antigravity | done | Antigravity 2e2a23d + adc0361 (per-call usage) + a82a452 (step detail on open) + 4f6c7df (/compact, checkpoint rows); OpenCode 964f52e. Live `/compact` (LIVE=1) not run yet |
 | 4 · Chat: rest of the screen | not started | |
 | 5 · Themes, wallpapers, agent chooser | not started | default theme unchanged |
 | 6 · Per-agent features | not started | |
@@ -21,7 +21,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Resume here (next chat) — state at 2026-12-06
 
-Overall ≈ 28% of the plan (by phase size). 12 commits on branch `app-parity` of antigem-vscode, 1 on `standalone` of
+Overall ≈ 32% of the plan (by phase size). 16 commits on branch `app-parity` of antigem-vscode, 1 on `standalone` of
 the app repo (cb45a5a1); nothing pushed; no VSIX installed by the user (built ones:
 `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase0.vsix`, `…-phase1.vsix` in the repo folder).
 Nothing uncommitted.
@@ -36,11 +36,12 @@ the test restart it, which cuts the user's own chat (this is what "interrupted" 
 2026-12-06; the user never stopped it). Around each run: save `~/.antigem_bridge/launched-binary.json`, restore it
 after, stop the test bridge + hub by PID (`ss -ltnp | grep 125[45]`). Each uses a little of the user's Claude usage
 (haiku): `dev/test-claude-live-state.ts` (~90 s), `dev/test-claude-bridge-restart.ts` (~15 s). OpenCode read-only
-(no model use, loads 3 of the user's chats): `dev/test-opencode.ts` with the same env.
+(no model use, loads 3 of the user's chats): `dev/test-opencode.ts` with the same env. Antigravity read-only (no
+model use): `dev/test-agy-step-detail.ts`, `dev/test-agy-compact.ts` (same env).
 
 **Next steps, in order:**
-1. Antigravity §5 item 13 (`detailPending` + a `toolDetail` request: the host calls `GetCascadeTrajectorySteps` for one
-   step when a card opens) and item 12 (per-model-call usage + reasoning tokens); item 14 (compaction rows, `/compact`).
+1. Ask the user before running the live `/compact` check (`dev/test-agy-compact.ts` with `LIVE=1`: one new chat, a
+   one-word reply, then `/compact`; uses their Antigravity quota). The read-only part passed.
 2. Phase 4 (02-chat.md §6 remaining rows), then phases 5–10 per 06-phases.md.
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
@@ -74,6 +75,14 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
 
 ## Open issues found while working
 
+- Global context is not sent again after a compaction (any agent): the Agent memory text is (memory.ts counts summary
+  rows), but `settings.wrap` only re-sends on a changed fingerprint or a rewound first prompt. The app re-sends both
+  (GlobalContext.forget on compaction). Small host fix: forget the context when a chat's summary count grows.
+- AGY `/context` (the app's context dialog), Turbo/Default + Thinking level + Context % chips and the model sheet
+  changes of 4048600b are not ported yet (03-agents.md, Phase 6).
+- The webview's `toolDetail` request (a card opened) is only unit-checked; the open → read → fill path was live-tested
+  from Node (dev/test-agy-step-detail.ts), not by clicking in the browser.
+
 - **Android app: same bridge-restart bug as fixed in VS Code 534a897.** `ClaudeChatBackend.kt` drops every line with
   `seq <= lastSeq` (:1444) and its `attached` case (:1536) only handles a forward gap, so after the phone's bridge
   restarts (crash, Troubleshoot restart, update) an open Claude chat would stay on "Claude Code is starting…" until
@@ -90,6 +99,11 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
 
 ## Log
 
+- 2026-12-06 · Antigravity §5 done: each model call + thinking tokens (adc0361); cards without their detail read
+  their step when opened (a82a452; the user's newest 6 chats had 217 such cards, edits showed no diff before);
+  `/compact` via the hub's command list as a scope item, "Compacting…" label, checkpoint summary rows with captions
+  (4f6c7df; a real compaction row of the user's shows "#1 · 437 steps summarized"); hidden context placement like
+  the app for every agent (hold for a lone command and /compact).
 - 2026-12-06 · OpenCode mapper: all 11 items of 02-chat.md §3 (964f52e), the app's OpenCode unit tests ported as
   extra fixtures + live-event cases (38 checks; the "result reaches an older reply" one fails without its fix).
   Read-only run on the test bridge: the user's 18 OpenCode chats list, 3 open cleanly. A plan-mode reminder
