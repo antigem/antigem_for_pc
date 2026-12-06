@@ -28,6 +28,8 @@ type TurnBlock =
   | { kind: 'text'; stepIndex: number; markdown: string; isStreaming: boolean }
   | { kind: 'tool'; stepIndex: number; toolCall: ToolCall }
   | { kind: 'notice'; stepIndex: number; title: string; content: string; linked?: string | null }
+  /** A compaction (`/compact`, or Antigravity's own when the context fills): a summary row where it happened. */
+  | { kind: 'checkpoint'; stepIndex: number; number: number; stepCount: number; summary: string; fallback: boolean; createdAt: number | null }
   | {
       kind: 'error';
       stepIndex: number;
@@ -236,6 +238,57 @@ function toolImages(step: Step, stepIndex: number): ChatAttachment[] {
 }
 
 /**
+ * A checkpoint step as a block; null for an intent-only one. Data the live stream left out (all of it, until
+ * applyCheckpointDetails) gives number 0: the row then shows no caption rather than a guessed one.
+ */
+function checkpointBlock(stepIndex: number, c: any, createdAt: number | null): TurnBlock | null {
+  if (c?.intent_only) return null;
+  const summary =
+    String(c?.session_summary ?? '')
+      .trim()
+      .replace(/^<summary>/, '')
+      .replace(/<\/summary>$/, '')
+      .trim() || String(c?.user_intent ?? '').trim();
+  const start = Number(c?.included_step_index_start ?? 0);
+  const end = Number(c?.included_step_index_end ?? 0);
+  const index = Number(c?.checkpoint_index ?? 0);
+  const loaded = !!summary || end > 0 || index > 0;
+  return {
+    kind: 'checkpoint',
+    stepIndex,
+    number: loaded ? index + 1 : 0,
+    stepCount: loaded ? Math.max(0, end - start) : 0,
+    summary,
+    fallback: !!(c?.model_summarization_failed || c?.used_fallback_summary),
+    createdAt: createdAt && createdAt > 0 ? createdAt : null,
+  };
+}
+
+/** An Antigravity checkpoint as the chat's summary row: the summary, and "#2 · 5 steps summarized" as its caption. */
+function checkpointMessage(convId: string, c: Extract<TurnBlock, { kind: 'checkpoint' }>): ChatMessage {
+  const caption =
+    c.number <= 0
+      ? null
+      : [`#${c.number}`, c.stepCount > 0 ? `${c.stepCount} ${c.stepCount === 1 ? 'step' : 'steps'} summarized` : null, c.fallback ? "fallback summary (the model's own failed)" : null]
+          .filter(Boolean)
+          .join(' · ');
+  return {
+    id: `checkpoint_${convId}_${c.stepIndex}`,
+    conversationId: convId,
+    role: 'SUMMARY',
+    content: c.summary,
+    contextSummary: c.summary,
+    toolCalls: [],
+    isStreaming: false,
+    attachments: [],
+    stepIndex: c.stepIndex,
+    createdAt: c.createdAt ?? Date.now(),
+    // the summary card's caption (Antigravity checkpoints only)
+    rawContent: caption,
+  };
+}
+
+/**
  * What makes a step this step: its kind and when it was made. Not its tool call's id: the live stream's PROD_UI copy
  * leaves `metadata.tool_call` out entirely, so only fields both copies carry can be compared.
  */
@@ -357,12 +410,54 @@ export class TrajectoryEngine {
   private pendingUserTurn: UserTurn | null = null;
   private pendingAgentMessages: any[] = [];
   private seenClientTags = new Set<string>();
-  /** Finished turn → its ChatMessage (stable identity for unchanged messages). */
-  private messageCache = new WeakMap<ChatTurn, ChatMessage>();
+  /** Finished turn → its ChatMessages (stable identity for unchanged messages; a compacted turn has several). */
+  private messageCache = new WeakMap<ChatTurn, ChatMessage[]>();
 
   /** Rebuild every message on the next toChatMessages (the model list changed: usage pills name the model). */
   invalidateMessages() {
     this.messageCache = new WeakMap();
+  }
+
+  // checkpoint steps seen; the ones that arrived live (not with the chat's history) count in liveCheckpoints
+  private seenCheckpoints = new Set<number>();
+  private liveCheckpoints = 0;
+  // checkpoints' full data by step: the live stream sends a checkpoint step without its summary and counts
+  private checkpointDetails = new Map<number, any>();
+  private checkpointDetailsAsked = new Set<number>();
+
+  /** Checkpoint steps whose full data is still to be read (each is returned once). */
+  takeCheckpointsToLoad(): number[] {
+    const out: number[] = [];
+    for (const i of this.seenCheckpoints) {
+      if (this.checkpointDetails.has(i) || this.checkpointDetailsAsked.has(i)) continue;
+      this.checkpointDetailsAsked.add(i);
+      out.push(i);
+    }
+    return out;
+  }
+
+  /** A checkpoint step's full data arrived: its summary row shows the summary and counts now. */
+  applyCheckpointDetails(stepIndex: number, checkpoint: any) {
+    this.checkpointDetails.set(stepIndex, checkpoint);
+    for (let i = 0; i < this.completedTurns.length; i++) {
+      const turn = this.completedTurns[i];
+      if (turn.kind !== 'assistant' || !turn.blocks.some((b) => b.kind === 'checkpoint' && b.stepIndex === stepIndex)) continue;
+      this.completedTurns[i] = {
+        ...turn,
+        blocks: turn.blocks.flatMap((b) => {
+          if (b.kind !== 'checkpoint' || b.stepIndex !== stepIndex) return [b];
+          const nb = checkpointBlock(stepIndex, checkpoint, b.createdAt);
+          return nb ? [nb] : [];
+        }),
+      };
+    }
+  }
+
+  /** How many compactions finished live since the last call (each ends the "Compacting…" label). */
+  takeLiveCheckpoints(): number {
+    const n = this.liveCheckpoints;
+    this.liveCheckpoints = 0;
+    return n;
   }
 
   /**
@@ -521,6 +616,10 @@ export class TrajectoryEngine {
     this.slimStepKeys.clear();
     this.fullStepsAsked.clear();
     this.noDetailSteps.clear();
+    this.seenCheckpoints.clear();
+    this.liveCheckpoints = 0;
+    this.checkpointDetails.clear();
+    this.checkpointDetailsAsked.clear();
   }
 
   /** Shows the user's prompt at once, before the hub echoes it back. */
@@ -605,6 +704,13 @@ export class TrajectoryEngine {
 
     if (effectiveSteps.length) {
       const isInitialFullSync = effectiveIndices[0] === 0 || (this.completedTurns.length === 0 && this.activeStepsMap.size === 0);
+      effectiveSteps.forEach((st, i) => {
+        const idx = effectiveIndices[i];
+        if (idx == null || st?.type !== T('CHECKPOINT') || st.checkpoint?.intent_only === true || st.status !== S.DONE || this.seenCheckpoints.has(idx)) return;
+        this.seenCheckpoints.add(idx);
+        // the history (a chat opened, a reconnect) brings old ones: only a new one in a running chat counts
+        if (!isInitialFullSync) this.liveCheckpoints++;
+      });
       if (isInitialFullSync) this.ingestInitialFullSync(effectiveIndices, effectiveSteps, daemonRunning);
       else this.ingestIncrementalDeltas(effectiveIndices, effectiveSteps, totalLength);
     }
@@ -933,16 +1039,18 @@ export class TrajectoryEngine {
     const seen = new Set<string>();
     for (const turn of turns) {
       const cached = this.messageCache.get(turn);
-      if (cached && cached.conversationId === convId && !seen.has(cached.id)) {
-        seen.add(cached.id);
-        messages.push(cached);
+      if (cached && cached.every((m) => m.conversationId === convId && !seen.has(m.id))) {
+        for (const m of cached) {
+          seen.add(m.id);
+          messages.push(m);
+        }
         continue;
       }
-      let msg: ChatMessage | null = null;
+      let out: ChatMessage[];
       if (turn.kind === 'user') {
         const uId = `user_${convId}_${turn.stepIndex}`;
         if (seen.has(uId)) continue;
-        msg = {
+        out = [{
           id: uId,
           conversationId: convId,
           role: 'USER',
@@ -954,23 +1062,54 @@ export class TrajectoryEngine {
           stepIndex: turn.stepIndex,
           createdAt: turn.createdAt ?? Date.now(),
           ...(turn.clientMessageId ? { checkpointKey: turn.clientMessageId } : {}),
-        };
+        }];
       } else {
-        msg = this.assistantMessage(turn, convId, seen);
+        out = this.assistantMessages(turn, convId, seen);
       }
-      seen.add(msg.id);
-      this.messageCache.set(turn, msg);
-      messages.push(msg);
+      for (const m of out) {
+        seen.add(m.id);
+        messages.push(m);
+      }
+      this.messageCache.set(turn, out);
     }
     return messages;
   }
 
-  private assistantMessage(turn: AssistantTurn, convId: string, seen: Set<string>): ChatMessage {
+  /**
+   * An assistant turn as its messages. Antigravity compacted the chat in it: each checkpoint is a summary row where it
+   * happened, between the parts of the reply before and after it (only the last part carries the usage).
+   */
+  private assistantMessages(turn: AssistantTurn, convId: string, seen: Set<string>): ChatMessage[] {
+    const aId = this.assistantId(turn, convId, seen);
+    if (!turn.blocks.some((b) => b.kind === 'checkpoint')) return [this.assistantMessage(turn, convId, aId, turn.blocks, turn.isStreaming, true)];
+    const out: ChatMessage[] = [];
+    let part: TurnBlock[] = [];
+    let partId = aId;
+    turn.blocks.forEach((block, i) => {
+      if (block.kind === 'checkpoint') {
+        if (part.length) out.push(this.assistantMessage(turn, convId, partId, part, false, false));
+        part = [];
+        out.push(checkpointMessage(convId, block));
+        partId = `${aId}_after_${block.stepIndex}`;
+      } else part.push(block);
+      if (i === turn.blocks.length - 1 && part.length) out.push(this.assistantMessage(turn, convId, partId, part, turn.isStreaming, true));
+    });
+    return out;
+  }
+
+  private assistantId(turn: AssistantTurn, convId: string, seen: Set<string>): string {
+    let aId = turn.turnId || `asst_${convId}_${this.activeTurnStartStep}`;
+    let counter = 1;
+    while (seen.has(aId)) aId = `${turn.turnId}_${counter++}`;
+    return aId;
+  }
+
+  private assistantMessage(turn: AssistantTurn, convId: string, aId: string, blocks: TurnBlock[], streaming: boolean, withUsage: boolean): ChatMessage {
     const thoughts: string[] = [];
     let maxDuration: number | null = null;
     const toolCalls: ToolCall[] = [];
     const parts: string[] = [];
-    for (const block of turn.blocks) {
+    for (const block of blocks) {
       switch (block.kind) {
         case 'thinking': {
           const t = block.thought.trim();
@@ -1025,10 +1164,7 @@ export class TrajectoryEngine {
         }
       }
     }
-    let aId = turn.turnId || `asst_${convId}_${this.activeTurnStartStep}`;
-    let counter = 1;
-    while (seen.has(aId)) aId = `${turn.turnId}_${counter++}`;
-    const usage = turn.tokenUsage ? (turn.modelId ? { ...turn.tokenUsage, model: this.modelDisplayName(turn.modelId) } : turn.tokenUsage) : null;
+    const usage = withUsage && turn.tokenUsage ? (turn.modelId ? { ...turn.tokenUsage, model: this.modelDisplayName(turn.modelId) } : turn.tokenUsage) : null;
     return {
       id: aId,
       conversationId: convId,
@@ -1037,7 +1173,7 @@ export class TrajectoryEngine {
       thoughtText: thoughts.join('\n\n').trim() || null,
       thoughtDurationMs: maxDuration,
       toolCalls,
-      isStreaming: turn.isStreaming,
+      isStreaming: streaming,
       tokenUsage: usage,
       attachments: [],
       createdAt: Date.now(),
@@ -1083,6 +1219,14 @@ export class TrajectoryEngine {
 
   private extractStepBlocksOf(step: Step, stepIndex: number, isStreaming: boolean, blocks: TurnBlock[]) {
     if (isUserInput(step)) return;
+
+    // a compaction (`/compact`, or Antigravity's own when the context fills): its summary replaced the steps before
+    // it. Intent-only checkpoints just note what the user wants and replace nothing, so they are not shown.
+    if (step.type === T('CHECKPOINT') || step.checkpoint != null) {
+      const b = checkpointBlock(stepIndex, this.checkpointDetails.get(stepIndex) ?? step.checkpoint ?? {}, tsMillis(step.metadata?.created_at));
+      if (b) blocks.push(b);
+      return;
+    }
 
     if (step.type === T('PLANNER_RESPONSE') || step.planner_response != null) {
       const thinking = nonBlank(step.planner_response?.thinking);

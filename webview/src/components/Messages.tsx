@@ -466,7 +466,10 @@ export function SummaryCard(props: { msg: ChatMessage }) {
           <span class="summary-title">
             Context Memory <span class="summary-badge">{props.msg.isStreaming ? 'Summarizing…' : 'Active Summary'}</span>
           </span>
-          <span class="summary-sub">{open() ? 'Tap to collapse' : 'Older turns compressed • Tap to view'}</span>
+          {/* an Antigravity checkpoint's caption ("#2 · 5 steps summarized") while closed */}
+          <span class="summary-sub">
+            {open() ? 'Tap to collapse' : (props.msg.id.startsWith('checkpoint_') && props.msg.rawContent?.trim()) || 'Older turns compressed • Tap to view'}
+          </span>
         </span>
         <Icon name={open() ? 'chevron_up' : 'chevron_down'} size={18} color="var(--on-surface-variant)" />
       </button>

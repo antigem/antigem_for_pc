@@ -16,6 +16,7 @@ import { agentResultText, ClaudeTranscript, cliNoteCardText, contentText, isRout
 import { NumberedLines } from '../src/core/numberedLines';
 import { OpenCodeTranscript } from '../src/core/opencode/OpenCodeTranscript';
 import { TrajectoryEngine } from '../src/core/agy/trajectory';
+import { hiddenPlacement } from '../src/core/host';
 
 const ROOT = path.resolve(__dirname, '..');
 const FIX = path.join(ROOT, 'dev', 'fixtures');
@@ -715,6 +716,44 @@ runChecks(loaded);
   e2.askFullStep(2);
   e2.forgetFullStepAsk(2);
   check(e2.askFullStep(2), 'agy slim: after a failed read the card asks again');
+}
+{
+  // Antigravity compactions: a checkpoint is a summary row where it happened, the live stream leaves its data out
+  const step = (type: string, extra: any) => ({ type: `CORTEX_STEP_TYPE_${type}`, status: 'CORTEX_STEP_STATUS_DONE', ...extra });
+  const steps = [
+    step('USER_INPUT', { user_input: { query: 'go' } }),
+    step('PLANNER_RESPONSE', { planner_response: { response: 'Before.' } }),
+    step('CHECKPOINT', { checkpoint: {} }),
+    step('CHECKPOINT', { checkpoint: { intent_only: true, user_intent: 'x' } }),
+    step('PLANNER_RESPONSE', { planner_response: { response: 'After.' } }),
+  ];
+  const e = new TrajectoryEngine();
+  e.reset(ID, true);
+  e.ingestAgentStateUpdate({ conversation_id: ID, status: 'CASCADE_RUN_STATUS_IDLE', fully_idle: true, main_trajectory_update: { steps_update: { steps, total_length: steps.length } } });
+  const rows = () => e.toChatMessages(ID).map((m) => `${m.role}:${m.content.slice(0, 20)}`);
+  check(JSON.stringify(rows()) === JSON.stringify(['USER:go', 'ASSISTANT:Before.', 'SUMMARY:', 'ASSISTANT:After.']), 'agy compaction: the checkpoint is a summary row between the parts of the reply; an intent-only one is hidden', JSON.stringify(rows()));
+  check(e.takeLiveCheckpoints() === 0, "agy compaction: checkpoints of the chat's history are not new compactions");
+  check(JSON.stringify(e.takeCheckpointsToLoad()) === '[2]' && e.takeCheckpointsToLoad().length === 0, "agy compaction: each checkpoint's data is read once");
+  const msgs = e.toChatMessages(ID);
+  check(msgs[1].tokenUsage == null, 'agy compaction: the part before the checkpoint carries no usage');
+  e.applyCheckpointDetails(2, { checkpoint_index: 1, session_summary: '<summary>The work so far.</summary>', included_step_index_start: 0, included_step_index_end: 2 });
+  const row = e.toChatMessages(ID).find((m) => m.role === 'SUMMARY');
+  check(row?.id === `checkpoint_${ID}_2` && row.content === 'The work so far.' && row.rawContent === '#2 · 2 steps summarized', 'agy compaction: its data fills the row (summary without the tags, caption)', JSON.stringify(row));
+  // a live one (a later frame) counts
+  e.ingestAgentStateUpdate({ conversation_id: ID, status: 'CASCADE_RUN_STATUS_RUNNING', main_trajectory_update: { steps_update: { steps: [step('CHECKPOINT', { checkpoint: {} })], indices: [5], total_length: 6 } } });
+  check(e.takeLiveCheckpoints() === 1, 'agy compaction: a checkpoint that arrives live counts as a new compaction');
+}
+{
+  // where the hidden context goes on a message (the app's HiddenPlacement)
+  const fake = (agent: string, cmds: { command: string; kind?: any }[], own?: (t: string) => any) => ({ commands: () => cmds, ...(own ? { hiddenPlacement: own } : {}) }) as any;
+  const claude = fake('CLAUDE', [{ command: '/compact', kind: 'command' }, { command: '/review', kind: 'skill' }]);
+  const codex = fake('CODEX', [{ command: '/compact', kind: 'command' }, { command: '/doc', kind: 'skill' }]);
+  check(hiddenPlacement(claude, 'CLAUDE', 'fix the bug') === 'front', 'placement: a normal message gets the context in front');
+  check(hiddenPlacement(claude, 'CLAUDE', '/compact') === 'hold' && hiddenPlacement(claude, 'CLAUDE', '/review this') === 'hold', "placement: Claude's own command or skill holds the context for the next message");
+  check(hiddenPlacement(codex, 'CODEX', '/compact') === 'hold' && hiddenPlacement(codex, 'CODEX', '/doc it') === 'after', 'placement: Codex holds it only for a command (a skill takes the text along)');
+  check(hiddenPlacement(claude, 'CLAUDE', '/tmp/a.txt is broken') === 'front', 'placement: a path is not a command (context in front, as in the app)');
+  check(hiddenPlacement(claude, 'CLAUDE', '/unknown thing') === 'after', 'placement: an unknown "/name" keeps the context after it');
+  check(hiddenPlacement(fake('AGY', [], () => 'hold'), 'AGY', '/compact') === 'hold', "placement: Antigravity's backend decides for its commands");
 }
 console.log(`\n${failures ? `${failures} check(s) FAILED` : 'all checks passed'} · ${loaded.length} fixture(s) · output in ${path.relative(ROOT, OUT)}/`);
 process.exit(failures ? 1 : 0);

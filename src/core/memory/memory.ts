@@ -13,7 +13,7 @@ import type { AgentKind, ChatMessage } from '../../../shared/model';
 import type { HostToView } from '../../../shared/protocol';
 import { uriToPath } from '../paths';
 import { cleanTitle, hiddenBlock } from '../text';
-import type { ChatState, KeyValueStore, Logger, SendRequest } from '../types';
+import type { ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from '../types';
 import { blockKey, MemoryClient, type MemoryBridge } from './client';
 import { MemorySettings } from './settings';
 import { turnsOf } from './turns';
@@ -163,7 +163,7 @@ export class AgentMemory implements MemoryHooks {
 
   // ------------------------------------------------------------------ sending (ChatViewModel.sendMessage)
 
-  async send(req: SendRequest, agent: AgentKind, typed: string, dispatch: (req: SendRequest) => Promise<void>): Promise<void> {
+  async send(req: SendRequest, agent: AgentKind, typed: string, dispatch: (req: SendRequest) => Promise<void>, placement?: HiddenPlacement): Promise<void> {
     const id = req.conversationId;
     const before = this.queues.get(id);
     let release!: () => void;
@@ -171,10 +171,13 @@ export class AgentMemory implements MemoryHooks {
     this.queues.set(id, mine);
     try {
       if (before) await before;
-      const memory = await this.memoryFor(req, agent, typed);
+      // a command that goes alone: the memory text waits for the chat's next message
+      const hold = placement === 'hold';
+      if (hold && this.isOnFor(agent) && (req.isNew || this.resendList().includes(id))) this.forget(id);
+      const memory = hold ? null : await this.memoryFor(req, agent, typed);
       // follow the turn: when it is over the chat goes to the bridge
       if (this.isOnFor(agent)) this.track(id, agent);
-      const sending = dispatch(memory ? { ...req, text: withMemory(req.text, memory) } : req);
+      const sending = dispatch(memory ? { ...req, text: withMemory(req.text, memory, placement) } : req);
       if (memory) this.markSent(id);
       // the next message of this chat may go now (after this one)
       release();
@@ -415,7 +418,7 @@ export class AgentMemory implements MemoryHooks {
 }
 
 /** [text] with the memory text hidden in front (after a leading /command: the CLI only runs a leading one). */
-function withMemory(text: string, memory: string): string {
+function withMemory(text: string, memory: string, placement?: HiddenPlacement): string {
   const block = hiddenBlock(memory);
-  return text.trimStart().startsWith('/') ? `${text}\n\n${block}` : block + text;
+  return placement === 'after' || (placement == null && text.trimStart().startsWith('/')) ? `${text}\n\n${block}` : block + text;
 }

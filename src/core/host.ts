@@ -19,7 +19,7 @@ import { selectionBlock } from './text';
 import { defaultCliPaths } from './bridge/BridgeManager';
 import type { PreviewServer } from './preview/server';
 import type { PhoneAccess } from './phone';
-import type { AgentBackend, ChatState, KeyValueStore, Logger, SendRequest } from './types';
+import type { AgentBackend, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from './types';
 import { RenderBundle } from './render/bundle';
 import { stemAction, stemChange, stemSettingsPage } from './render/settings';
 import { EgmManager } from './egm/manager';
@@ -1116,10 +1116,12 @@ export class AppHost {
         // (and EGM's commands tell Jarvis to run the reviewers as task chats)
         const expanded = this.settings.expand(withSel, this.jarvis?.isJarvisTarget(msg.conversationId, msg.isNew, msg.jarvis === true) ?? false);
         const jarvisText = this.jarvis?.wrapSend(msg.conversationId, msg.agent, expanded, msg.isNew, msg.jarvis === true) ?? null;
+        // a message that starts with the agent's own command: the hidden context goes after it, or waits
+        const placement = hiddenPlacement(backend, msg.agent, msg.text);
         let req: SendRequest = {
           conversationId: msg.conversationId,
           isNew: msg.isNew,
-          text: jarvisText ?? this.settings.wrap(expanded, msg.isNew, msg.conversationId, msg.agent),
+          text: jarvisText ?? this.settings.wrap(expanded, msg.isNew, msg.conversationId, msg.agent, placement),
           attachments: others,
           modelId: msg.modelId,
           workspaceUri: msg.workspaceUri ?? this.platform.workspaceFolders()[0]?.uri ?? null,
@@ -1127,7 +1129,7 @@ export class AppHost {
         // a crew DM: the bot's setup (persona, crew tools, access), and its model / folder when the chat starts
         if (this.crew) req = this.crew.prepareSend(req, msg.agent, msg.crewThread);
         // Agent memory (src/core/memory): a normal chat's first message also carries the memory text (it waits briefly)
-        await (this.memory && jarvisText == null ? this.memory.send(req, msg.agent, msg.text, (r) => backend.send(r)) : backend.send(req));
+        await (this.memory && jarvisText == null ? this.memory.send(req, msg.agent, msg.text, (r) => backend.send(r), placement) : backend.send(req));
         return;
       }
       case 'stop':
@@ -1642,4 +1644,27 @@ export class AppHost {
     this.unsubs.forEach((u) => u());
     for (const b of Object.values(this.backends)) b?.dispose();
   }
+}
+
+/** A command at the start of a message: "/name" followed by a space or the end. */
+const LEADING_COMMAND = /^\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/;
+
+/**
+ * Where the hidden context (global context, Agent memory) goes on a message (the app's ChatViewModel.hiddenPlacement).
+ * A message that starts with the agent's own command must reach it with the command first: Claude Code runs a command
+ * only from text that starts with "/" (reading all text after it as the command's argument), Codex and OpenCode run
+ * theirs without the text, Antigravity only from the message's first item (its backend decides). So a known command
+ * keeps the context for the chat's next message ('hold'); an unknown "/name" gets it after the text, the rest in front.
+ */
+export function hiddenPlacement(backend: AgentBackend, agent: string, typed: string): HiddenPlacement {
+  const text = typed.trimStart();
+  const name = LEADING_COMMAND.exec(text)?.[1]?.toLowerCase();
+  if (!name) return 'front';
+  if (backend.hiddenPlacement) return backend.hiddenPlacement(text);
+  // (Codex's and OpenCode's skills are attached and the text goes along: the context can go with them)
+  const commandsOnly = agent === 'CODEX' || agent === 'OPENCODE';
+  const known = backend
+    .commands()
+    .some((c) => c.command.replace(/^\//, '').toLowerCase() === name && c.kind !== 'app' && (!commandsOnly || c.kind !== 'skill'));
+  return known ? 'hold' : 'after';
 }

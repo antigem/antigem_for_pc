@@ -1,7 +1,7 @@
 // What the host and Agent memory (src/core/memory) use of each other.
 import type { AgentKind, Conversation } from '../../../shared/model';
 import type { HostToView, SettingItem, SettingsPage, ViewToHost } from '../../../shared/protocol';
-import type { AgentBackend, SendRequest } from '../types';
+import type { AgentBackend, HiddenPlacement, SendRequest } from '../types';
 
 /** Every agent, in the order the settings list them. */
 export const MEMORY_AGENTS: AgentKind[] = ['AGY', 'CLAUDE', 'CODEX', 'OPENCODE'];
@@ -38,7 +38,8 @@ export interface MemoryHooks {
    * waits briefly for the memory text and carries it hidden; messages sent meanwhile go after it, in order. [typed]
    * = what the user typed (ranks the memories); [dispatch] sends the request to the agent.
    */
-  send(req: SendRequest, agent: AgentKind, typed: string, dispatch: (req: SendRequest) => Promise<void>): Promise<void>;
+  /** [placement] 'hold': a command that goes alone, the memory text waits for the chat's next message. */
+  send(req: SendRequest, agent: AgentKind, typed: string, dispatch: (req: SendRequest) => Promise<void>, placement?: HiddenPlacement): Promise<void>;
   /** The chat lost its memory text (compacted, its first prompt undone): its next message carries it again. */
   forget(conversationId: string): void;
   /** A view opened this chat: catch up on turns that finished while nothing followed it. */

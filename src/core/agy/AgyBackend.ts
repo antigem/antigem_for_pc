@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AiModel, ChatAttachment, ChatMessage, Conversation, QueuedMessage, ToolCall } from '../../../shared/model';
 import type { AgentStatus, ApprovalChoiceView, ApprovalView, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
-import type { AgentBackend, BackendChange, ChatState, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
+import type { AgentBackend, BackendChange, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
 import { AGY_CREW_SERVER, softPreamble } from '../crew/engines/agy';
 import type { BridgeManager } from '../bridge/BridgeManager';
 import { GrpcClient, GrpcError } from './grpc';
@@ -29,6 +29,8 @@ const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg'
 
 const isNumericEnum = (id: string) => /^\d+$/.test(id);
 const enumValue = (id: string) => (isNumericEnum(id) ? Number(id) : id);
+/** A command at the start of a message: "/name" followed by a space or the end. */
+const LEADING_COMMAND = /^\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/;
 const tsMillis = (ts: any): number | null => (ts ? Number(ts.seconds ?? 0) * 1000 + Math.floor(Number(ts.nanos ?? 0) / 1e6) : null);
 const toFileUri = pathToUri;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -208,6 +210,8 @@ class AgySession {
   localConversation: Conversation | null = null;
   /** The live stream delivered a frame (its run state wins over the summary's, as the app's StreamRunState). */
   hasFrames = false;
+  /** A `/compact` sent from here runs: "Compacting the conversation…" until its checkpoint arrives or the run ends. */
+  compacting = false;
   private ac: AbortController | null = null;
   private emitTimer: NodeJS.Timeout | null = null;
   private lastFrameAt = 0;
@@ -311,7 +315,7 @@ class AgySession {
       approvals: pending.map((t) => approvalView(t, this.engine.activeStep(t.stepIndex ?? Number(t.id)))),
       question: asking ? ({ key: asking.id, agent: 'AGY', questionnaire: asking.questionnaire! } satisfies QuestionView) : null,
       artifacts: this.engine.artifacts,
-      workingLabel: null,
+      workingLabel: this.compacting ? 'Compacting the conversation…' : null,
       notice: this.backend.noticeFor(this),
       modelId,
     };
@@ -377,6 +381,11 @@ class AgySession {
             this.hasFrames = true;
             backoff = 1000;
             if (resp.update) this.engine.ingestAgentStateUpdate(resp.update);
+            // a compaction finished (or the run that would have made it ended): the label goes
+            if (this.engine.takeLiveCheckpoints() > 0 || (this.compacting && !this.engine.isRunning && !this.optimisticTag)) this.compacting = false;
+            // the stream leaves a checkpoint's summary and counts out: read them for its summary row
+            const checkpoints = this.engine.takeCheckpointsToLoad();
+            if (checkpoints.length) void this.backend.loadCheckpointDetails(this, checkpoints);
             this.knownOnHub = true;
             this.isLoading = false;
             this.error = null;
@@ -588,6 +597,10 @@ export class AgyBackend implements AgentBackend {
   private quotaGroups: QuotaGroup[] = [];
   private refreshing = false;
   private slash: SlashCommandView[] = agySlashCommands(null);
+  /** The hub's commands and skills by lowercase name, as the hub described them (a sent command carries its info back). */
+  private slashInfos = new Map<string, any>();
+  /** The folder of the chat the "/" list is read for (its skills depend on it). */
+  private slashFolderPath: string | null = null;
   private countdownTimer: NodeJS.Timeout | null = null;
   private quotaAfterRunTimer: NodeJS.Timeout | null = null;
   /** When the usage limits were last read. */
@@ -1162,8 +1175,10 @@ export class AgyBackend implements AgentBackend {
   }
 
   /** Opening the "/" menu asks the hub for its skills again (the app's SlashCommandsCache.refresh). */
-  slashFolder(_folder: string | null, opened: boolean) {
-    if (opened && this.hubState === 'online') this.refreshCommands();
+  slashFolder(folder: string | null, opened: boolean) {
+    const moved = folder !== this.slashFolderPath;
+    this.slashFolderPath = folder;
+    if ((opened || moved) && this.hubState === 'online') this.refreshCommands();
   }
 
   /** Skills or plugins changed (Settings → Antigravity → Skills from GitHub): the "/" list is read again. */
@@ -1171,13 +1186,110 @@ export class AgyBackend implements AgentBackend {
     void this.loadCommands();
   }
 
-  private async loadCommands() {
-    try {
-      const res = await this.call('GetAllSkills', {});
-      this.slash = agySlashCommands(res);
-      this.changed('commands');
-    } catch (e) {
-      this.log(`[agy] skills: ${errText(e)}`);
+  /**
+   * Antigravity's "/" menu: the commands and skills the hub lists (GetSlashCommands, the list the agy CLI shows). A
+   * sent message that starts with one of them goes out as its scope item (see leadingCommands): the hub runs a command
+   * only that way, never from plain text. When the hub can't list them: its skills and the known commands, sent as typed.
+   */
+  private loadingCommands: Promise<void> | null = null;
+  private loadCommands(): Promise<void> {
+    if (this.loadingCommands) return this.loadingCommands;
+    this.loadingCommands = (async () => {
+      try {
+        const modelId = this.selectedId();
+        // without a chat the hub lists its commands only for a model (the list follows once the models are read)
+        if (!modelId) throw new Error('no model yet');
+        const res = await this.call<any>('GetSlashCommands', {
+          // without a chat the hub needs the model ("plan model not specified" otherwise)
+          cascade_config: { planner_config: { requested_model: modelId ? { model: enumValue(modelId) } : undefined } },
+          workspace_uris: this.slashFolderPath ? [pathToUri(this.slashFolderPath)] : [],
+          // the agent messages run as, so the list matches what a sent command reaches
+          custom_agent_spec: { builtin_agent: { default_agent: { is_google: false, is_interactive: true } } },
+        });
+        const infos = new Map<string, any>();
+        const items: SlashCommandView[] = [];
+        for (const d of res?.commands ?? []) {
+          const info = d?.info;
+          const name = String(info?.name ?? '').trim();
+          if (!name || infos.has(name.toLowerCase())) continue;
+          infos.set(name.toLowerCase(), info);
+          const desc = String(d.description ?? '')
+            .split('\n')
+            .map((l: string) => l.trim())
+            .find(Boolean);
+          const args = (d.arguments ?? []).map((a: any) => (a.required ? `<${a.name}>` : `[${a.name}]`)).join(' ');
+          const plugin = info.plugin ? String(info.plugin.display_name || info.plugin.name || '').trim() : '';
+          items.push({
+            command: `/${name}`,
+            description: desc ?? (String(d.title ?? '').trim() || null),
+            kind: info.type === 'SLASH_COMMAND_TYPE_SKILL' ? 'skill' : 'command',
+            ...(plugin ? { pluginName: plugin } : {}),
+            ...(args ? { argumentHint: args } : {}),
+          });
+        }
+        if (!infos.size) throw new Error('the hub listed no commands');
+        this.slashInfos = infos;
+        this.slash = items.sort((a, b) => a.command.localeCompare(b.command));
+        this.changed('commands');
+      } catch (e) {
+        if (errText(e) !== 'no model yet') this.log(`[agy] slash commands: ${errText(e)}`);
+        if (this.slashInfos.size) return;
+        try {
+          const res = await this.call('GetAllSkills', {});
+          this.slash = agySlashCommands(res);
+          this.changed('commands');
+        } catch (e2) {
+          this.log(`[agy] skills: ${errText(e2)}`);
+        }
+      }
+    })().finally(() => {
+      this.loadingCommands = null;
+    });
+    return this.loadingCommands;
+  }
+
+  /**
+   * The hub's commands at the start of [text] and the text after them (`/plan /grill-me fix it` → plan, grill-me and
+   * "fix it"), the way the agy CLI reads a prompt. Only names the hub listed count, so anything else stays text.
+   */
+  private leadingCommands(text: string): { infos: any[]; rest: string } | null {
+    let rest = text.trimStart();
+    const infos: any[] = [];
+    while (rest.startsWith('/')) {
+      const m = LEADING_COMMAND.exec(rest);
+      const info = m ? this.slashInfos.get(m[1].toLowerCase()) : undefined;
+      if (!m || !info) break;
+      infos.push(info);
+      rest = rest.slice(m[0].length).trimStart();
+    }
+    return infos.length ? { infos, rest } : null;
+  }
+
+  /**
+   * Where the hidden context goes on a message (the app's HiddenPlacement): a hub command must be the message's first
+   * item, so the context goes after it when text follows (the agent answers that text), or waits for the next message
+   * when the command goes alone, and always for `/compact` (the summary replaces the history; the context goes again
+   * after it). Other "/" text keeps the context after it.
+   */
+  hiddenPlacement(text: string): HiddenPlacement {
+    const lead = this.leadingCommands(text);
+    if (!lead) return 'after';
+    if (lead.infos.some((i) => String(i.name).toLowerCase() === 'compact')) return 'hold';
+    return lead.rest.trim() ? 'after' : 'hold';
+  }
+
+  /** Reads the checkpoints' summaries and counts (the live stream leaves them out) and shows them in their rows. */
+  async loadCheckpointDetails(s: AgySession, stepIndices: number[]) {
+    for (const index of stepIndices) {
+      try {
+        const steps = await this.fullStepCandidates(s.id, index);
+        const checkpoint = steps.find((st) => st?.checkpoint && (st.checkpoint.session_summary || st.checkpoint.included_step_index_end || st.checkpoint.checkpoint_index))?.checkpoint ?? steps[0]?.checkpoint;
+        if (!checkpoint) continue;
+        s.engine.applyCheckpointDetails(index, checkpoint);
+        s.scheduleEmit();
+      } catch (e) {
+        this.log(`[agy] checkpoint ${index}: ${errText(e)}`);
+      }
     }
   }
 
@@ -1250,6 +1362,8 @@ export class AgyBackend implements AgentBackend {
         s.scheduleEmit();
       }
       this.changed('models');
+      // the hub lists its commands only for a model: read them now if that had to wait
+      if (!this.slashInfos.size) this.refreshCommands();
     } catch (e) {
       this.log(`[agy] models: ${errText(e)}`);
     }
@@ -1428,7 +1542,16 @@ export class AgyBackend implements AgentBackend {
       // project checkpoint (ProjectCheckpoints.kt, when on): the files right before Antigravity gets the message (not a
       // cloud chat's: its files are not here); a queued one never holds anything up
       if (conv?.cloudProjectId == null) await checkpoints.beforeSend({ agent: 'AGY', chatId: req.conversationId, workspaceUri, key: clientMessageId, title: req.text, midTurn: queued });
-      const sendReq = this.userMessageRequest(req.conversationId, text, media, modelId, queued ? 'MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE' : 'MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION', clientMessageId);
+      // a leading Antigravity command (`/compact`, `/goal …`) goes as its scope item and the rest as text: the hub runs a
+      // command only that way (as plain text it is just a prompt)
+      if (text.trimStart().startsWith('/') && !this.slashInfos.size) await Promise.race([this.loadCommands(), new Promise((r) => setTimeout(r, 5000))]);
+      const leading = this.leadingCommands(text);
+      // a compaction that starts now (a queued one starts later, after the current work)
+      if (!queued && leading?.infos.some((i) => String(i.name).toLowerCase() === 'compact')) {
+        s.compacting = true;
+        s.scheduleEmit();
+      }
+      const sendReq = this.userMessageRequest(req.conversationId, leading ? leading.rest : text, media, modelId, queued ? 'MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE' : 'MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION', clientMessageId, leading?.infos ?? []);
       try {
         await this.call('SendUserCascadeMessage', sendReq);
       } catch (e) {
@@ -1588,10 +1711,11 @@ export class AgyBackend implements AgentBackend {
     return this.store.get<string>('agy.autoExecPolicy') || 'CASCADE_COMMANDS_AUTO_EXECUTION_EAGER';
   }
 
-  private userMessageRequest(cascadeId: string, text: string, media: any[], modelId: string, delivery: string, clientMessageId: string) {
+  private userMessageRequest(cascadeId: string, text: string, media: any[], modelId: string, delivery: string, clientMessageId: string, commands: any[] = []) {
     return {
       cascade_id: cascadeId,
-      items: [{ text }],
+      // the commands first (the hub runs one only as the first items), then the text, when there is any
+      items: [...commands.map((info) => ({ item: { slash_command: { info } } })), ...(text || !commands.length ? [{ text }] : [])],
       media,
       cascade_config: {
         planner_config: {

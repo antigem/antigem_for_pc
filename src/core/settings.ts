@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentKind } from '../../shared/model';
 import type { SettingFormField, SettingsPage, SettingsSection, SlashCommandView } from '../../shared/protocol';
-import type { KeyValueStore } from './types';
+import type { HiddenPlacement, KeyValueStore } from './types';
 import { hiddenBlock } from './text';
 import { DEFAULT_NOTIFY_PREFS, type NotifyPrefs } from './notifications';
 
@@ -226,7 +226,9 @@ export class HostSettings {
    * A normal chat message with the hidden context in front (GlobalContext.wrap): the first-message part on a new chat,
    * and again when it changed since this chat got it; every-message entries always.
    */
-  wrap(text: string, isNew: boolean, chatId?: string | null, agent?: AgentKind | null): string {
+  wrap(text: string, isNew: boolean, chatId?: string | null, agent?: AgentKind | null, placement?: HiddenPlacement): string {
+    // a command that goes alone: the context waits for the chat's next message (not marked sent, so it goes along then)
+    if (placement === 'hold') return text;
     const first = this.firstMessageBody(agent);
     const fp = this.fingerprint(agent);
     const known = chatId ? this.sentMap()[chatId] : undefined;
@@ -249,7 +251,7 @@ export class HostSettings {
     }
     if (every) note += (note ? '\n\n' : '') + every;
     // a message that starts with a /command must still start with it (the CLI only runs a leading /command)
-    if (text.trimStart().startsWith('/')) return `${text}\n\n${hiddenBlock(note)}`;
+    if (placement === 'after' || (placement == null && text.trimStart().startsWith('/'))) return `${text}\n\n${hiddenBlock(note)}`;
     return hiddenBlock(note) + text;
   }
 

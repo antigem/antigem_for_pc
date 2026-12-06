@@ -80,6 +80,12 @@ export interface AgentSettingsProvider {
 
 export type BackendChange = 'status' | 'conversations' | 'models' | 'commands' | 'settings' | 'controls';
 
+/**
+ * Where the app's hidden context (global context, Agent memory) goes on a message (the app's HiddenPlacement): in
+ * front, after a leading command, or held for the chat's next message (a command that goes alone).
+ */
+export type HiddenPlacement = 'front' | 'after' | 'hold';
+
 export interface AgentBackend {
   readonly kind: AgentKind;
   /** Settings pages, when the agent has any. */
@@ -127,6 +133,8 @@ export interface AgentBackend {
   toolAction?(conversationId: string, toolId: string, action: string): Promise<void>;
   /** A card opened whose step came without its detail (ToolCall.detailPending): read that one step in full. */
   toolDetail?(conversationId: string, toolId: string): Promise<void>;
+  /** Where the hidden context goes on a message starting with "/" (default: the host's rule from commands()). */
+  hiddenPlacement?(text: string): HiddenPlacement;
   /** Model sheet edit mode: put a model in another usage-limit group (null = automatic). */
   setQuotaGroup?(modelId: string, group: string | null): void;
   /** Footer ↻: run the prompt of this reply again (optional). May return a toast text. */
