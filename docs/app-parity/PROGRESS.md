@@ -10,7 +10,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 0 · Fixes the user hit (subagents, usage/context, sign-in, Antigravity diff bugs) | done | VSIX not installed yet |
 | 1 · One bridge | done (phone test pending) | app commit cb45a5a1; fork deleted |
 | 2 · Chat: Claude | done | webview 0f01efe, mapper 919c366, bridge-restart fix 534a897; live checks pass |
-| 3 · Chat: OpenCode + Antigravity | ~50% | Antigravity mapper committed (2e2a23d; §5 items 12–14 left); OpenCode not started |
+| 3 · Chat: OpenCode + Antigravity | ~80% | Antigravity mapper 2e2a23d (§5 items 12–14 left); OpenCode mapper 964f52e (all 11 items) |
 | 4 · Chat: rest of the screen | not started | |
 | 5 · Themes, wallpapers, agent chooser | not started | default theme unchanged |
 | 6 · Per-agent features | not started | |
@@ -21,13 +21,13 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Resume here (next chat) — state at 2026-12-06
 
-Overall ≈ 25% of the plan (by phase size). 10 commits on branch `app-parity` of antigem-vscode, 1 on `standalone` of
+Overall ≈ 28% of the plan (by phase size). 12 commits on branch `app-parity` of antigem-vscode, 1 on `standalone` of
 the app repo (cb45a5a1); nothing pushed; no VSIX installed by the user (built ones:
 `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase0.vsix`, `…-phase1.vsix` in the repo folder).
 Nothing uncommitted.
 
 Fixture checks: `npx esbuild dev/test-fixtures.ts --bundle --platform=node --target=node20
---outfile=dist/test-fixtures.js --log-level=warning && node dist/test-fixtures.js` → "all checks passed · 17
+--outfile=dist/test-fixtures.js --log-level=warning && node dist/test-fixtures.js` → "all checks passed · 22
 fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-claude.ts(64,41) error allowed).
 
 **Live Claude checks run on the TEST ports only** (`ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255`), never on 1244:
@@ -35,14 +35,13 @@ the user chats with Claude through the installed extension's bridge on 1244, and
 the test restart it, which cuts the user's own chat (this is what "interrupted" the live check on 2026-12-05 and
 2026-12-06; the user never stopped it). Around each run: save `~/.antigem_bridge/launched-binary.json`, restore it
 after, stop the test bridge + hub by PID (`ss -ltnp | grep 125[45]`). Each uses a little of the user's Claude usage
-(haiku): `dev/test-claude-live-state.ts` (~90 s), `dev/test-claude-bridge-restart.ts` (~15 s).
+(haiku): `dev/test-claude-live-state.ts` (~90 s), `dev/test-claude-bridge-restart.ts` (~15 s). OpenCode read-only
+(no model use, loads 3 of the user's chats): `dev/test-opencode.ts` with the same env.
 
 **Next steps, in order:**
-1. OpenCode mapper: 02-chat.md §3 items 1–11 (`src/core/opencode/OpenCodeTranscript.ts`; app
-   `data/agent/opencode/OpenCodeTranscript.kt`); add `opencodeChecks` to the harness.
-2. Antigravity §5 item 13 (`detailPending` + a `toolDetail` request: the host calls `GetCascadeTrajectorySteps` for one
+1. Antigravity §5 item 13 (`detailPending` + a `toolDetail` request: the host calls `GetCascadeTrajectorySteps` for one
    step when a card opens) and item 12 (per-model-call usage + reasoning tokens); item 14 (compaction rows, `/compact`).
-3. Phase 4 (02-chat.md §6 remaining rows), then phases 5–10 per 06-phases.md.
+2. Phase 4 (02-chat.md §6 remaining rows), then phases 5–10 per 06-phases.md.
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
 `http://127.0.0.1:5173/?mock&cards` (every kind of tool card) or `?mock&empty&signedout=CLAUDE|AGY` (sign-in flow).
@@ -91,6 +90,10 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
 
 ## Log
 
+- 2026-12-06 · OpenCode mapper: all 11 items of 02-chat.md §3 (964f52e), the app's OpenCode unit tests ported as
+  extra fixtures + live-event cases (38 checks; the "result reaches an older reply" one fails without its fix).
+  Read-only run on the test bridge: the user's 18 OpenCode chats list, 3 open cleanly. A plan-mode reminder
+  (synthetic `<system-reminder>`) shows as a "System note" card, as in the app.
 - 2026-12-06 · Live checks on the test bridge pass (context mid-turn, stopped subagent). Committed the Claude mapper
   (919c366) and the Antigravity mapper (2e2a23d). Found + fixed the bug the user hit when the first live check
   restarted their bridge: a Claude chat dropped all lines of a restarted bridge and stayed on "Starting Claude Code…"
