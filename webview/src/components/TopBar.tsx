@@ -4,16 +4,26 @@ import { createEffect, createMemo, createSignal, on, onCleanup, Show } from 'sol
 import { chatBackStack, chatWorkspaceUri, goBackConversation, newChat, newChatProjectUri, state } from '../state/store';
 import { AgentStatusDot, AgentStatusMenu } from './AgentStatus';
 import { feedScrolled } from './Feed';
-import { Icon } from '../ui/primitives';
+import { DropdownMenu, Icon } from '../ui/primitives';
+import { chatMenuItems } from './Drawer';
+import { alpha } from '../util/format';
 import { setProjectPickerOpen } from './ProjectPicker';
 import { stateColor, workspaceName } from '../util/format';
 
 export function TopBar(props: { onMenu: () => void }) {
   const [statusOpen, setStatusOpen] = createSignal(false);
+  const [moreOpen, setMoreOpen] = createSignal(false);
+  let moreEl: HTMLButtonElement | undefined;
   let dotEl: HTMLButtonElement | undefined;
   let pillEl: HTMLDivElement | undefined;
 
   const started = () => state.chat.order.length > 0 || state.chat.pending.length > 0;
+  // the open chat as the sidebar lists it, once it has messages
+  const menuConv = createMemo(() => {
+    const id = state.chat.conversationId;
+    if (!id || !started()) return null;
+    return state.conversations.find((c) => c.id === id) ?? null;
+  });
   // an existing chat keeps its folder (even before its messages load, or when they fail to)
   const fixed = () => started() || !!state.chat.conversationId;
   const title = createMemo(() => {
@@ -112,6 +122,27 @@ export function TopBar(props: { onMenu: () => void }) {
         <button class="header-icon" title="New chat" onClick={() => newChat()}>
           <Icon name="add_comment" size={19} />
         </button>
+        {/* ⋮: the open chat's sidebar actions (a new chat without a message has none) */}
+        <Show when={menuConv()}>
+          {(c) => (
+            <>
+              <button ref={moreEl} class="header-icon" title="Chat actions" onClick={() => setMoreOpen(true)}>
+                <Icon name="more_vert" size={19} />
+              </button>
+              <DropdownMenu
+                anchor={() => moreEl}
+                open={moreOpen()}
+                onClose={() => setMoreOpen(false)}
+                items={chatMenuItems(c(), !!c().parentConversationId)}
+                minWidth={210}
+                radius={12}
+                background="var(--surface-container-high)"
+                border={`1px solid ${alpha('var(--outline-variant)', 0.35)}`}
+                align="end"
+              />
+            </>
+          )}
+        </Show>
       </div>
     </header>
   );

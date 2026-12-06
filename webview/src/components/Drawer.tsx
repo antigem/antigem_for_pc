@@ -24,14 +24,53 @@ interface TreeItem {
   expanded: boolean;
 }
 
+// the chat asked to be deleted / renamed (from a row's menu or the chat header's ⋮): the Drawer's dialogs ask
+const [toDelete, setToDelete] = createSignal<Conversation | null>(null);
+const [toRename, setToRename] = createSignal<Conversation | null>(null);
+const [renameText, setRenameText] = createSignal('');
+const askRename = (c: Conversation) => {
+  setRenameText(c.title);
+  setToRename(c);
+};
+
+/** A chat's actions (the sidebar row's ⋮, and the chat header's ⋮ for the open chat). */
+export function chatMenuItems(c: Conversation, sub = false): MenuItem[] {
+  // only top-level chats pin (a sub-agent row follows its parent)
+  const pinned = !sub && pinnedIds().has(c.id);
+  const togglePin = () => {
+    setPinned(c.id, !pinned);
+    showToast(!pinned ? 'Chat pinned' : 'Chat unpinned', 'success');
+  };
+  return [
+    ...(sub ? [] : [{ label: pinned ? 'Unpin' : 'Pin to top', icon: 'push_pin' as const, onClick: togglePin }]),
+    { label: 'Copy Conversation ID', icon: 'copy', onClick: () => conversationAction(c.id, 'copyId') },
+    { label: 'Fork Conversation', icon: 'call_split', iconColor: 'var(--primary)', onClick: () => conversationAction(c.id, 'fork') },
+    { label: 'Rename', icon: 'edit_o', onClick: () => askRename(c) },
+    {
+      label: 'Open in editor tab',
+      description: 'Side by side, for multitasking',
+      icon: 'open_in_new',
+      iconColor: 'var(--info)',
+      divider: true,
+      onClick: () => conversationAction(c.id, 'openInEditor'),
+    },
+    { label: 'Export Markdown (.md)', icon: 'description_o', iconColor: 'var(--agy)', divider: true, onClick: () => exportChat(c.id, 'md') },
+    { label: 'Export Standalone HTML', icon: 'code', iconColor: 'var(--success)', onClick: () => exportChat(c.id, 'html') },
+    {
+      label: c.archived ? 'Unarchive' : 'Archive',
+      icon: c.archived ? 'unarchive' : 'archive',
+      divider: true,
+      onClick: () => conversationAction(c.id, c.archived ? 'unarchive' : 'archive'),
+    },
+    { label: 'Delete Conversation', icon: 'delete', iconColor: 'var(--error)', color: 'var(--error)', onClick: () => setToDelete(c) },
+  ];
+}
+
 export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: () => void; onGroups?: () => void }) {
   const [searchOpen, setSearchOpen] = createSignal(false);
   const [query, setQuery] = createSignal('');
   const [expandedParents, setExpandedParents] = createSignal<Set<string>>(new Set());
   const [expandedGroups, setExpandedGroups] = createSignal<Set<string>>(new Set());
-  const [toDelete, setToDelete] = createSignal<Conversation | null>(null);
-  const [toRename, setToRename] = createSignal<Conversation | null>(null);
-  const [renameText, setRenameText] = createSignal('');
   let searchInput: HTMLInputElement | undefined;
   let listEl: HTMLDivElement | undefined;
 
@@ -200,11 +239,6 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
         item={item()}
         onSelect={() => select(conv, item().children.length > 0)}
         onToggle={() => toggleParent(conv.id)}
-        onDelete={() => setToDelete(conv)}
-        onRename={() => {
-          setRenameText(conv.title);
-          setToRename(conv);
-        }}
       />
     );
   };
@@ -545,7 +579,7 @@ function HeaderIcon(props: { icon: 'search' | 'folder' | 'folder_open' | 'archiv
   );
 }
 
-function ChatRow(props: { item: TreeItem; onSelect: () => void; onToggle: () => void; onDelete: () => void; onRename: () => void }) {
+function ChatRow(props: { item: TreeItem; onSelect: () => void; onToggle: () => void }) {
   const c = () => props.item.conv;
   const sub = () => props.item.depth > 0;
   const selected = () => c().id === state.chat.conversationId;
@@ -562,34 +596,7 @@ function ChatRow(props: { item: TreeItem; onSelect: () => void; onToggle: () => 
   let menuBtn: HTMLButtonElement | undefined;
   // only top-level chats pin (a sub-agent row follows its parent)
   const pinned = () => !sub() && pinnedIds().has(c().id);
-  const togglePin = () => {
-    const on = !pinned();
-    setPinned(c().id, on);
-    showToast(on ? 'Chat pinned' : 'Chat unpinned', 'success');
-  };
-  const items = (): MenuItem[] => [
-    ...(sub() ? [] : [{ label: pinned() ? 'Unpin' : 'Pin to top', icon: 'push_pin' as const, onClick: togglePin }]),
-    { label: 'Copy Conversation ID', icon: 'copy', onClick: () => conversationAction(c().id, 'copyId') },
-    { label: 'Fork Conversation', icon: 'call_split', iconColor: 'var(--primary)', onClick: () => conversationAction(c().id, 'fork') },
-    { label: 'Rename', icon: 'edit_o', onClick: props.onRename },
-    {
-      label: 'Open in editor tab',
-      description: 'Side by side, for multitasking',
-      icon: 'open_in_new',
-      iconColor: 'var(--info)',
-      divider: true,
-      onClick: () => conversationAction(c().id, 'openInEditor'),
-    },
-    { label: 'Export Markdown (.md)', icon: 'description_o', iconColor: 'var(--agy)', divider: true, onClick: () => exportChat(c().id, 'md') },
-    { label: 'Export Standalone HTML', icon: 'code', iconColor: 'var(--success)', onClick: () => exportChat(c().id, 'html') },
-    {
-      label: c().archived ? 'Unarchive' : 'Archive',
-      icon: c().archived ? 'unarchive' : 'archive',
-      divider: true,
-      onClick: () => conversationAction(c().id, c().archived ? 'unarchive' : 'archive'),
-    },
-    { label: 'Delete Conversation', icon: 'delete', iconColor: 'var(--error)', color: 'var(--error)', onClick: props.onDelete },
-  ];
+  const items = (): MenuItem[] => chatMenuItems(c(), sub());
   return (
     <div
       class="chat-row"
