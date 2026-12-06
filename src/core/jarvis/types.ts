@@ -1,6 +1,7 @@
 // Jarvis (the command center): shared types of the engine and the two small interfaces it has with the host.
 // Port of the Android app's data/jarvis/* minus voice: every Jarvis chat is a text chat (a "manager", keyed by its
 // chat id) that plans, delegates tasks to other chats of any agent, and gets their news back as hidden messages.
+import type { TeamCore } from '../teams/TeamCore';
 import type { AgentKind, ChatMessage, Conversation } from '../../../shared/model';
 import type {
   EditorContextView,
@@ -184,6 +185,10 @@ export interface JarvisHostApi {
   searchFiles(query: string): Promise<FileSuggestion[]>;
   /** AntiGem is turned off (drawer ⏻). */
   isOff(): boolean;
+  /** The user's Teams (jarvis_teams*), null before it is ready. */
+  teams?(): TeamCore | null;
+  /** A member's DM from code: a new listed chat of that member (jarvis_teams_send as=message). */
+  sendToMember?(memberId: string, text: string): Promise<void>;
 }
 
 /** The bridge's authenticated JSON requests. */

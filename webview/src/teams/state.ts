@@ -3,7 +3,7 @@
 // back with their result, so an editor can show "There is already a member called Raj" in place.
 import { createEffect, createRoot, createSignal, onCleanup } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
-import type { ChatLine, MemberDetailView, MemberView, TeamsAction, TeamsSnapshot } from '@shared/teams';
+import type { ChatLine, MemberDetailView, MemberView, TeamsAction, TeamsSnapshot, TeamPlan } from '@shared/teams';
 import { host } from '../host';
 import { send } from '../state/store';
 
@@ -14,6 +14,8 @@ export type TeamsRoute =
   | { kind: 'edit'; id: string | null }
   | { kind: 'settings' }
   | { kind: 'routines' }
+  /** A template (imported = null) or an imported file's review. */
+  | { kind: 'plan'; imported: TeamPlan | null }
   | { kind: 'team'; id: string }
   | { kind: 'chat'; id: string }
   | { kind: 'task'; id: string };

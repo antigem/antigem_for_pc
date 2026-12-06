@@ -15,7 +15,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
-| 8 · Teams replaces Crew | 8.0–8.6 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 0703ef7 (8.4 growth), fafd814 (8.5 safety + Needs you), 7278af0 (8.5 live test + policy fix), 8.6 routines (this commit). 8.7 next |
+| 8 · Teams replaces Crew | done (8.0–8.7) | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 0703ef7 (8.4 growth), fafd814 (8.5 safety + Needs you), 7278af0 (8.5 live test + policy fix), a9d9552 (8.6 routines), 81c4006 (Jarvis whole commands), 8.7 share / templates / Jarvis (this commit). Phase 8 done |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
@@ -29,11 +29,11 @@ build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.
 `src/core/teams/{engine,run,safety,store}/`, `locks.ts`, `usage.ts`) + d1cd8e9 (Teams core, JSON store, Teams page
 shell). 8.1 = 1a7bc58 (members' DMs + team_mcp), 8.1b = 6d2c3e2 (fresh chats + Settings → Teams), 5f00b2a (live DM
 test), 8.2 = 9c4f92a (groups, team chats, side chats, the mailbox scheduler), 8.3 = 1fffb41 (tasks), 8.4 = growth
-(see the log), 8.5 = safety + Needs you (see the log; live-tested + policy fix 7278af0), 8.6 = routines (see the log).
-Nothing uncommitted.
+(see the log), 8.5 = safety + Needs you (see the log; live-tested + policy fix 7278af0), 8.6 = routines (see the log), 8.7 = templates, export / import,
+Jarvis' Teams tools (see the log). **Phase 8 is done.** Nothing uncommitted.
 
 Teams checks (each: `npx esbuild dev/<t>.ts --bundle --platform=node --target=node20 --format=esm
---outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, `test-teams-tasks` 22, `test-teams-growth` 16, `test-teams-safety` 10, `test-teams-routines` 9, all pass.
+--outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, `test-teams-tasks` 22, `test-teams-growth` 16, `test-teams-safety` 10, `test-teams-routines` 9, `test-teams-share` 4, all pass.
 **Live** (`dev/test-teams-live.ts`, cjs build, env `ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255
 ANTIGEM_MCP_PORT=1256`; temp Teams folder, test bridge + test MCP host, chat deleted, bridge stopped,
 launched-binary.json restored): a talk-only Claude member on haiku answered "[Zed] Colleague: Linnea (Reviewer). Saved:
@@ -83,11 +83,16 @@ nothing; the clock ran the routine at its time on its own; in a group "every wee
 routine" → Zed called team_later ("It runs only if you accept it in the app.") → a quiet routine item (weekdays 09:00,
 posting in that group), nothing scheduled → Accept → the routine. All checks pass (~30 s of haiku).
 
+**Live share** (`dev/test-teams-share-live.ts`, same env/build), the app's phone test: the Review pair template through a
+real `.antigem-team.md` (export → parse), created as two talk-only haiku members (Vera renamed Vee on the review, the
+file's Antigravity suggestion moved to Claude), then `jarvisTeams.send("Review pair", …, task)` → task #1 for Ben with
+its card; Ben answered "Vee (Reviewer)" from the roster; one level-2 report in the team chat. All pass (~4 s of haiku).
+
 **Next steps, in order:**
 1. A browser look at the 8.4 screens in the mock (Growth tab, 👍 / 👎 / Tell … on chat lines, Settings → Teams →
    Growth, rule suggestion on the team page's Notes).
-2. Phase 8.7: share / import `.antigem-team.md`, templates, Jarvis' `jarvis_teams*` tools (the app's Phase 7); then
-   9–10.
+2. Phase 9 (DeepSeek Harness, 03-agents.md), then 10 (finishing: VSIX, the phone test of the shared bridge incl. the
+   attention `full` field of app 012e18bf).
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
    Teams texts: `node scripts/gen-team-texts.mjs`.
 
@@ -152,6 +157,30 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   `src/core/types.ts:46` cites the deleted docs/crew/PLAN.md; ARCHITECTURE.md still describes Crew.
 
 ## Log
+
+- 2026-12-06 · Phase 8.7: templates, export / import, Jarvis' Teams tools (the app's Phase 7). `shared/teams.ts`
+  TeamPlan / PlanTeam / PlanMember / PlanRoutine / PlanPick + `normalizePlan` (reads the phone's kotlinx JSON:
+  defaults left out, unknown keys) + `freeName`; `share/teamShare.ts` (TeamShare.kt: planOf a team or everyone,
+  memory only when ticked, notes / souls / memory / routine instructions redacted, the Markdown file (front matter,
+  body, ```json antigem-team block; files go both ways with the phone), parse (ours, plain JSON, the phone's; newer
+  version / damaged / no members refused), create after the review: names checked first, access capped at Edit, work
+  model only on the file's agent, team names de-duplicated ("Review pair 2"), memory when ticked, routines paused).
+  `jarvisTeams.ts` (JarvisTeams.kt: overview with Needs-you ids, send as a task / to a team chat / to a member's DM via
+  the host's `sendToMember` = a new listed member chat through prepareSend, answer) + `jarvis_teams`,
+  `jarvis_teams_send`, `jarvis_teams_answer` in jarvis_mcp; send / answer are ACTING tools (only a Jarvis chat sure of
+  itself: another chat with jarvis_mcp, e.g. a member's, can't approve its own Needs item). Host: `exportTeams` (save
+  dialog) / `importTeamFile` (open dialog → plan JSON), `createFromPlan` in TeamCore (any window). Webview
+  `teams/Plan.tsx`: New → From a template (also with no members: the FAB always opens New now), the review page
+  (template chips, team name / purpose, memory switch, paused-routines note, per member: include, name, role, agent
+  chips + "the file suggested X, which is not on here", the editor's ModelPicker, Create), Teams ⋮ → Import a team /
+  Export everyone, team ⋮ → Export team, the Export dialog. Mock: a phone-made file on Import, Export pretends to
+  save. `dev/test-teams-share.ts` 4, live test passes. Browser-checked in my own tab (template → Create → member page,
+  Import with taken names Ben2 / Raj2 + off agent + memory switch + routine note → Create, Export → "Saved").
+  Not tried: the real VS Code save / open dialogs (only via the mock); Jarvis calling the tools from a real Jarvis chat
+  (the functions were live-tested directly).
+- 2026-12-06 · Safety fixes the user OK'd ("yes"): app 012e18bf (bridge attention `full`, the broker judges / shows
+  the whole command, exact Always keys; TeamsPhase4Test + Go test) and VS Code 81c4006 (Jarvis' risk rule reads the
+  whole command).
 
 - 2026-12-06 · Phase 8.6: routines (the app's Phase 6; held work + Continue / Drop was already 8.2).
   `shared/routineSchedule.ts` (RoutineSchedule.kt: specs daily / weekdays / weekly / every N h / once, next run, a

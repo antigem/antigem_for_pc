@@ -23,6 +23,7 @@ import type { PhoneAccess } from './phone';
 import type { TeamCore } from './teams/TeamCore';
 import type { TeamDms } from './teams/dms';
 import { transcriptOf } from './teams/run/turnNotes';
+import * as Share from './teams/share/teamShare';
 import type { Member, MemberHealthView, TeamsAction } from './teams/models';
 import type { AgentBackend, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from './types';
 import { RenderBundle } from './render/bundle';
@@ -669,7 +670,23 @@ export class AppHost {
       openUrl: (u) => this.platform.openUrl(u),
       searchFiles: (q) => this.platform.searchFiles(q),
       isOff: () => this.platform.isOff(),
+      teams: () => this.teams,
+      sendToMember: (memberId, text) => this.sendToMember(memberId, text),
     };
+  }
+
+  /** A member's DM from code (Jarvis' jarvis_teams_send as=message): a new listed chat of that member, as the chat screen sends it. */
+  private async sendToMember(memberId: string, text: string): Promise<void> {
+    const m = this.teams?.member(memberId);
+    if (!m || !this.teamDms) throw new Error('No such member');
+    const agent = m.agent as AgentKind;
+    const backend = this.backendFor(agent);
+    if (!backend) throw new Error(`${agent} is not on`);
+    const req: SendRequest = { conversationId: randomUUID(), isNew: true, text, attachments: [], modelId: null, workspaceUri: this.platform.workspaceFolders()[0]?.uri ?? null };
+    const team = await this.teamDms.prepareSend(req, agent, text, memberId);
+    if (!team) throw new Error(`${m.name} can't take messages now`);
+    this.notifier.track(team.req.conversationId, agent);
+    await backend.send(team.req);
   }
 
   /** The editor's active file / selection (every view shows it as an offer chip). */
@@ -1423,6 +1440,28 @@ export class AppHost {
             if (!t.growth || !t.deps.agentMemories) throw new Error('Agent memory is not available here');
             const n = t.growth.importMemories(await t.deps.agentMemories());
             v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: String(n) });
+            return;
+          }
+          if (a.kind === 'exportTeams') {
+            // Teams ⋮ → Export everyone / a team's ⋮ → Export team: a .antigem-team.md file the user picks (8.7)
+            if (!this.platform.saveBytes) throw new Error('Exporting is not available here');
+            const text = Share.toMarkdown(a.title, Share.planOf(t, a.teamIds, a.includeMemory));
+            const name = `${a.title.replace(/[^\p{L}\p{N} ]/gu, '').trim().replace(/ +/g, '-') || 'team'}.antigem-team.md`;
+            const saved = await this.platform.saveBytes(name, new TextEncoder().encode(text), { 'AntiGem team (.md)': ['md'] });
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: saved });
+            return;
+          }
+          if (a.kind === 'importTeamFile') {
+            // Teams ⋮ → Import a team: the plan goes to the review page (nothing is made until Create)
+            if (!this.platform.pickFile) throw new Error('Importing is not available here');
+            const file = await this.platform.pickFile({ title: 'Import a team', filters: { 'AntiGem team (.md)': ['md', 'json'], 'Any file': ['*'] } });
+            if (!file) {
+              v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: null });
+              return;
+            }
+            if (fs.statSync(file).size > 4_000_000) throw new Error('That file is too big for a team file');
+            const plan = Share.parse(fs.readFileSync(file, 'utf8'));
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: JSON.stringify(plan) });
             return;
           }
           if (a.kind === 'chatTail') {

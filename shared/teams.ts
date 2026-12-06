@@ -757,6 +757,121 @@ export interface NewMember {
   workEffort: string;
 }
 
+// ------------------------------------------------------------------ templates, export, import (the app's TeamShare)
+
+/**
+ * What a template or an exported `.antigem-team.md` file proposes (the app's share/TeamShare.kt TeamPlan, same JSON). The
+ * user reviews every member (agent, model, name); nothing exists until they click Create. Never chats, letters, the life
+ * log or secrets; memory and growth only when the user ticks "include memory".
+ */
+export interface TeamPlan {
+  version: number;
+  teams: PlanTeam[];
+  members: PlanMember[];
+  /** Imported routines arrive paused: the user turns each on (nothing runs that the user didn't set). */
+  routines: PlanRoutine[];
+}
+
+export interface PlanTeam {
+  name: string;
+  purpose: string;
+  /** A member's name in the plan. */
+  lead?: string | null;
+  members: string[];
+  notes: string;
+}
+
+export interface PlanMember {
+  name: string;
+  role: string;
+  about: string;
+  soul: string;
+  look: MemberLook;
+  /** A suggestion: the review keeps it only when that agent is on, else the user's new-chat agent. */
+  agent: string;
+  model: string;
+  effort: string;
+  workModel: string;
+  workEffort: string;
+  access: string;
+  self: string;
+  people: string;
+  memory: string;
+}
+
+export interface PlanRoutine {
+  member: string;
+  title: string;
+  schedule: string;
+  instructions: string;
+  notify: boolean;
+  alsoAtNight: boolean;
+}
+
+/** One member as the user left it on the review page. */
+export interface PlanPick {
+  /** The plan member's name (after the review's renames). */
+  plan: string;
+  include: boolean;
+  name: string;
+  agent: string;
+  model: string;
+  effort: string;
+}
+
+const planStr = (v: unknown) => (typeof v === 'string' ? v : '');
+
+/** A plan from JSON of any age (the phone's or ours): missing fields get their defaults. */
+export function normalizePlan(raw: unknown): TeamPlan {
+  const r = isObj(raw) ? raw : {};
+  const arr = (v: unknown) => (Array.isArray(v) ? v.filter(isObj) : []);
+  return {
+    version: typeof r.version === 'number' ? r.version : 1,
+    teams: arr(r.teams).map((t) => ({
+      name: planStr(t.name),
+      purpose: planStr(t.purpose),
+      lead: typeof t.lead === 'string' ? t.lead : null,
+      members: Array.isArray(t.members) ? t.members.filter((x): x is string => typeof x === 'string') : [],
+      notes: planStr(t.notes),
+    })),
+    members: arr(r.members)
+      .map((m) => ({
+        name: planStr(m.name),
+        role: planStr(m.role),
+        about: planStr(m.about),
+        soul: planStr(m.soul),
+        look: normalizeLook(m.look),
+        agent: planStr(m.agent),
+        model: planStr(m.model),
+        effort: planStr(m.effort),
+        workModel: planStr(m.workModel),
+        workEffort: planStr(m.workEffort),
+        access: planStr(m.access) || Access.EDIT,
+        self: planStr(m.self),
+        people: planStr(m.people),
+        memory: planStr(m.memory),
+      }))
+      .filter((m) => m.name.trim()),
+    routines: arr(r.routines).map((x) => ({
+      member: planStr(x.member),
+      title: planStr(x.title),
+      schedule: planStr(x.schedule),
+      instructions: planStr(x.instructions),
+      notify: x.notify === true,
+      alsoAtNight: x.alsoAtNight === true,
+    })),
+  };
+}
+
+/** A free name like base ("Maya", "Maya2", …) among the existing members' names and taken. */
+export function freeName(existing: string[], base: string, taken: string[]): string {
+  const all = new Set([...existing, ...taken].map((n) => n.toLowerCase()));
+  if (!all.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (all.has(`${base}${n}`.toLowerCase())) n++;
+  return `${base}${n}`;
+}
+
 /** What the Teams page asks the host to do (each answered by a teamsDone with the same reqId). */
 export type TeamsAction =
   | { kind: 'createMember'; member: NewMember }
@@ -840,7 +955,13 @@ export type TeamsAction =
   | { kind: 'setRoutinePaused'; id: string; paused: boolean }
   | { kind: 'deleteRoutine'; id: string }
   /** Run now (where members run: the host forwards it there). */
-  | { kind: 'runRoutine'; id: string };
+  | { kind: 'runRoutine'; id: string }
+  /** A template or an imported file, as the user reviewed it: members, then teams, then routines (paused). */
+  | { kind: 'createFromPlan'; plan: TeamPlan; picks: PlanPick[]; includeMemory: boolean }
+  /** Export teams (empty = everyone) to a `.antigem-team.md` file the user picks (the host's save dialog). */
+  | { kind: 'exportTeams'; teamIds: string[]; title: string; includeMemory: boolean }
+  /** Pick a team file (the host's open dialog): answered with the plan's JSON in `text` (null: the user cancelled). */
+  | { kind: 'importTeamFile' };
 
 /** The New routine dialog's fields. */
 export interface RoutineDraftView {

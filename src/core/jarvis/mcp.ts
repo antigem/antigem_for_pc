@@ -14,6 +14,7 @@ import { missionDone, missionIsEmpty } from './managers';
 import * as JText from './text';
 import { baseName, expandHome, pathToUri } from '../paths';
 import { TASK_LABEL, needsUserState, type Task, type Team } from './types';
+import * as JarvisTeams from '../teams/jarvisTeams';
 
 export const INSTRUCTIONS =
   'Jarvis controls the AntiGem extension and leads teams of sub-agents. The first message of a Jarvis chat ' +
@@ -45,6 +46,9 @@ const groupStepsMin = (v: unknown) => {
 
 /** Tools that act for one Jarvis chat (start, steer or stop its work): they must know for certain which chat calls. */
 const ACTING = new Set([
+  // (Teams: only a Jarvis chat that knows itself hands out work or answers Needs you, never another chat with jarvis_mcp)
+  'jarvis_teams_send',
+  'jarvis_teams_answer',
   'jarvis_task_start',
   'jarvis_task_reply',
   'jarvis_task_answer',
@@ -195,6 +199,38 @@ export function jarvisTools(): McpTool[] {
     ),
     t('jarvis_team_list', 'Your teams with their agent, model, project and role, and how many of their tasks are running.', [], { ...managerId }),
     t('jarvis_team_delete', 'Remove one of your teams (its tasks keep running).', ['name'], { name: P('string', 'Team name'), ...managerId }),
+    // ---- Teams: the user's AI members and teams (src/core/teams), only when the user asks for it (the app's wording)
+    t(
+      'jarvis_teams',
+      "The user's Teams (AI members working as colleagues): members with role, agent and what they do now, teams, open tasks, and what " +
+        'waits on the user (Needs you, with ids). Read it before handing something to a member or team, or to read Needs you aloud.',
+      [],
+      {},
+    ),
+    t(
+      'jarvis_teams_send',
+      'Hand the user\'s request to a Teams member or team (when the user names one, e.g. "ask Backend to…"). as=task (default): a task ' +
+        'with a report in the team\'s chat; as=message: to a team, posted in its chat for the lead; to a member, a message in their DM. ' +
+        "Returns at once; results show in Teams, don't wait for them.",
+      ['to', 'text'],
+      {
+        to: P('string', "A member's or team's name"),
+        text: P('string', "What the user wants, complete on its own, in the user's words where possible"),
+        as: P('string', 'task (default) or message', ['task', 'message']),
+        title: P('string', 'A short task title (optional)'),
+      },
+    ),
+    t(
+      'jarvis_teams_answer',
+      'Answer one Teams Needs-you item (ids from jarvis_teams) with the user\'s decision: approve, deny, always (approve and remember for ' +
+        'that member), accept / no (suggestions), answer (text = the answer). Only with the user\'s clear words.',
+      ['id', 'action'],
+      {
+        id: P('string', 'The item id from jarvis_teams'),
+        action: P('string', 'approve, deny, always, accept, no or answer'),
+        text: P('string', 'The answer or a note (optional)'),
+      },
+    ),
     // ---- everyday
     t('jarvis_set_timer', 'Set a timer that shows a notification when it ends (breaks, a build to check later). Give seconds or minutes.', [], {
       minutes: P('number', 'Length in minutes (can be fractional)'),
@@ -456,6 +492,16 @@ class JarvisMcp {
         const n = str(args.name).trim();
         if (!n) return errorResult('name is required');
         return textResult(j.managers.removeTeam(caller!, n) ? `Team ${n} removed.` : `No team ${n}.`);
+      }
+      case 'jarvis_teams':
+      case 'jarvis_teams_send':
+      case 'jarvis_teams_answer': {
+        const teams = j.host.teams?.() ?? null;
+        if (!teams) return errorResult('Teams is not ready yet.');
+        if (name === 'jarvis_teams') return textResult(JarvisTeams.overview(teams));
+        if (name === 'jarvis_teams_answer') return textResult(JarvisTeams.answer(teams, str(args.id), str(args.action), str(args.text) || null));
+        const sendTo = j.host.sendToMember ? (id: string, t: string) => j.host.sendToMember!(id, t) : null;
+        return textResult(await JarvisTeams.send(teams, sendTo, str(args.to), str(args.text), str(args.as) !== 'message', str(args.title) || null));
       }
       case 'jarvis_task_answer': {
         const [t, err] = this.owned(str(args.id), caller);

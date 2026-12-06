@@ -23,7 +23,7 @@ const ROLES: [string, string][] = [
 ];
 
 /** Agents a member can run on here (DeepSeek Harness joins in Phase 9). */
-const MEMBER_AGENTS: AgentKind[] = ['CLAUDE', 'CODEX', 'OPENCODE', 'AGY'];
+export const MEMBER_AGENTS: AgentKind[] = ['CLAUDE', 'CODEX', 'OPENCODE', 'AGY'];
 
 /** Thinking levels an agent offers for a model (the app's fallbacks when the model names none). */
 function effortLevels(agent: string): string[] {
@@ -262,7 +262,7 @@ function Field(props: { label: string; children: any }) {
 }
 
 /** A model of the agent (only what it offers now; "Agent's default" = none chosen) and its thinking level. */
-function ModelPicker(props: { agent: string; label: string; model: string; effort: string; onModel: (m: string) => void; onEffort: (e: string) => void }) {
+export function ModelPicker(props: { agent: string; label: string; model: string; effort: string; onModel: (m: string) => void; onEffort: (e: string) => void }) {
   const models = createMemo(() => state.models[props.agent as AgentKind]?.models ?? []);
   const [open, setOpen] = createSignal(false);
   const [openEffort, setOpenEffort] = createSignal(false);

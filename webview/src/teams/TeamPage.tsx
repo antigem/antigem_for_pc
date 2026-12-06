@@ -11,6 +11,7 @@ import { closeWhenGone, pushTeams, teams, teamsAct, teamsOpen } from './state';
 import { TeamChatContent } from './TeamChat';
 import { TasksList } from './Tasks';
 import { NeedRowView, openNeeds } from './Needs';
+import { ExportDialog } from './Plan';
 import { fmt, T } from './texts';
 import { agentName, swipeTabs, TeamsTabs, TeamsTopBar } from './TeamsScreen';
 
@@ -26,6 +27,7 @@ export function TeamPage(props: { teamId: string; onBack: () => void }) {
   const [menu, setMenu] = createSignal(false);
   const [edit, setEdit] = createSignal(false);
   const [confirmDelete, setConfirmDelete] = createSignal(false);
+  const [exporting, setExporting] = createSignal(false);
   const labels = [TM.chat, TM.board, TM.people, TM.notes];
   // (the chat tab keeps horizontal scrolling for its own content: swipe only on the other tabs)
   onMount(() => body && swipeTabs(body, () => labels.length, teamTab, (i) => teamTab() !== 0 && setTeamTab(i)));
@@ -47,6 +49,7 @@ export function TeamPage(props: { teamId: string; onBack: () => void }) {
                   items={[
                     { label: TM.editTeam, icon: 'edit', onClick: () => (setMenu(false), setEdit(true)) },
                     { label: t().paused ? TM.resumeTeam : TM.pauseTeam, icon: t().paused ? 'play_arrow' : 'pause', onClick: () => (setMenu(false), void teamsAct({ kind: 'pauseTeam', id: t().id, paused: !t().paused })) },
+                    { label: TM.exportTeam, icon: 'upload', onClick: () => (setMenu(false), setExporting(true)) },
                     { label: TM.deleteTeam, icon: 'delete', color: 'var(--danger)', iconColor: 'var(--danger)', divider: true, onClick: () => (setMenu(false), setConfirmDelete(true)) },
                   ]}
                 />
@@ -85,6 +88,7 @@ export function TeamPage(props: { teamId: string; onBack: () => void }) {
             </Switch>
           </div>
           <TeamDialog open={edit()} existing={t()} onClose={() => setEdit(false)} />
+          <ExportDialog open={exporting()} teamIds={[t().id]} title={t().name} onClose={() => setExporting(false)} />
           <Dialog
             open={confirmDelete()}
             onClose={() => setConfirmDelete(false)}

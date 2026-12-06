@@ -427,6 +427,28 @@ button.tm-row:hover {
   gap: 4px;
   margin-top: 10px;
 }
+/* a member on the template / import review */
+.tm-plan .tm-plan-card {
+  margin-top: 10px;
+}
+.tm-plan-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.tm-plan-head > input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin-bottom: 10px;
+  accent-color: var(--primary);
+}
+.tm-grow {
+  flex: 1;
+  min-width: 0;
+}
+.tm-plan {
+  padding-bottom: 96px;
+}
 /* date + time side by side (New routine) */
 .tm-field-pair {
   display: flex;
@@ -540,6 +562,7 @@ button.tm-row:hover {
   color: var(--danger);
   font-size: calc(12 * var(--sp));
 }
+.tm-small.tm-bad,
 .text-btn.tm-bad {
   color: var(--danger);
 }

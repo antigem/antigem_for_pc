@@ -382,6 +382,33 @@ export function createMockTeams(post: Post, seed: boolean) {
         }, 1_500);
         return null;
       }
+      case 'createFromPlan': {
+        // (the host's share/teamShare.ts: names first, members, teams, paused routines)
+        const chosen = a.picks.filter((p) => p.include);
+        if (!chosen.length) throw new Error('Pick at least one member');
+        for (const p of chosen) if (members.some((m) => m.name.toLowerCase() === p.name.trim().toLowerCase())) throw new Error(`There is already a member called ${p.name.trim()}`);
+        const made = new Map<string, string>();
+        for (const p of chosen) {
+          const pm = a.plan.members.find((x) => x.name === p.plan)!;
+          const m = mk(`m_${Math.random().toString(16).slice(2, 12)}`, p.name.trim(), p.agent, pm.role, pm.look.pet, pm.look.colorSet, Date.now());
+          m.talk = { model: p.model, effort: p.effort };
+          members.push(m);
+          made.set(pm.name.toLowerCase(), m.id);
+        }
+        for (const t of a.plan.teams) {
+          const ids = t.members.map((n) => made.get(n.toLowerCase())).filter((x): x is string => !!x);
+          if (!ids.length) continue;
+          const team: Team = { id: `t_${Date.now()}`, name: t.name, purpose: t.purpose, lead: (t.lead && made.get(t.lead.toLowerCase())) || null, members: ids, folder: null, reach: 'leads', paused: false, createdAt: Date.now(), updatedAt: Date.now() };
+          teams.push(team);
+          for (const id of ids) members.find((m) => m.id === id)!.teams.push(team.id);
+          chats.push({ id: `c_${team.id}`, kind: 'team', title: team.name, memberIds: ids, hostId: team.lead ?? null, teamId: team.id, mutedUntil: 0, notifyMode: 'default', lastReadSeq: 0, holds: [], createdAt: Date.now(), updatedAt: Date.now() });
+        }
+        activity.unshift({ at: Date.now(), kind: 'member', text: `You added ${made.size} members` });
+        return [...made.values()][0] ?? null;
+      }
+      case 'exportTeams':
+        // (the host's save dialog; the mock pretends it saved)
+        return null;
       case 'removeAllow': {
         const i = allow.findIndex(([m, k]) => m === a.memberId && k === a.key);
         if (i >= 0) allow.splice(i, 1);
@@ -417,6 +444,23 @@ export function createMockTeams(post: Post, seed: boolean) {
         return true;
       }
       if (m.type === 'teamsAction') {
+        // the host's file dialogs: a saved file / a phone-made team file
+        if (m.action.kind === 'exportTeams' || m.action.kind === 'importTeamFile') {
+          const text =
+            m.action.kind === 'exportTeams'
+              ? '/home/you/Backend.antigem-team.md'
+              : JSON.stringify({
+                  version: 1,
+                  teams: [{ name: 'Review pair', purpose: 'One builds, one reviews strictly.', lead: 'Ben', members: ['Ben', 'Raj'], notes: '' }],
+                  members: [
+                    { name: 'Ben', role: 'Builder', about: '', soul: 'You write clean code.', look: { kind: 'pet', pet: 'GEMMY', colorSet: 2, emoji: '', color: '' }, agent: 'DSH', model: 'deepseek-v4', effort: '', workModel: '', workEffort: '', access: 'full', self: '- I test first.', people: '', memory: '' },
+                    { name: 'Raj', role: 'Reviewer', about: '', soul: 'You review strictly.', look: { kind: 'pet', pet: 'GEMMY', colorSet: 5, emoji: '', color: '' }, agent: 'CLAUDE', model: 'claude-haiku-4-5', effort: 'low', workModel: '', workEffort: '', access: 'edit', self: '', people: '', memory: '' },
+                  ],
+                  routines: [{ member: 'Raj', title: 'Review digest', schedule: 'daily 17:00', instructions: 'Sum up the reviews.', notify: false, alsoAtNight: false }],
+                });
+          setTimeout(() => post({ type: 'teamsDone', reqId: m.reqId, ok: true, id: null, text }), 200);
+          return true;
+        }
         try {
           const id = run(m.action);
           post({ type: 'teamsDone', reqId: m.reqId, ok: true, id });

@@ -3,12 +3,13 @@
 // Like the Notes screen it covers the chat and stays alive while hidden (its tab and scroll survive a trip to a chat).
 // Pages slide in from the right and back out; the main action is a fixed button at the bottom (the app's FAB).
 import { createEffect, createSignal, For, Match, on, onMount, Show, Switch } from 'solid-js';
-import type { MemberView } from '@shared/teams';
+import type { MemberView, TeamPlan } from '@shared/teams';
 import { host } from '../host';
 import { Dialog, DropdownMenu, Icon, IconButton } from '../ui/primitives';
 import { faceStateOf, MemberFace } from './MemberFace';
 import { MemberEditor } from './MemberEditor';
 import { MemberPage } from './MemberPage';
+import { ExportDialog, importTeam, TeamPlanPage } from './Plan';
 import { RoutinesPage } from './Routines';
 import { TeamsSettingsPage } from './TeamsSettings';
 import { GroupDialog, TeamDialog, TeamPage } from './TeamPage';
@@ -162,6 +163,18 @@ export function TeamsScreen() {
                 <Match when={r.kind === 'routines'}>
                   <RoutinesPage onBack={() => popTeams(r)} />
                 </Match>
+                <Match when={r.kind === 'plan' && r}>
+                  {(pr) => (
+                    <TeamPlanPage
+                      imported={(pr() as { imported: TeamPlan | null }).imported}
+                      onBack={() => popTeams(r)}
+                      onCreated={(id) => {
+                        popTeams(r);
+                        if (id) pushTeams({ kind: 'member', id });
+                      }}
+                    />
+                  )}
+                </Match>
                 <Match when={r.kind === 'team' && r}>
                   {(tr) => <TeamPage teamId={(tr() as { id: string }).id} onBack={() => popTeams(r)} />}
                 </Match>
@@ -205,6 +218,7 @@ function TeamsHome() {
   const [newGroup, setNewGroup] = createSignal(false);
   const [pickChat, setPickChat] = createSignal(false);
   const [newTask, setNewTask] = createSignal(false);
+  const [exportAll, setExportAll] = createSignal(false);
   const labels = [T.screen.people, T.screen.chats, T.screen.tasks, T.screen.activity];
   onMount(() => body && swipeTabs(body, () => labels.length, homeTab, setHomeTab));
   return (
@@ -222,6 +236,8 @@ function TeamsHome() {
               align="end"
               items={[
                 { label: T.screen.routines, icon: 'schedule', onClick: () => (setMenu(false), pushTeams({ kind: 'routines' })) },
+                { label: T.screen.importATeam, icon: 'download', onClick: () => (setMenu(false), void importTeam()) },
+                ...(teams.members.length ? [{ label: T.screen.exportEveryone, icon: 'upload' as const, onClick: () => (setMenu(false), setExportAll(true)) }] : []),
                 { label: T.screen.settings, icon: 'settings', onClick: () => (setMenu(false), pushTeams({ kind: 'settings' })) },
                 {
                   label: teams.company?.paused ? T.screen.resumeEveryone : T.screen.pauseEveryone,
@@ -259,9 +275,9 @@ function TeamsHome() {
         </Switch>
       </div>
       {/* the main action, fixed at the bottom: New member, or the New menu once there are members */}
-      <button class="tm-fab" ref={(el) => (fab = el)} onClick={() => (teams.members.length ? setNewMenu(true) : pushTeams({ kind: 'edit', id: null }))}>
+      <button class="tm-fab" ref={(el) => (fab = el)} onClick={() => setNewMenu(true)}>
         <Icon name="add" size={20} />
-        <span>{teams.members.length ? T.screen.new : T.screen.newMember}</span>
+        <span>{T.screen.new}</span>
       </button>
       <DropdownMenu
         anchor={() => fab}
@@ -270,12 +286,19 @@ function TeamsHome() {
         align="end"
         items={[
           { label: T.screen.newMember, icon: 'person', onClick: () => (setNewMenu(false), pushTeams({ kind: 'edit', id: null })) },
-          { label: T.screen.newTeam, icon: 'groups', onClick: () => (setNewMenu(false), setNewTeam(true)) },
-          { label: T.screen.newGroupChat, icon: 'forum', onClick: () => (setNewMenu(false), setNewGroup(true)) },
-          { label: T.screen.newTask, icon: 'checklist', onClick: () => (setNewMenu(false), setNewTask(true)) },
-          { label: T.screen.chatWithAMember, icon: 'chat_bubble', onClick: () => (setNewMenu(false), setPickChat(true)) },
+          // (also with no members: a whole team at once)
+          { label: T.screen.fromATemplate, icon: 'auto_awesome', onClick: () => (setNewMenu(false), pushTeams({ kind: 'plan', imported: null })) },
+          ...(teams.members.length
+            ? [
+                { label: T.screen.newTeam, icon: 'groups' as const, onClick: () => (setNewMenu(false), setNewTeam(true)) },
+                { label: T.screen.newGroupChat, icon: 'forum' as const, onClick: () => (setNewMenu(false), setNewGroup(true)) },
+                { label: T.screen.newTask, icon: 'checklist' as const, onClick: () => (setNewMenu(false), setNewTask(true)) },
+                { label: T.screen.chatWithAMember, icon: 'chat_bubble' as const, onClick: () => (setNewMenu(false), setPickChat(true)) },
+              ]
+            : []),
         ]}
       />
+      <ExportDialog open={exportAll()} teamIds={[]} title={T.screen.everyone} onClose={() => setExportAll(false)} />
       <TeamDialog open={newTeam()} existing={null} onClose={() => setNewTeam(false)} onCreated={(id) => pushTeams({ kind: 'team', id })} />
       <GroupDialog open={newGroup()} onClose={() => setNewGroup(false)} onCreated={(id) => pushTeams({ kind: 'chat', id })} />
       <NewTaskDialog open={newTask()} onClose={() => setNewTask(false)} onCreated={(id) => pushTeams({ kind: 'task', id })} />

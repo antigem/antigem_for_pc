@@ -33,6 +33,7 @@ import type { TeamBroker } from './safety/broker';
 import { usedToday } from './safety/budget';
 import { answerNeed, SETUP_NEED } from './safety/needs';
 import * as Routines from './timers/routines';
+import * as Share from './share/teamShare';
 import { sharedTools } from './engine/setup';
 
 /** Agents a member can run on in VS Code (DeepSeek Harness joins in Phase 9). */
@@ -819,6 +820,13 @@ export class TeamCore {
       case 'runRoutine':
         Routines.runNow(this, a.id);
         return {};
+      // a template or an imported file after the user's review (8.7)
+      case 'createFromPlan':
+        return { id: Share.create(this, a.plan, a.picks, a.includeMemory)[0] };
+      case 'exportTeams':
+      case 'importTeamFile':
+        // (the host runs them: they need its file dialogs)
+        throw new Error('Not here');
       case 'react':
       case 'tellWrong':
       case 'praise':
