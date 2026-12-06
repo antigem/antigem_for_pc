@@ -230,8 +230,8 @@ function applyChat(conversationId: string | null, patch: ChatPatch) {
       const sentTick = state.chat.sentTick;
       // a reset for the chat this view just created keeps its unconfirmed prompt until the host lists it
       const pending = conversationId && conversationId === state.chat.conversationId ? state.chat.pending : [];
-      // (and stays the member's new chat it was linked to)
-      const teamMember = conversationId && conversationId === state.chat.conversationId ? state.chat.teamMember : null;
+      // (and stays the member's new chat it was linked to; an empty new chat's reset has no id on either side)
+      const teamMember = conversationId === state.chat.conversationId ? state.chat.teamMember : null;
       setState('chat', { ...emptyChat(conversationId, agent), sentTick, pending, teamMember });
       setMessages(reconcile({}));
     }

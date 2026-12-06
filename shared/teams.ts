@@ -668,6 +668,21 @@ export interface TeamChatView {
   last: { speaker: string; text: string; at: number } | null;
 }
 
+/** A chat's round right now (src/core/teams/chats): who speaks, and the user's messages waiting for the speaker. */
+export interface RoundView {
+  /** The member speaking now (null: nobody; the round may still have members waiting their turn). */
+  speaking: string | null;
+  /** The user's messages typed while a member spoke: they go out together when it finishes. */
+  queued: string[];
+}
+
+/** Work that waited from before AntiGem closed (letters of a cut turn): nothing runs until the user picks Continue or Drop. */
+export interface HeldView {
+  count: number;
+  /** One line per member and place ("Raj · Core", "Lin · a DM"). */
+  places: string[];
+}
+
 /** Everything the Teams page lists, again on every change. */
 export interface TeamsSnapshot {
   /** Bumps on every change. */
@@ -684,6 +699,15 @@ export interface TeamsSnapshot {
   activity: { at: number; kind: string; text: string }[];
   /** Open Needs-you items. */
   needs: number;
+  /** Chat id → its round now (only chats with one). */
+  rounds: Record<string, RoundView>;
+  held: HeldView;
+}
+
+/** One chat's transcript for its page (the newest lines, oldest first). */
+export interface TeamChatLinesView {
+  chatId: string;
+  lines: ChatLine[];
 }
 
 /** One member's page: its files, its DM topics and its life log (asked for when the page opens). */
@@ -726,9 +750,31 @@ export type TeamsAction =
   | { kind: 'deleteTeam'; id: string }
   | { kind: 'pauseTeam'; id: string; paused: boolean }
   | { kind: 'writeTeamNotes'; id: string; text: string }
+  /** TEAM.md of a team (answered in teamsDone's text). */
+  | { kind: 'readTeamNotes'; id: string }
   /** "Continue with a member…": the end of this chat goes (hidden) into the member's next new DM. */
   | { kind: 'handOver'; memberId: string; conversationId: string }
   /** "Make this chat a member's…": an existing chat of the member's agent becomes one of its DM topics. */
   | { kind: 'adoptChat'; memberId: string; conversationId: string; agent: string; title: string }
   /** Chat ⋮ → Start fresh now: a member chat's next message continues in a fresh chat with a summary. */
-  | { kind: 'startFresh'; conversationId: string };
+  | { kind: 'startFresh'; conversationId: string }
+  // ---- groups, team chats, side chats (8.2)
+  /** A group chat of the user and these members; hostId answers when nobody is named. */
+  | { kind: 'createGroup'; title: string; members: string[]; hostId: string | null }
+  /** The user writes in a group / team chat (a side chat becomes a group the user is in). replyTo: the line's seq. */
+  | { kind: 'postLine'; chatId: string; text: string; replyTo?: number | null }
+  /** Drops one of the user's queued messages (the ✕ on the strip above the composer). */
+  | { kind: 'dropQueued'; chatId: string; index: number }
+  /** Stop: the speaker stops, nobody else answers this message, the queue is cleared. */
+  | { kind: 'stopChat'; chatId: string }
+  /** Hold a member in this chat (skipped until released; its lines wait for it). */
+  | { kind: 'hold'; chatId: string; memberId: string; on: boolean }
+  /** The chat's page was seen up to its newest line (unread dots go). */
+  | { kind: 'markRead'; chatId: string }
+  /** Mute a chat until then (0 = unmute). */
+  | { kind: 'muteChat'; chatId: string; until: number }
+  | { kind: 'renameChat'; chatId: string; title: string }
+  | { kind: 'deleteChat'; chatId: string }
+  /** Work that waited from before AntiGem closed: run it (each turn told it may have been cut) or drop it. */
+  | { kind: 'continueHeld' }
+  | { kind: 'dropHeld' };

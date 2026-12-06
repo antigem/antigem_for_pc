@@ -14,6 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   ActivityRow,
+  HeldView,
+  RoundView,
   ChatLine,
   GrowthRow,
   LifeLine,
@@ -186,6 +188,8 @@ export class TeamsStore {
   private growthT: Table<GrowthRow>;
   private seqT: Table<number>;
   private liveT: Table<{ startedAt: number; endedAt: number }>;
+  private roundsT: Table<RoundView>;
+  private heldT: Table<HeldView>;
   private signalsL: Log<Signal>;
   private activityL: Log<ActivityRow>;
   private usageL: Log<UsageRow>;
@@ -208,6 +212,8 @@ export class TeamsStore {
     this.growthT = new Table(f('growth.json'));
     this.seqT = new Table(f('seq.json'));
     this.liveT = new Table(f('live.json'));
+    this.roundsT = new Table(f('rounds.json'));
+    this.heldT = new Table(f('held.json'));
     this.signalsL = new Log(f('signals.ndjson'));
     this.activityL = new Log(f('activity.ndjson'));
     this.usageL = new Log(f('usage.ndjson'));
@@ -681,6 +687,46 @@ export class TeamsStore {
   /** The session's turn mark: running (endedAt 0) or when it ended; null = never ran. */
   turnMark(sessionId: string): { startedAt: number; endedAt: number } | null {
     return this.liveT.get(sessionId) ?? null;
+  }
+
+  // ------------------------------------------------------------------ rounds and held work (written by the window that runs members)
+
+  /** A chat's round now (null: none); every window's Teams page shows it. */
+  putRound(chatId: string, view: RoundView | null) {
+    const cur = this.roundsT.get(chatId);
+    if (!view && !cur) return;
+    if (view && cur && JSON.stringify(view) === JSON.stringify(cur)) return;
+    this.roundsT.update((t) => {
+      if (view) t[chatId] = view;
+      else delete t[chatId];
+    });
+    this.changed();
+  }
+
+  rounds(): Record<string, RoundView> {
+    return this.roundsT.all();
+  }
+
+  /** Clears every round (the window that ran them starts again: nothing is running any more). */
+  clearRounds() {
+    if (!Object.keys(this.roundsT.all()).length) return;
+    this.roundsT.update((t) => {
+      for (const k of Object.keys(t)) delete t[k];
+    });
+    this.changed();
+  }
+
+  setHeld(view: HeldView) {
+    const cur = this.heldT.get('held');
+    if (cur && JSON.stringify(cur) === JSON.stringify(view)) return;
+    this.heldT.update((t) => {
+      t.held = view;
+    });
+    this.changed();
+  }
+
+  held(): HeldView {
+    return this.heldT.get('held') ?? { count: 0, places: [] };
   }
 
   seen(key: string): number {

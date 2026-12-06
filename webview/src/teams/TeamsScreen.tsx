@@ -5,11 +5,14 @@
 import { createEffect, createSignal, For, Match, on, onMount, Show, Switch } from 'solid-js';
 import type { MemberView } from '@shared/teams';
 import { host } from '../host';
-import { DropdownMenu, Icon, IconButton } from '../ui/primitives';
+import { Dialog, DropdownMenu, Icon, IconButton } from '../ui/primitives';
 import { faceStateOf, MemberFace } from './MemberFace';
 import { MemberEditor } from './MemberEditor';
 import { MemberPage } from './MemberPage';
 import { TeamsSettingsPage } from './TeamsSettings';
+import { GroupDialog, TeamDialog, TeamPage } from './TeamPage';
+import { TeamChatPage } from './TeamChat';
+import { chatWith } from './MemberStrip';
 import {
   closeTeams,
   openTeams,
@@ -24,7 +27,7 @@ import {
   teamsRoute,
   type TeamsRoute,
 } from './state';
-import { fmt, T } from './texts';
+import { fmt, plural, T } from './texts';
 import { openConversation, state } from '../state/store';
 import '../styles/teams.css';
 
@@ -149,6 +152,12 @@ export function TeamsScreen() {
                 <Match when={r.kind === 'settings'}>
                   <TeamsSettingsPage onBack={() => popTeams(r)} />
                 </Match>
+                <Match when={r.kind === 'team' && r}>
+                  {(tr) => <TeamPage teamId={(tr() as { id: string }).id} onBack={() => popTeams(r)} />}
+                </Match>
+                <Match when={r.kind === 'chat' && r}>
+                  {(cr) => <TeamChatPage chatId={(cr() as { id: string }).id} onBack={() => popTeams(r)} />}
+                </Match>
                 <Match when={r.kind === 'edit' && r}>
                   {(er) => (
                     <MemberEditor
@@ -174,7 +183,12 @@ const [homeTab, setHomeTab] = createSignal(0);
 function TeamsHome() {
   let more: HTMLButtonElement | undefined;
   let body: HTMLDivElement | undefined;
+  let fab: HTMLButtonElement | undefined;
   const [menu, setMenu] = createSignal(false);
+  const [newMenu, setNewMenu] = createSignal(false);
+  const [newTeam, setNewTeam] = createSignal(false);
+  const [newGroup, setNewGroup] = createSignal(false);
+  const [pickChat, setPickChat] = createSignal(false);
   const labels = [T.screen.people, T.screen.chats, T.screen.tasks, T.screen.activity];
   onMount(() => body && swipeTabs(body, () => labels.length, homeTab, setHomeTab));
   return (
@@ -208,6 +222,7 @@ function TeamsHome() {
       <Show when={!teams.leader && teamsLoaded()}>
         <div class="tm-note">Members run in another VS Code window; this one shows them.</div>
       </Show>
+      <HeldStrip />
       <TeamsTabs labels={labels} tab={homeTab()} onTab={setHomeTab} />
       <div class="tm-body" ref={body}>
         <Switch>
@@ -226,11 +241,62 @@ function TeamsHome() {
           </Match>
         </Switch>
       </div>
-      <button class="tm-fab" onClick={() => pushTeams({ kind: 'edit', id: null })}>
+      {/* the main action, fixed at the bottom: New member, or the New menu once there are members */}
+      <button class="tm-fab" ref={(el) => (fab = el)} onClick={() => (teams.members.length ? setNewMenu(true) : pushTeams({ kind: 'edit', id: null }))}>
         <Icon name="add" size={20} />
-        <span>{T.screen.newMember}</span>
+        <span>{teams.members.length ? T.screen.new : T.screen.newMember}</span>
       </button>
+      <DropdownMenu
+        anchor={() => fab}
+        open={newMenu()}
+        onClose={() => setNewMenu(false)}
+        align="end"
+        items={[
+          { label: T.screen.newMember, icon: 'person', onClick: () => (setNewMenu(false), pushTeams({ kind: 'edit', id: null })) },
+          { label: T.screen.newTeam, icon: 'groups', onClick: () => (setNewMenu(false), setNewTeam(true)) },
+          { label: T.screen.newGroupChat, icon: 'forum', onClick: () => (setNewMenu(false), setNewGroup(true)) },
+          { label: T.screen.chatWithAMember, icon: 'chat_bubble', onClick: () => (setNewMenu(false), setPickChat(true)) },
+        ]}
+      />
+      <TeamDialog open={newTeam()} existing={null} onClose={() => setNewTeam(false)} onCreated={(id) => pushTeams({ kind: 'team', id })} />
+      <GroupDialog open={newGroup()} onClose={() => setNewGroup(false)} onCreated={(id) => pushTeams({ kind: 'chat', id })} />
+      <Dialog open={pickChat()} onClose={() => setPickChat(false)} title={T.screen.chatWith} actions={<button class="text-btn" onClick={() => setPickChat(false)}>{T.screen.cancel}</button>}>
+        <div class="tm-pick-list">
+          <For each={teams.members}>
+            {(v) => (
+              <button class="tm-row" onClick={() => (setPickChat(false), closeTeams(), chatWith(v.member.id))}>
+                <MemberFace look={v.member.look} name={v.member.name} size={36} />
+                <span class="tm-row-text">
+                  <span class="tm-row-title">{v.member.name}</span>
+                  <span class="tm-row-sub">{[v.member.role, agentName(v.member.agent)].filter((x) => x.trim()).join(' · ')}</span>
+                </span>
+              </button>
+            )}
+          </For>
+        </div>
+      </Dialog>
     </div>
+  );
+}
+
+/** Work that waited from before AntiGem closed: nothing runs by itself; Continue or Drop (the app's HeldStrip). */
+function HeldStrip() {
+  return (
+    <Show when={teams.held.count > 0}>
+      <div class="tm-held">
+        <div class="tm-held-title">{plural(T.needsUi.countThingsWaitFromBeforeAntigem, teams.held.count)}</div>
+        <div class="tm-small">{teams.held.places.slice(0, 4).join(', ')}</div>
+        <div class="tm-small">{T.needsUi.nothingRunsByItselfAfterAntigem}</div>
+        <div class="tm-chip-row">
+          <button class="text-btn" onClick={() => void teamsAct({ kind: 'continueHeld' })}>
+            {T.needsUi.continueText}
+          </button>
+          <button class="text-btn" onClick={() => void teamsAct({ kind: 'dropHeld' })}>
+            {T.needsUi.drop}
+          </button>
+        </div>
+      </div>
+    </Show>
   );
 }
 
@@ -257,11 +323,26 @@ function PeopleByTeam() {
         <For each={teams.teams}>
           {(t) => (
             <>
-              <div class="tm-section">
-                <div class="tm-section-name">{t.name.toUpperCase()}</div>
-                <Show when={t.purpose.trim()}>
-                  <div class="tm-section-sub">{t.purpose}</div>
-                </Show>
+              <div class="tm-section tm-team-head">
+                <button class="tm-team-name" onClick={() => pushTeams({ kind: 'team', id: t.id })}>
+                  <span class="tm-section-name">{t.name.toUpperCase()}</span>
+                  <Show when={t.purpose.trim()}>
+                    <span class="tm-section-sub">{t.purpose}</span>
+                  </Show>
+                </button>
+                {(() => {
+                  const c = () => teams.chats.find((x) => x.chat.kind === 'team' && x.chat.teamId === t.id);
+                  return (
+                    <Show when={c()}>
+                      <button class="tm-team-chat" onClick={() => pushTeams({ kind: 'chat', id: c()!.chat.id })}>
+                        {T.homeLists.teamChat}
+                        <Show when={c()!.unread > 0}>
+                          <span class="tm-dot" />
+                        </Show>
+                      </button>
+                    </Show>
+                  );
+                })()}
               </div>
               <For each={teams.members.filter((v) => t.members.includes(v.member.id))}>
                 {(v) => <PersonRow v={v} badge={v.member.id === t.lead ? T.homeLists.lead : null} />}
@@ -303,7 +384,7 @@ function ChatsAll() {
   const Row = (p: { c: (typeof teams.chats)[number]; muted: boolean }) => {
     const faces = () => p.c.chat.memberIds.map((id) => teams.members.find((v) => v.member.id === id)).filter((v): v is MemberView => !!v).slice(0, 3);
     return (
-      <div class="tm-row static">
+      <button class="tm-row" onClick={() => pushTeams({ kind: 'chat', id: p.c.chat.id })}>
         <span class="tm-faces">
           <For each={faces()}>{(v, i) => <MemberFace look={v.member.look} name={v.member.name} size={26} class={`tm-stack-${i()}`} />}</For>
         </span>
@@ -314,7 +395,7 @@ function ChatsAll() {
         <Show when={!p.muted && p.c.unread > 0}>
           <span class="tm-dot" />
         </Show>
-      </div>
+      </button>
     );
   };
   return (

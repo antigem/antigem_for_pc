@@ -112,9 +112,17 @@ const err = (r: McpResult) => {
 const ROOT = path.join(TMP, 'teams');
 const core = new TeamCore({ log() {} }, ROOT);
 core.start();
+// members made in the same millisecond list in (random) folder order: one millisecond apart keeps the roster's order
+const nextMs = () => {
+  const t = Date.now();
+  while (Date.now() === t);
+};
 const raj = core.createMember(nm('Raj', 'CLAUDE', 'Developer', 'backend', 'You write clean code.'));
+nextMs();
 const tess = core.createMember(nm('Tess', 'CODEX', 'Tester'));
+nextMs();
 const ava = core.createMember(nm('Ava', 'OPENCODE'));
+nextMs();
 const ola = core.createMember(nm('Ola', 'AGY', 'Writer'));
 const team = core.createTeam('Core', 'The API', raj.id, [raj.id, tess.id]);
 const teamChat = core.db.chats().find((c) => c.teamId === team.id)!;
@@ -148,7 +156,7 @@ const memberFile = (id: string, f: string) => core.files.readMemberFile(id, f);
 
 // ------------------------------------------------------------------ the server
 
-await test('the server: /team, team_mcp, the app instructions, only team_info and team_note (each with `me`)', async () => {
+await test('the server: /team, team_mcp, the app instructions, team_info, team_message and team_note (each with `me`)', async () => {
   assert.equal(def.path, '/team');
   assert.equal(def.name, 'team_mcp');
   assert.equal(def.instructions, INSTRUCTIONS);
@@ -156,13 +164,14 @@ await test('the server: /team, team_mcp, the app instructions, only team_info an
   const list = await def.tools();
   assert.deepEqual(
     list.map((t) => t.name),
-    ['team_info', 'team_note'],
+    ['team_info', 'team_message', 'team_note'],
   );
   for (const t of list) {
     const props = (t.inputSchema as { properties: Record<string, { description: string }> }).properties;
     assert.equal(props.me.description, 'Your member token, only if your instructions gave you one');
   }
-  assert.deepEqual((list[1].inputSchema as { required: string[] }).required, ['text']);
+  assert.deepEqual((list[1].inputSchema as { required: string[] }).required, ['to', 'text']);
+  assert.deepEqual((list[2].inputSchema as { required: string[] }).required, ['text']);
   assert.equal((list[0].inputSchema as { required?: string[] }).required, undefined);
   // byte for byte the same for every member (a bound server lists the same tools)
   assert.equal(JSON.stringify(await (await bound(tok('s_raj'))).tools()), JSON.stringify(await (await bound(tok('s_tess'))).tools()));
@@ -516,7 +525,7 @@ await test('through McpHost: X-Device-Id, initialize, tools/list, a member entry
     const list = await rpc(host.url('/team'), { jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.deepEqual(
       list.json.result.tools.map((t: { name: string }) => t.name),
-      ['team_info', 'team_note'],
+      ['team_info', 'team_message', 'team_note'],
     );
     const info = await rpc(entry, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'team_info', arguments: {} } });
     assert.match(info.json.result.content[0].text, /^You: Raj · Developer/);
@@ -532,7 +541,7 @@ await test('through McpHost: X-Device-Id, initialize, tools/list, a member entry
     const noted = await rpc(entry, { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'team_note', arguments: { about: 'http', text: 'over the wire' } } });
     assert.equal(noted.json.result.content[0].text, 'Saved.');
     assert.equal(memberFile(raj.id, 'notes/http.md'), `# http\n- ${day()} · over the wire\n`);
-    const later = await rpc(entry, { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'team_message', arguments: { to: 'Tess', text: 'hi' } } });
+    const later = await rpc(entry, { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'team_task', arguments: { action: 'list' } } });
     assert.equal(later.json.error.code, -32601);
   } finally {
     host.stop();

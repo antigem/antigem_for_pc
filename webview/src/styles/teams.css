@@ -717,3 +717,266 @@ button.tm-row:hover {
   font-size: calc(14 * var(--sp));
   cursor: pointer;
 }
+
+/* ------------------------------------------------------------------ Teams home: team sections, held work */
+
+.tm-team-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tm-team-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+  color: inherit;
+}
+.tm-team-name:hover .tm-section-name {
+  text-decoration: underline;
+}
+.tm-team-chat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(12 * var(--sp));
+  font-weight: 500;
+  color: var(--primary);
+}
+.tm-held {
+  margin: 0 16px 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warning, #f59e0b) 14%, transparent);
+}
+.tm-held-title {
+  font-size: calc(14 * var(--sp));
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------ team page */
+
+.tm-office {
+  flex-shrink: 0;
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  overflow-x: auto;
+  padding: 6px 12px;
+}
+.tm-office-seat {
+  width: 72px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  color: inherit;
+  border-radius: 10px;
+  padding: 2px 0;
+}
+.tm-office-seat:hover {
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+}
+.tm-office-live {
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+.tm-office-name {
+  max-width: 100%;
+  font-size: calc(12 * var(--sp));
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-office-state {
+  font-size: calc(11 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 60%, transparent);
+}
+.tm-team-purpose {
+  padding: 2px 16px 4px;
+  font-size: calc(12 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 62%, transparent);
+}
+.tm-team-body.no-scroll {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.tm-dialog-form {
+  display: flex;
+  flex-direction: column;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.tm-member-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+}
+.tm-member-check {
+  gap: 8px;
+}
+
+/* ------------------------------------------------------------------ team chat */
+
+.tm-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tm-side-banner {
+  padding: 8px 16px;
+  font-size: calc(12 * var(--sp));
+  background: var(--surface-variant, color-mix(in srgb, var(--on-surface) 8%, transparent));
+}
+.tm-lines {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tm-note-line {
+  text-align: center;
+  font-size: calc(11 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 60%, transparent);
+}
+.tm-line {
+  position: relative;
+  display: flex;
+  gap: 8px;
+}
+.tm-line.user {
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+.tm-bubble {
+  max-width: min(320px, 85%);
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--primary-container, color-mix(in srgb, var(--primary) 20%, var(--surface, transparent)));
+  color: var(--on-primary-container, var(--on-surface));
+}
+.tm-bubble-text {
+  font-size: calc(14 * var(--sp));
+  line-height: calc(20 * var(--sp));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tm-reply-ref {
+  font-size: calc(11 * var(--sp));
+  opacity: 0.8;
+}
+.tm-face-gap {
+  width: 30px;
+  flex-shrink: 0;
+}
+.tm-line-main {
+  flex: 1;
+  min-width: 0;
+}
+.tm-line-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+.tm-line-name {
+  font-size: calc(14 * var(--sp));
+  font-weight: 600;
+  color: var(--primary);
+}
+.tm-digest {
+  font-size: calc(11 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 60%, transparent);
+}
+.tm-line-actions {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.tm-line.user .tm-line-actions {
+  margin-left: 0;
+  align-self: center;
+}
+.tm-line:hover .tm-line-actions,
+.tm-line:focus-within .tm-line-actions {
+  opacity: 1;
+}
+.tm-line-act {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: color-mix(in srgb, var(--on-surface) 70%, transparent);
+}
+.tm-line-act:hover {
+  background: color-mix(in srgb, var(--on-surface) 10%, transparent);
+}
+.tm-speaking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+}
+.tm-speaking-text {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(12 * var(--sp));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-chip-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 8px;
+}
+.tm-queued {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.tm-replying {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 12px;
+  font-size: calc(12 * var(--sp));
+}
+.tm-replying > span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px;
+}
+.tm-compose-box {
+  flex: 1;
+  resize: none;
+  max-height: 160px;
+  line-height: calc(20 * var(--sp));
+}

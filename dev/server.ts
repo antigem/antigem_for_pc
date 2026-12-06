@@ -30,6 +30,7 @@ import { checkpoints } from '../src/core/checkpoints';
 import { TeamCore } from '../src/core/teams/TeamCore';
 import { TeamDms } from '../src/core/teams/dms';
 import { teamMcp } from '../src/core/teams/mcp';
+import { attachChats, forwardToLeader, type TeamChats } from '../src/core/teams/chats';
 
 const ROOT = path.resolve(__dirname, '..');
 const workspace = path.resolve(process.argv[2] ?? process.cwd());
@@ -197,7 +198,9 @@ const teams = new TeamCore({ log, health: (m, work) => host.memberHealth(m, work
 teams.start();
 // members' DMs: normal chats sent with the member's setup and hidden note (src/core/teams/dms.ts)
 const teamDms = new TeamDms(teams, { backend: (a) => host.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
-host.attachTeams(teams, teamDms);
+host.attachTeams(teams, teamDms, (a) => forwardToLeader((p) => mcp.url(p), mcp.headers(), a));
+// groups, team chats, side chats and the mailbox run only in the window that serves the MCP port (below)
+let teamChats: TeamChats | null = null;
 // team_mcp: members' own tools (team_info, team_note), each call acting as the member session that makes it
 mcp.register(teamMcp(teams));
 // Jarvis (the command center): the engine runs its loops only in the process that serves the MCP port
@@ -230,6 +233,7 @@ void mcp.start().then((bound) => {
   jarvis.setLeader(bound);
   plugins.setLeader(bound);
   teams.setLeader(bound);
+  if (bound) teamChats = attachChats(teams, teamDms, { backend: (a) => host.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
   if (bound) void browserBridge.start();
 });
 

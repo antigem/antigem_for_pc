@@ -1,14 +1,17 @@
 // `team_mcp`: the tools a team member has (docs/teams/10-storage-and-tools.md § team_mcp). Port of the app's
-// data/teams/mcp/TeamMcp.kt + TeamTools.kt: same tool names, descriptions, refusals and texts. So far team_info and
-// team_note; team_message, team_task and team_later come with their steps (the list stays the same for every member,
-// byte for byte, so prompt caches stay warm; refusals come at call time).
+// data/teams/mcp/TeamMcp.kt + TeamTools.kt: same tool names, descriptions, refusals and texts. So far team_info,
+// team_message (8.2) and team_note; team_task and team_later come with their steps (the list stays the same for every
+// member, byte for byte, so prompt caches stay warm; refusals come at call time).
+// One hidden tool, `_teams_forward` (never listed): another VS Code window runs a Teams chat action here, in the window
+// that runs members (chats/index.ts forwardToLeader).
 //
 // Served by the MCP host at `/team`. Who calls, in this order: a member's own entry `/team?s=<token>` (Claude, Codex;
 // the phone's `/team/s/<token>`), else the `me` argument (Antigravity's shared entry), else OpenCode's session id in
 // `_meta`. A call only counts while that member's turn runs (any window's turn; + a short grace).
-import type { Member } from './models';
+import type { Member, TeamsAction } from './models';
 import { taskSettled } from './models';
 import { agentName, type TeamCore } from './TeamCore';
+import type { ChatEngine } from './chats/engine';
 import * as MemberNotes from './growth/notes';
 import { peopleNotes } from './run/persona';
 import { errorResult, text, type McpResult, type McpServerDef, type McpTool } from '../mcp/server';
@@ -18,6 +21,9 @@ export const INSTRUCTIONS =
   'your memory. Only for team members; other chats are refused.';
 
 const refuse = errorResult;
+
+/** The hidden tool other windows run Teams chat actions with (chats/index.ts forwardToLeader). */
+export const TEAMS_FORWARD_TOOL = '_teams_forward';
 
 /** A member's own entry: `<base>/team?s=<token>` (mcpUrl = the host's url(path)). */
 export function tokenUrl(mcpUrl: (p: string) => string, token: string): string {
@@ -46,6 +52,17 @@ export function tools(): McpTool[] {
       'Who is who in your company: your colleagues (role, what they do, what they are doing now, your notes about them), ' +
         'your teams, and you. Optional `about` = a colleague\'s or team\'s name for details of just that one.',
       { about: { type: 'string', description: "A colleague's or team's name (optional)" } },
+    ),
+    tool(
+      'team_message',
+      "Write to a colleague, a team or a chat. to=a colleague's name: a private side chat (the user can read it); their " +
+        'answer comes back to you as your next turn where you asked, so end your turn after sending if you need it. ' +
+        "to=a team's name: posted in that team's chat for its lead. to=the name of a chat you are in: posted there.",
+      {
+        to: { type: 'string', description: "A colleague's name, a team's name, or a chat you are in" },
+        text: { type: 'string', description: 'Your message: short and complete' },
+      },
+      ['to', 'text'],
     ),
     tool(
       'team_note',
@@ -77,10 +94,28 @@ export function teamMcp(core: TeamCore): McpServerDef {
     version: '1',
     instructions: INSTRUCTIONS,
     tools,
-    call: (name, args, ctx) => callTool(core, token, name, args, ctx?.meta ?? null),
+    hiddenTool: (name) => name === TEAMS_FORWARD_TOOL,
+    call: (name, args, ctx) => (name === TEAMS_FORWARD_TOOL ? forward(core, token, args, ctx?.meta ?? null) : callTool(core, token, name, args, ctx?.meta ?? null)),
     resolve: (query) => make(query.has('s') ? (query.get('s') ?? '') : null),
   });
   return make(null);
+}
+
+/**
+ * `_teams_forward` {action}: runs a Teams action of another VS Code window here (the window that runs members); answers
+ * {ok, id, error, text} as JSON text. Never from a member's entry or a member's OpenCode chat.
+ */
+function forward(core: TeamCore, token: string | null, args: Record<string, unknown>, meta: Record<string, unknown> | null): McpResult {
+  const json = (o: { ok: boolean; id: string | null; error: string | null; text?: string | null }) => text(JSON.stringify(o));
+  if (token !== null || (typeof args.me === 'string' && args.me) || meta?.['ai.opencode/sessionID']) return refuse('Not available here.');
+  const action = args.action as TeamsAction | undefined;
+  if (!action || typeof action !== 'object' || typeof action.kind !== 'string') return json({ ok: false, id: null, error: 'No action' });
+  try {
+    const r = core.act(action);
+    return json({ ok: true, id: r.id ?? null, error: null, ...(r.text != null ? { text: r.text } : {}) });
+  } catch (e) {
+    return json({ ok: false, id: null, error: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 function callTool(core: TeamCore, token: string | null, name: string, args: Record<string, unknown>, meta: Record<string, unknown> | null): McpResult {
@@ -113,6 +148,16 @@ export function call(core: TeamCore, sessionId: string, name: string, args: Reco
     case 'team_note': {
       const r = MemberNotes.call(core, me, sessionId, args);
       return r.ok ? text(r.msg) : refuse(r.msg);
+    }
+    case 'team_message': {
+      const to = (typeof args.to === 'string' ? args.to : '').trim();
+      const body = (typeof args.text === 'string' ? args.text : '').trim();
+      if (!to || !body) return refuse('Give to and text.');
+      // the chat engine runs in the window that runs members (it serves this tool too; null only for a moment)
+      const engine = core.chats as ChatEngine | null;
+      if (!engine || typeof engine.memberWrites !== 'function') return refuse('Teams runs in another VS Code window; try again in a moment.');
+      if (!engine.allowMessage(me.id)) return refuse('Too many messages in a short time. Wait a minute, or finish your turn.');
+      return text(engine.memberWrites(me, sessionId, to, body.slice(0, 4_000)));
     }
     default:
       return refuse(`Unknown tool ${name}.`);

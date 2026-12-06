@@ -2,7 +2,7 @@
 // src/core/teams/TeamCore.ts for what the page can do in step 8.0 (members, teams, pause, member files).
 // `?teams` starts with three members in a team and some activity; without it the company is empty.
 import type { HostToView, ViewToHost } from '@shared/protocol';
-import { Access, defaultCompany, defaultLook, type Member, type MemberView, type Team, type TeamsSnapshot } from '@shared/teams';
+import { Access, defaultCompany, defaultLook, type ChatLine, type Member, type MemberView, type RoundView, type Team, type TeamChat, type TeamsSnapshot } from '@shared/teams';
 
 type Post = (m: HostToView) => void;
 
@@ -48,6 +48,23 @@ export function createMockTeams(post: Post, seed: boolean) {
     activity.unshift({ at: now - 9e6, kind: 'member', text: 'Raj joined' }, { at: now - 8e6, kind: 'member', text: 'Lin joined' }, { at: now - 5e6, kind: 'team', text: 'Team Backend was made' });
     activity.reverse();
   }
+  // chats: each team's chat (+ groups the page makes); lines and rounds as the engine would write them
+  const chats: TeamChat[] = teams.map((t) => ({ id: `c_${t.id}`, kind: 'team', title: t.name, memberIds: t.members, hostId: t.lead ?? null, teamId: t.id, mutedUntil: 0, notifyMode: 'default', lastReadSeq: 0, holds: [], createdAt: t.createdAt, updatedAt: t.updatedAt }));
+  const lines = new Map<string, ChatLine[]>();
+  const rounds: Record<string, RoundView> = {};
+  let seq = 0;
+  const line = (chatId: string, speaker: string, text: string, level = 1, extra: Partial<ChatLine> = {}) => {
+    const l: ChatLine = { seq: ++seq, chatId, speaker, text, mentions: [], level, createdAt: Date.now(), ...extra };
+    lines.set(chatId, [...(lines.get(chatId) ?? []), l]);
+    return l;
+  };
+  if (seed) {
+    line('c_t_back', 'user', 'What is left for the login fix?');
+    line('c_t_back', 'm_raj', 'The token refresh. @Lin can you check the expiry edge case?', 2);
+    line('c_t_back', 'm_lin', 'Checked: a token expiring **during** a request is refreshed twice. Fix is a 3-line change in `auth.ts`.', 1, { digest: 'What it did: ran 2 commands, edited 1 file' });
+    line('c_t_back', 'core', 'Dee can\'t answer: Antigravity is not reachable.', 0);
+  }
+  const sendLines = (chatId: string) => post({ type: 'teamsChatLines', view: { chatId, lines: structuredClone(lines.get(chatId) ?? []) } });
   const health = (m: Member): MemberView['health'] =>
     m.agent === 'AGY' ? { ok: false, reason: 'Antigravity is not reachable', fix: 'OPEN_TROUBLESHOOT', model: '', onBackup: false, effort: '' } : { ok: true, reason: '', fix: 'NONE', model: m.talk.model, onBackup: false, effort: m.talk.effort };
   const snap = (): TeamsSnapshot => ({
@@ -56,10 +73,16 @@ export function createMockTeams(post: Post, seed: boolean) {
     company: { ...company },
     members: members.map((m) => ({ member: structuredClone(m), health: health(m), working: m.id === 'm_lin' ? 'answering you in a DM' : null, paused: m.paused || company.paused || teams.some((t) => t.paused && m.teams.includes(t.id)) })),
     teams: structuredClone(teams),
-    chats: teams.map((t) => ({ chat: { id: `c_${t.id}`, kind: 'team', title: t.name, memberIds: t.members, hostId: t.lead ?? null, teamId: t.id, mutedUntil: 0, notifyMode: 'default', lastReadSeq: 0, holds: [], createdAt: t.createdAt, updatedAt: t.updatedAt }, unread: 0, last: null })),
+    chats: chats.map((chat) => {
+      const ls = lines.get(chat.id) ?? [];
+      const last = ls[ls.length - 1];
+      return { chat: structuredClone(chat), unread: ls.filter((l) => l.seq > chat.lastReadSeq && l.level >= 1 && l.speaker !== 'user').length, last: last ? { speaker: last.speaker, text: last.text, at: last.createdAt } : null };
+    }),
     topics: [],
     activity: [...activity],
     needs: seed ? 1 : 0,
+    rounds: structuredClone(rounds),
+    held: { count: seed ? 2 : 0, places: seed ? ['Lin · Backend', 'Raj · a DM'] : [] },
   });
   const push = () => {
     version++;
@@ -110,6 +133,68 @@ export function createMockTeams(post: Post, seed: boolean) {
         return null;
       case 'startFresh':
         return null;
+      case 'readTeamNotes':
+        return null;
+      case 'createGroup': {
+        const ids = a.members.filter((id) => members.some((m) => m.id === id));
+        if (!ids.length) throw new Error('Pick at least one member');
+        const c: TeamChat = { id: `c_${Math.random().toString(16).slice(2, 10)}`, kind: 'group', title: a.title.trim() || ids.map((id) => members.find((m) => m.id === id)!.name).join(', '), memberIds: ids, hostId: a.hostId ?? ids[0], teamId: null, mutedUntil: 0, notifyMode: 'default', lastReadSeq: 0, holds: [], createdAt: Date.now(), updatedAt: Date.now() };
+        chats.push(c);
+        return c.id;
+      }
+      case 'markRead': {
+        const c = chats.find((x) => x.id === a.chatId);
+        const ls = lines.get(a.chatId) ?? [];
+        if (c && ls.length) c.lastReadSeq = ls[ls.length - 1].seq;
+        return null;
+      }
+      case 'postLine': {
+        const c = chats.find((x) => x.id === a.chatId);
+        if (!c) throw new Error('No chat');
+        if (rounds[c.id]?.speaking) {
+          rounds[c.id].queued.push(a.text);
+          return null;
+        }
+        line(c.id, 'user', a.text, 1, { replyTo: a.replyTo ?? null });
+        const who = /@all/i.test(a.text) ? c.memberIds : [c.hostId ?? c.memberIds[0]];
+        let i = 0;
+        const nextOne = () => {
+          const id = who[i++];
+          if (!id) {
+            delete rounds[c.id];
+            push();
+            sendLines(c.id);
+            return;
+          }
+          rounds[c.id] = { speaking: id, queued: rounds[c.id]?.queued ?? [] };
+          push();
+          setTimeout(() => {
+            if (!rounds[c.id]) return;
+            const m = members.find((x) => x.id === id)!;
+            line(c.id, id, `(mock) ${m.name} here: got it — "${a.text.slice(0, 40)}".`, 2);
+            sendLines(c.id);
+            nextOne();
+          }, 1600);
+        };
+        nextOne();
+        sendLines(c.id);
+        return null;
+      }
+      case 'dropQueued':
+        rounds[a.chatId]?.queued.splice(a.index, 1);
+        return null;
+      case 'stopChat':
+        delete rounds[a.chatId];
+        return null;
+      case 'hold': {
+        const c = chats.find((x) => x.id === a.chatId);
+        if (c) c.holds = a.on ? [...c.holds, a.memberId] : c.holds.filter((x) => x !== a.memberId);
+        return null;
+      }
+      case 'muteChat':
+      case 'continueHeld':
+      case 'dropHeld':
+        return null;
       case 'writeFile':
         files.set(a.id, { ...(files.get(a.id) ?? {}), [a.name]: a.text });
         detail(a.id);
@@ -126,6 +211,10 @@ export function createMockTeams(post: Post, seed: boolean) {
       }
       if (m.type === 'teamsMember') {
         setTimeout(() => detail(m.id), 60);
+        return true;
+      }
+      if (m.type === 'teamsChat') {
+        setTimeout(() => sendLines(m.id), 40);
         return true;
       }
       if (m.type === 'teamsAction') {

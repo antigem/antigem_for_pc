@@ -48,6 +48,16 @@ const STAMP_POLL_MS = 1000;
 /** A member's tools still answer this long after its turn ended (the agent's last tool call may arrive late). */
 const TOOL_GRACE_MS = 15_000;
 
+/** The chat engine (src/core/teams/chats): runs in the window that runs members; the others forward to it. */
+export interface TeamChatsApi {
+  postUser(chatId: string, text: string, replyTo?: number | null): void;
+  dropQueued(chatId: string, index: number): void;
+  stop(chatId: string): void;
+  hold(chatId: string, memberId: string, on: boolean): void;
+  continueHeld(): void;
+  dropHeld(): void;
+}
+
 export interface TeamCoreDeps {
   log(msg: string): void;
   /** Can this member work now? (the agents' own states; until 8.1 every member is fine). */
@@ -82,6 +92,8 @@ export class TeamCore {
   leader = false;
   /** Member id → what it is doing now ("answering you"); filled by member turns (8.1). */
   readonly working = new Map<string, string>();
+  /** The chat engine of this window (set only where members run: the leader). */
+  chats: TeamChatsApi | null = null;
   private listeners = new Set<() => void>();
   private emitTimer: NodeJS.Timeout | null = null;
   private stampTimer: NodeJS.Timeout | null = null;
@@ -481,6 +493,46 @@ export class TeamCore {
     this.reload();
   }
 
+  // ------------------------------------------------------------------ chats (groups, team chats, side chats)
+
+  /** A group chat of the user and memberIds; hostId answers when nobody is named. */
+  createGroup(title: string, memberIds: string[], hostId: string | null): TeamChat {
+    const ids = [...new Set(memberIds)].filter((id) => this.member(id));
+    if (!ids.length) throw new Error('Pick at least one member');
+    const host = hostId && ids.includes(hostId) ? hostId : ids[0];
+    const chat = this.newChat(ChatKind.GROUP, title.trim() || ids.map((id) => this.member(id)!.name).join(', '), orderedMembers(ids, host), host, null);
+    this.db.putChat(chat);
+    this.db.addActivity('chat', `You made the group "${chat.title}"`, { chatId: chat.id });
+    return chat;
+  }
+
+  /** The page showed the chat up to its newest line. */
+  markRead(chatId: string) {
+    const chat = this.db.chat(chatId);
+    if (!chat) return;
+    const last = this.db.lastLineSeq(chatId);
+    if (last > chat.lastReadSeq) this.db.putChat({ ...chat, lastReadSeq: last });
+  }
+
+  muteChat(chatId: string, until: number) {
+    const chat = this.db.chat(chatId);
+    if (chat) this.db.putChat({ ...chat, mutedUntil: until });
+  }
+
+  renameChat(chatId: string, title: string) {
+    const chat = this.db.chat(chatId);
+    if (!chat || !title.trim()) return;
+    this.db.putChat({ ...chat, title: title.trim().slice(0, 80), updatedAt: Date.now() });
+  }
+
+  /** A group or side chat goes (a team's chat goes with its team). The members' sessions there stay hidden. */
+  deleteChat(chatId: string) {
+    const chat = this.db.chat(chatId);
+    if (!chat) return;
+    if (chat.kind === ChatKind.TEAM && this.teams.some((t) => t.id === chat.teamId)) throw new Error("A team's chat goes with its team");
+    this.db.deleteChat(chatId);
+  }
+
   private newChat(kind: string, title: string, memberIds: string[], hostId: string | null, teamId: string | null): TeamChat {
     const now = Date.now();
     return { id: newId('c', 10), kind, title, memberIds, hostId, teamId, mutedUntil: 0, notifyMode: 'default', lastReadSeq: 0, holds: [], createdAt: now, updatedAt: now };
@@ -505,6 +557,8 @@ export class TeamCore {
         .sort((a, b) => Math.max(b.lastTurnAt, b.createdAt) - Math.max(a.lastTurnAt, a.createdAt)),
       activity: this.db.activity(200).map((a) => ({ at: a.at, kind: a.kind, text: a.text })),
       needs: this.db.openNeeds().length,
+      rounds: this.db.rounds(),
+      held: this.db.held(),
     };
   }
 
@@ -518,8 +572,8 @@ export class TeamCore {
     };
   }
 
-  /** Runs one action of the Teams page; returns the id it made (a new member or team). */
-  act(a: TeamsAction): { id?: string } {
+  /** Runs one action of the Teams page; returns the id it made (a new member or team) or the text it read. */
+  act(a: TeamsAction): { id?: string; text?: string } {
     switch (a.kind) {
       case 'createMember':
         return { id: this.createMember(a.member).id };
@@ -555,6 +609,8 @@ export class TeamCore {
       case 'writeTeamNotes':
         this.writeTeamNotes(a.id, a.text);
         return {};
+      case 'readTeamNotes':
+        return { text: this.files.readTeamNotes(a.id) };
       case 'handOver':
       case 'startFresh':
         // (the host runs them: they need the chat)
@@ -562,6 +618,37 @@ export class TeamCore {
       case 'adoptChat':
         this.adoptChat(a.conversationId, a.memberId, a.agent, a.title);
         return {};
+      case 'createGroup':
+        return { id: this.createGroup(a.title, a.members, a.hostId).id };
+      case 'markRead':
+        this.markRead(a.chatId);
+        return {};
+      case 'muteChat':
+        this.muteChat(a.chatId, a.until);
+        return {};
+      case 'renameChat':
+        this.renameChat(a.chatId, a.title);
+        return {};
+      case 'deleteChat':
+        this.deleteChat(a.chatId);
+        return {};
+      case 'postLine':
+      case 'dropQueued':
+      case 'stopChat':
+      case 'hold':
+      case 'continueHeld':
+      case 'dropHeld': {
+        // the chat engine runs where members run (the host forwards from other windows first)
+        const e = this.chats;
+        if (!e) throw new Error('Teams runs in another VS Code window');
+        if (a.kind === 'postLine') e.postUser(a.chatId, a.text, a.replyTo ?? null);
+        else if (a.kind === 'dropQueued') e.dropQueued(a.chatId, a.index);
+        else if (a.kind === 'stopChat') e.stop(a.chatId);
+        else if (a.kind === 'hold') e.hold(a.chatId, a.memberId, a.on);
+        else if (a.kind === 'continueHeld') e.continueHeld();
+        else e.dropHeld();
+        return {};
+      }
     }
   }
 }

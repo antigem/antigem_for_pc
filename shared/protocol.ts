@@ -10,7 +10,7 @@ import type {
   Conversation,
   QueuedMessage,
 } from './model';
-import type { MemberDetailView, TeamsAction, TeamsSnapshot } from './teams';
+import type { MemberDetailView, TeamChatLinesView, TeamsAction, TeamsSnapshot } from './teams';
 
 export type AgentRunState = 'online' | 'starting' | 'offline' | 'error' | 'disabled' | 'not_installed';
 
@@ -804,9 +804,11 @@ export type HostToView =
   /** Answer to teamsMember: one member's files, DM topics and life log. */
   | { type: 'teamsMember'; detail: MemberDetailView }
   /** Answer to teamsAction (same reqId): done, or why not; `id` = what it made (a new member or team). */
-  | { type: 'teamsDone'; reqId: string; ok: boolean; id?: string | null; error?: string | null }
+  | { type: 'teamsDone'; reqId: string; ok: boolean; id?: string | null; error?: string | null; text?: string | null }
   /** Open the Teams page (the status bar item, a command), on a member's page when memberId is set. */
-  | { type: 'teamsShow'; memberId?: string | null };
+  | { type: 'teamsShow'; memberId?: string | null }
+  /** Answer to teamsChat: a group / team / side chat's newest lines. */
+  | { type: 'teamsChatLines'; view: TeamChatLinesView };
 
 /**
  * One thing a chat waits for (the app's AttentionHub.Item): an approval, a question or a plan review. `options`: a
@@ -1079,4 +1081,6 @@ export type ViewToHost =
   | { type: 'teamsOpen' }
   /** A member's page opened (again after each change of that member). */
   | { type: 'teamsMember'; id: string }
+  /** A group / team / side chat's page shows (again after each change): its newest lines. */
+  | { type: 'teamsChat'; id: string }
   | { type: 'teamsAction'; reqId: string; action: TeamsAction };

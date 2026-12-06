@@ -22,7 +22,7 @@ import type { PreviewServer } from './preview/server';
 import type { PhoneAccess } from './phone';
 import type { TeamCore } from './teams/TeamCore';
 import type { TeamDms } from './teams/dms';
-import type { Member, MemberHealthView } from './teams/models';
+import type { Member, MemberHealthView, TeamsAction } from './teams/models';
 import type { AgentBackend, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from './types';
 import { RenderBundle } from './render/bundle';
 import { stemAction, stemChange, stemSettingsPage } from './render/settings';
@@ -515,13 +515,16 @@ export class AppHost {
 
   private teams: TeamCore | null = null;
   private teamDms: TeamDms | null = null;
+  /** Another window runs members: its chat actions go there (src/core/teams/chats forwardToLeader). */
+  private teamsForward: ((a: TeamsAction) => Promise<{ ok: boolean; id?: string | null; error?: string | null; text?: string | null }>) | null = null;
   /** The member chats the list knew last time (a change re-sends the chat list). */
   private teamChatsKey = '';
 
   /** Teams: every change reaches the open views (their Teams page, the drawer's badge, member chats in the list). */
-  attachTeams(core: TeamCore, dms: TeamDms) {
+  attachTeams(core: TeamCore, dms: TeamDms, forward?: (a: TeamsAction) => Promise<{ ok: boolean; id?: string | null; error?: string | null; text?: string | null }>) {
     this.teams = core;
     this.teamDms = dms;
+    this.teamsForward = forward ?? null;
     this.unsubs.push(
       core.onChange(() => {
         this.broadcast({ type: 'teams', snap: core.snapshot() });
@@ -1398,6 +1401,9 @@ export class AppHost {
       case 'teamsMember':
         if (this.teams) v.port.post({ type: 'teamsMember', detail: this.teams.memberDetail(msg.id) });
         return;
+      case 'teamsChat':
+        if (this.teams) v.port.post({ type: 'teamsChatLines', view: { chatId: msg.id, lines: this.teams.db.lines(msg.id, 0, 300) } });
+        return;
       case 'teamsAction': {
         const t = this.teams;
         if (!t) {
@@ -1421,8 +1427,14 @@ export class AppHost {
             v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null });
             return;
           }
+          // group / team chat actions run where members run: another window's, when this one doesn't
+          if (!t.chats && TEAM_CHAT_ACTIONS.has(a.kind) && this.teamsForward) {
+            const r = await this.teamsForward(a);
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: r.ok, id: r.id ?? null, error: r.error ?? null, text: r.text ?? null });
+            return;
+          }
           const r = t.act(a);
-          v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: r.id ?? null });
+          v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: r.id ?? null, text: r.text ?? null });
         } catch (e) {
           v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: false, error: e instanceof Error ? e.message : String(e) });
         }
@@ -1949,6 +1961,9 @@ export class AppHost {
     for (const b of Object.values(this.backends)) b?.dispose();
   }
 }
+
+/** Teams actions the chat engine runs (only where members run; other windows forward them). */
+const TEAM_CHAT_ACTIONS = new Set<string>(['postLine', 'dropQueued', 'stopChat', 'hold', 'continueHeld', 'dropHeld']);
 
 /** A command at the start of a message: "/name" followed by a space or the end. */
 const LEADING_COMMAND = /^\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/;

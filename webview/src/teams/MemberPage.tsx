@@ -6,7 +6,7 @@ import { openConversation } from '../state/store';
 import { Dialog, DropdownMenu, Icon, IconButton } from '../ui/primitives';
 import { faceStateOf, MemberFace } from './MemberFace';
 import { chatWith } from './MemberStrip';
-import { closeTeams, memberDetail, memberView, requestMember, teams, teamsAct } from './state';
+import { closeTeams, closeWhenGone, memberDetail, memberView, requestMember, teams, teamsAct } from './state';
 import { fmt, T } from './texts';
 import { agentName, dayTime, relativeTime, swipeTabs, TeamsTabs, TeamsTopBar, topicTitle } from './TeamsScreen';
 
@@ -15,9 +15,7 @@ const [pageTab, setPageTab] = createSignal(0);
 export function MemberPage(props: { memberId: string; onBack: () => void; onEdit: (id: string) => void }) {
   const v = () => memberView(props.memberId);
   // the member is gone (deleted here or in another window): back to the list
-  createEffect(() => {
-    if (teams.version >= 0 && !v()) props.onBack();
-  });
+  closeWhenGone(() => !!v(), props.onBack);
   // its files, topics and life log: again after each change
   createEffect(on(() => [props.memberId, teams.version] as const, ([id]) => requestMember(id)));
   let more: HTMLButtonElement | undefined;

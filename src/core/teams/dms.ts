@@ -85,7 +85,7 @@ export class TeamDms {
       roster: c.members,
       hasTools: !shared || globalAllowed,
       meToken: shared ? token : null,
-      tools: [TOOL_LINES.team_info, TOOL_LINES.team_note],
+      tools: [TOOL_LINES.team_info, TOOL_LINES.team_message, TOOL_LINES.team_note],
     });
     return memberSetup(m, sessionId, persona, token, effectiveAccess(m, c.company.raiseTo), {
       mcpUrl: (p) => this.api.mcpUrl(p),
@@ -369,5 +369,45 @@ export class TeamDms {
   /** Stops following every turn (the window closes). */
   dispose() {
     for (const stop of [...this.tracking.values()]) stop();
+  }
+
+  /**
+   * A colleague answered what m asked from its DM row (a side chat, 8.2): the member continues there, in the DM's own
+   * chat (the user sees it), with the answers in the hidden note and "↪ A colleague answered" as the visible message
+   * (the app's TeamTurns.answerInDm). Resolves when the turn settled.
+   */
+  async answerInDm(m: Member, row: TeamSession, answers: string): Promise<void> {
+    const c = this.core;
+    const agent = m.agent as AgentKind;
+    const be = this.api.backend(agent);
+    if (!be) throw new Error(`${m.name}'s agent is not on this computer`);
+    const setup = this.setupFor(m, row.id);
+    const notes: string[] = [];
+    const since = sinceLastHere(c.db.lifeSince(m.id, row.lastLifeSeq, 50, row.id));
+    if (since) notes.push(since);
+    notes.push(`${answers}\nContinue where you left off with the user.`);
+    // its history loads first, so the agent resumes it
+    let state: ChatState | null = null;
+    const unsub = be.subscribe(row.nativeChatId, (s) => (state = s));
+    try {
+      try {
+        state = be.getState(row.nativeChatId);
+      } catch {
+        state = null;
+      }
+      const until = Date.now() + 10_000;
+      while (Date.now() < until && (!state || (state as ChatState).isLoading)) await new Promise((r) => setTimeout(r, 200));
+    } finally {
+      unsub();
+    }
+    this.follow(m, row, setup, agent, `(a colleague's answer came back: ${answers.slice(0, 100)})`);
+    const stop = this.tracking.get(row.id);
+    try {
+      await be.send({ conversationId: row.nativeChatId, isNew: false, text: hiddenBlock(notes.join('\n\n')) + '↪ A colleague answered', attachments: [], modelId: null, workspaceUri: null, setup });
+    } catch (e) {
+      stop?.();
+      throw e;
+    }
+    while (stop && this.tracking.get(row.id) === stop) await new Promise((r) => setTimeout(r, 300));
   }
 }

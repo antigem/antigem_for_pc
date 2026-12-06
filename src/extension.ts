@@ -31,6 +31,7 @@ import { checkpoints } from './core/checkpoints';
 import { TeamCore } from './core/teams/TeamCore';
 import { TeamDms } from './core/teams/dms';
 import { teamMcp } from './core/teams/mcp';
+import { attachChats, forwardToLeader, type TeamChats } from './core/teams/chats';
 import { diffDocs } from './diffDocs';
 import { showSystemNote, systemNotifyUnavailable } from './systemNotify';
 import type { AgentKind, ChatAttachment } from '../shared/model';
@@ -513,7 +514,9 @@ export function activate(context: vscode.ExtensionContext) {
   teams.start();
   // members' DMs: normal chats sent with the member's setup and hidden note (src/core/teams/dms.ts)
   const teamDms = new TeamDms(teams, { backend: (a) => host!.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
-  host.attachTeams(teams, teamDms);
+  host.attachTeams(teams, teamDms, (a) => forwardToLeader((p) => mcp.url(p), mcp.headers(), a));
+  // groups, team chats, side chats and the mailbox run only in the window that serves the MCP port (below)
+  let teamChats: TeamChats | null = null;
   // team_mcp: members' own tools (team_info, team_note), each call acting as the member session that makes it
   mcp.register(teamMcp(teams));
   const teamsStatus = () => {
@@ -576,6 +579,7 @@ export function activate(context: vscode.ExtensionContext) {
     jarvis.setLeader(bound);
     plugins.setLeader(bound);
     teams.setLeader(bound);
+    if (bound) teamChats = attachChats(teams, teamDms, { backend: (a) => host!.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
     if (bound) void browserBridge.start();
   });
 
@@ -680,6 +684,8 @@ export function activate(context: vscode.ExtensionContext) {
       host?.reconnect();
     }),
     vscode.commands.registerCommand('antigem.showLogs', () => output.show()),
+    // this window stops running members (its turns already running finish on their own)
+    { dispose: () => teamChats?.detach() },
     { dispose: () => mcp.stop() },
     { dispose: () => preview.stop() },
     { dispose: () => browserBridge.stop() },
