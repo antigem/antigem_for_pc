@@ -1274,7 +1274,18 @@ export type HostToView =
   | { type: 'chipDetails'; details: ChipDetailsView }
   // ---- attention (the pet's badge, reactions and glance; never a notification)
   /** Every chat that works, waits for the user or finished lately (the app's AttentionHub), again on each change. */
-  | { type: 'attention'; chats: AttentionChatView[] };
+  | { type: 'attention'; chats: AttentionChatView[] }
+  // ---- picture pets (pet packs, the Pet Store)
+  /** Every pack on this computer, again on each change (import, pet_mcp, store install, delete). */
+  | { type: 'petPacks'; packs: PetPackInfo[] }
+  /** Answer to petPackFiles: pack.json's text and every sheet as a data URL (`error`: it could not be read). */
+  | { type: 'petPackFiles'; id: string; version: number; packJson: string; sheets: Record<string, string>; error?: string | null }
+  /** pet_play: the pet on screen shows a state, reaction, move or animation by name for `ms`. */
+  | { type: 'petPlay'; what: string; ms: number }
+  /** The Pet Store page's state (after petStore {open | refresh | install…}, and on each change while open). */
+  | { type: 'petStore'; store: PetStoreView }
+  /** pet_create needs an SVG frame drawn: the view draws `svg` at width × height and answers petRasterized. */
+  | { type: 'petRasterize'; reqId: string; svg: string; width: number; height: number };
 
 /**
  * One thing a chat waits for (the app's AttentionHub.Item): an approval, a question or a plan review. `options`: a
@@ -1313,6 +1324,80 @@ export interface AttentionChatView {
   error: string;
 }
 
+/** One picture pet on this computer (the app's PackInfo). `version` changes whenever its files change. */
+export interface PetPackInfo {
+  id: string;
+  name: string;
+  author: string;
+  license: string;
+  source: string;
+  about: string;
+  emoji: string;
+  tag: string;
+  pixelArt: boolean;
+  animations: number;
+  frames: number;
+  diskBytes: number;
+  /** dsh-Go states it has an animation of its own for. */
+  states: string[];
+  reactions: string[];
+  warnings: string[];
+  /** "dsh", "codex", "mcp" or "zip". */
+  origin: string;
+  importedAt: number;
+  /** Its colour looks' names (the antigem block). */
+  looks: string[];
+  specialName: string;
+  treat: string;
+  /** Installed from the Pet Store: the source's key, the store version and the zip's SHA-256 (for Update). */
+  storeSource: string;
+  storeVersion: string;
+  storeSha: string;
+  version: number;
+}
+
+/** A place pets come from: a GitHub repository (and branch / folder) or an index.json link. */
+export interface PetStoreSourceView {
+  key: string;
+  name: string;
+  page: string;
+  builtIn: boolean;
+}
+
+/** One pet in the Pet Store, with whether it is installed (`state`) and its download progress (0..1) while installing. */
+export interface PetStoreEntryView {
+  key: string;
+  sourceKey: string;
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  authors: string[];
+  license: string;
+  tags: string[];
+  emoji: string;
+  pixelArt: boolean;
+  animations: number;
+  frames: number;
+  states: string[];
+  /** The store picture (https). */
+  previewUrl: string;
+  size: number;
+  link: string;
+  state: 'get' | 'installed' | 'update' | 'other';
+  progress: number | null;
+}
+
+export interface PetStoreView {
+  sources: PetStoreSourceView[];
+  entries: PetStoreEntryView[];
+  /** Source key → why its list could not be read. */
+  errors: Record<string, string>;
+  loading: boolean;
+  /** When the lists were last read (ms; 0 = never). */
+  fetchedAt: number;
+}
+
 export type ConversationAction = 'delete' | 'fork' | 'rename' | 'archive' | 'unarchive' | 'copyId' | 'openInEditor';
 
 export type ViewToHost =
@@ -1321,6 +1406,14 @@ export type ViewToHost =
   | { type: 'attentionAnswer'; agent: AgentKind; chatId: string; itemId: string; action: 'approve' | 'deny' | 'answer'; answer?: string }
   /** The pet's glance: stop a working chat (open or not). */
   | { type: 'attentionStop'; agent: AgentKind; chatId: string }
+  /** A pack's files for drawing it (answer: petPackFiles). */
+  | { type: 'petPackFiles'; id: string }
+  /** Settings → Pets: import a zip (file picker), export a pack (save dialog), delete one (the host confirms). */
+  | { type: 'petPackAction'; action: 'import' | 'export' | 'delete'; id?: string }
+  /** The Pet Store: `open` (send the cached lists, fetch when old), `refresh`, `install` an entry (key), `addSource` (link), `removeSource` (key), `close`. */
+  | { type: 'petStore'; action: 'open' | 'close' | 'refresh' | 'install' | 'addSource' | 'removeSource'; key?: string; link?: string }
+  /** Answer to petRasterize: a PNG data URL of the drawn SVG, or null with an error. */
+  | { type: 'petRasterized'; reqId: string; dataUrl: string | null; error?: string }
   /** This view now shows conversation `id` (null = an empty new-chat screen for `agent`). */
   | { type: 'openConversation'; id: string | null; agent?: AgentKind }
   | {
