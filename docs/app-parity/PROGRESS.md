@@ -21,9 +21,8 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Resume here (next chat) — state at 2026-12-06 (afternoon)
 
-Phases 0–6 done, Phase 7a (pets, Settings → Pets) and 7b (attention: badge, reactions, glance, double-click) done and
-committed (5905ff4, c504609); before them 8e499f3 (one-line "Claude" in the chooser, Browser card tidy + Copy the
-link). Newest build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7ab.vsix` (bridges
+Phases 0–7 done (7a pets 5905ff4, 7b attention c504609, 7c picture pets 0009a51) plus plugin approvals 2a1cf6f; before them 8e499f3 (one-line "Claude" in the chooser, Browser card tidy + Copy the
+link). Newest build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.vsix` (all of Phase 7 + plugin approvals) (bridges
 rebuilt from the app's tree; not installed by them: their VS Code still runs the 2026-11-22 build, which is why they
 saw no Antigravity chips). Nothing uncommitted.
 
