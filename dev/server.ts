@@ -27,6 +27,7 @@ import { OpenCodeBackend } from '../src/core/opencode/OpenCodeBackend';
 import type { KeyValueStore } from '../src/core/types';
 import { PreviewServer } from '../src/core/preview/server';
 import { checkpoints } from '../src/core/checkpoints';
+import { TeamCore } from '../src/core/teams/TeamCore';
 
 const ROOT = path.resolve(__dirname, '..');
 const workspace = path.resolve(process.argv[2] ?? process.cwd());
@@ -189,6 +190,10 @@ mcp.register(themeMcp({ get: () => host.getUiPrefs(), set: (p) => host.patchUiPr
 const pets = new Pets();
 host.attachPets(pets);
 mcp.register(pets.mcp());
+// Teams: ~/.antigem/teams unless ANTIGEM_TEAMS_DIR points elsewhere
+const teams = new TeamCore({ log });
+teams.start();
+host.attachTeams(teams);
 // Jarvis (the command center): the engine runs its loops only in the process that serves the MCP port
 const jarvis = new JarvisEngine({ host: host.jarvisApi(), store: kv, log, bridge, mcp });
 host.attachJarvis(jarvis);
@@ -218,6 +223,7 @@ setPresetEnv({ port: mcp.port, deviceId, served: (p) => mcp.serves(p) });
 void mcp.start().then((bound) => {
   jarvis.setLeader(bound);
   plugins.setLeader(bound);
+  teams.setLeader(bound);
   if (bound) void browserBridge.start();
 });
 

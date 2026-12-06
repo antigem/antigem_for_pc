@@ -27,6 +27,7 @@ import { restoreRuns, runsSnapshot } from './state/stepGroups';
 import { chooseFirstAgents, firstRun, inputExpanded, openLinkedConversation, send, setLeaveForLinkHook, setState, state } from './state/store';
 import { FirstRunAgents } from './components/AgentSetup';
 import { NotesScreen, setNotesOpen } from './components/Notes';
+import { TeamsScreen } from './teams/TeamsScreen';
 import { JarvisCommandStrip } from './components/JarvisCommand';
 import { JarvisOverlay } from './components/JarvisOverlay';
 import { JarvisPanel } from './components/JarvisPanel';
@@ -140,6 +141,7 @@ export function App() {
         onNotes={() => (setDrawerOpen(false), setNotesOpen(true))}
       />
       <NotesScreen />
+      <TeamsScreen />
       <JarvisOverlay />
       <SettingsScreen />
       <ModelSheet />

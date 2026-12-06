@@ -157,6 +157,7 @@ import i_policy from '@material-design-icons/svg/outlined/policy.svg?raw';
 import i_lock from '@material-design-icons/svg/outlined/lock.svg?raw';
 import i_model from '@material-design-icons/svg/outlined/model_training.svg?raw';
 import i_forum from '@material-design-icons/svg/outlined/forum.svg?raw';
+import i_groups from '@material-design-icons/svg/outlined/groups.svg?raw';
 import i_chat from '@material-design-icons/svg/outlined/chat.svg?raw';
 import i_cloud_sync from '@material-design-icons/svg/outlined/cloud_sync.svg?raw';
 import i_folder_special from '@material-design-icons/svg/outlined/folder_special.svg?raw';
@@ -212,6 +213,7 @@ const raw = {
   lock: i_lock,
   model: i_model,
   forum: i_forum,
+  groups: i_groups,
   chat: i_chat,
   cloud_sync: i_cloud_sync,
   shield: i_shield,

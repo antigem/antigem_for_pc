@@ -15,16 +15,28 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
-| 8 · Teams replaces Crew | not started | |
+| 8 · Teams replaces Crew | 8.0 done | 86359e9 (Crew/Groups removed), Teams core + JSON store + Teams page shell (the commit after it). 8.1–8.7 next |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
-## Resume here (next chat) — state at 2026-12-06 (afternoon)
+## Resume here (next chat) — state at 2026-12-06 (evening)
 
-Phases 0–7 done (7a pets 5905ff4, 7b attention c504609, 7c picture pets 0009a51) plus plugin approvals 2a1cf6f; before them 8e499f3 (one-line "Claude" in the chooser, Browser card tidy + Copy the
-link). Newest build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.vsix` (all of Phase 7 + plugin approvals) (bridges
-rebuilt from the app's tree; not installed by them: their VS Code still runs the 2026-11-22 build, which is why they
-saw no Antigravity chips). Nothing uncommitted.
+Phases 0–7 done (7a pets 5905ff4, 7b attention c504609, 7c picture pets 0009a51, plugin approvals 2a1cf6f). Newest
+build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.vsix` (their VS Code still runs the
+2026-11-22 build).
+
+**Phase 8.0 done and committed** (user OK'd): 86359e9 = Crew removal (121 files, −25k lines; the 14 kept files
+moved with `git mv` into `src/core/teams/{engine,run,safety,store}/`, `locks.ts`, `usage.ts`), then the Teams commit:
+`shared/teams.ts`, `src/core/teams/{models,TeamCore}.ts`, `store/{teamFiles,teamsStore}.ts`, host / extension /
+dev-server wiring, `shared/protocol.ts` Teams messages, `webview/src/teams/*`, `styles/teams.css`, the drawer's
+Teams button + `groups` icon, mock (`webview/src/dev/mockTeams.ts`), `scripts/gen-team-texts.mjs`,
+`dev/test-teams.ts`, `package.json` command. Nothing uncommitted.
+
+Teams checks: `npx esbuild dev/test-teams.ts --bundle --platform=node --target=node20 --format=esm
+--outfile=dist/test-teams.mjs && node dist/test-teams.mjs` → "all passed · 9 checks". Mock UI: `?mock&empty&teams=page`
+(`&member=m_raj` opens a member's page; `?teams` alone seeds members without opening the page). Browser-checked: the
+People list (still pet faces, team section, working ring, can't-work "!") and a member page (Chats / Activity /
+Notes). Not looked at in the browser: the member editor (the user took over the automated tab).
 
 Fixture checks: `npx esbuild dev/test-fixtures.ts --bundle --platform=node --target=node20
 --outfile=dist/test-fixtures.js --log-level=warning && node dist/test-fixtures.js` → "all checks passed · 23
@@ -36,11 +48,16 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. Phase 8 (Teams replaces Crew): plan in 04-teams.md, steps 8.0–8.7 in 06-phases.md (8.0 storage + member model + Teams
-   page shell AND Crew/Groups removed in the same step). The phone's Teams is the source: the app repo's docs/teams/
-   (+ its PROGRESS.md) and data/teams/, ui/teams/. Member faces are the pets (webview/src/pets, PetPreview).
-   Then 9–10 per 06-phases.md (dsh in 9 with its Browser chip).
-   When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`.
+1. Phase 8.1 (DMs + member faces). App sources: `data/teams/{TeamTurns,run/Persona,run/TurnNotes,engine/EngineRunner,
+   engine/EngineSessions,mcp/TeamMcp,mcp/TeamTools,health/MemberHealth,TeamSecret}.kt` and the app's
+   docs/teams/PROGRESS.md "Phase 1". VS Code pieces: `setupFor(member, session)` → `ThreadSetup` (Persona port) for
+   the moved `teams/engine/*` adapters; `team_mcp` at `/team` (+ `/team/s/<token>`) on `src/core/mcp/server.ts` with
+   `team_info` + `team_note`; MemberHealth from the host's agent states (`TeamCoreDeps.health`); member chats hidden
+   from the drawer (a `Conversation` flag from `db.allNativeIds()`; listed DMs show the face); the send intercept at
+   `// Teams' send intercept goes here (Phase 8.1)` in host.ts; the Message button + "Continue with a member…".
+   Then 8.2–8.7 per 06-phases.md, then 9–10 (dsh in 9 with its Browser chip).
+   When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
+   Teams texts: `node scripts/gen-team-texts.mjs`.
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
 `http://127.0.0.1:5173/?mock&cards` (every kind of tool card) or `?mock&empty&signedout=CLAUDE|AGY` (sign-in flow).
@@ -91,8 +108,28 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
 
 - `dev/test-claude.ts(64,41)` has a type error from before this work (TS2366); `tsc -p tsconfig.json` reports it. Not
   touched.
+- `dev/test-jarvis.ts` fails at "newChat answers jarvisNewChat" (`TypeError … reading 'text'`); it fails the same on
+  an untouched copy of HEAD from before the Crew removal (found by the removal helper, 2026-12-06). Not touched.
+- Left after the Crew removal: `host.ts` `agentBackend()` has no callers now (Teams 8.1 may use it);
+  `src/core/types.ts:46` cites the deleted docs/crew/PLAN.md; ARCHITECTURE.md still describes Crew.
 
 ## Log
+
+- 2026-12-06 · Phase 8.0 (86359e9 + the Teams commit; the first commit try was refused by the permission check, the
+  user then OK'd it). Crew, Group chats, Mission
+  Control, Inbox, Automations and src/crewEvents.ts removed by a helper (staged; users' ~/.antigem/crew and groups
+  untouched; kept pieces git-mv'd into src/core/teams/). Teams core: `shared/teams.ts` (TeamModels port, lenient
+  normalize* for phone files, view types, TeamsAction), `store/teamFiles.ts` (the phone's folder layout, atomic
+  writes), `store/teamsStore.ts` (teams.db's tables as JSON / NDJSON under ~/.antigem/teams/db/, same method names,
+  one seq counter per kind), `TeamCore.ts` (members / teams / company / pause, a team chat per team, activity,
+  snapshot, a `.changed` stamp so other VS Code windows reload, leader flag), host messages `teams*`, status bar item
+  "Teams: n working · n need you" (`antigem.teams.open`, shown only while something goes on), the drawer's Teams
+  button with a Needs-you dot. Webview `webview/src/teams/`: Teams page (People by team · Chats · Tasks · Activity,
+  ⋮ Pause everyone, New member), member page (Chats · Activity · Notes, ⋮ Edit / Pause / Delete), member editor
+  (faces, colours, role chips → soul, agent, models + thinking, advanced access / folder), still pet faces (one frame
+  per look, cached). Texts generated from the app's en.json (`scripts/gen-team-texts.mjs`; "tap" → "click", "phone"
+  → "computer"). `dev/test-teams.ts` 9 checks. Message (DMs) comes in 8.1, so a member page's "Click Message" text
+  points at a button that is not there yet.
 
 - 2026-12-06 · Phase 7c: picture pets (two helpers + integration). Host `src/core/pets/`: PNG / GIF / APNG codecs on
   Node's zlib (no new dependency; checked against ImageMagick / ffmpeg), packs in `~/.antigem/pets/packs/<id>/`

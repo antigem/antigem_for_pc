@@ -28,6 +28,7 @@ import { ClaudeBackend } from './core/claude/ClaudeBackend';
 import { OpenCodeBackend } from './core/opencode/OpenCodeBackend';
 import { PreviewServer } from './core/preview/server';
 import { checkpoints } from './core/checkpoints';
+import { TeamCore } from './core/teams/TeamCore';
 import { diffDocs } from './diffDocs';
 import { showSystemNote, systemNotifyUnavailable } from './systemNotify';
 import type { AgentKind, ChatAttachment } from '../shared/model';
@@ -42,6 +43,8 @@ let previewReady: Promise<void> | null = null;
 let sidebarView: vscode.WebviewView | undefined;
 /** The count on the AntiGem icon (kept for a side bar that is created later). */
 let badge: vscode.ViewBadge | undefined;
+/** Teams' status bar item ("Teams: 2 working · 1 needs you"), shown only while something is going on. */
+let teamsItem: vscode.StatusBarItem | undefined;
 
 const MAX_SELECTION = 40_000;
 const EXCLUDE = '**/{node_modules,.git,dist,build,out,.next,.venv,__pycache__,target}/**';
@@ -502,6 +505,28 @@ export function activate(context: vscode.ExtensionContext) {
   const pets = new Pets();
   host.attachPets(pets);
   mcp.register(pets.mcp());
+  // Teams (~/.antigem/teams, the phone's Teams): members, teams, their chats; members run only in the window that
+  // serves the MCP port (setLeader below). Its status bar item replaces a notification (the user hears nothing else).
+  const teams = new TeamCore({ log });
+  teams.start();
+  host.attachTeams(teams);
+  const teamsStatus = () => {
+    const line = teams.statusLine();
+    if (!line) {
+      teamsItem?.hide();
+      return;
+    }
+    if (!teamsItem) {
+      teamsItem = vscode.window.createStatusBarItem('antigem.teams', vscode.StatusBarAlignment.Right, 90);
+      teamsItem.name = 'AntiGem Teams';
+      teamsItem.command = 'antigem.teams.open';
+      teamsItem.tooltip = 'Open the Teams page';
+      context.subscriptions.push(teamsItem);
+    }
+    teamsItem.text = `$(organization) ${line}`;
+    teamsItem.show();
+  };
+  context.subscriptions.push({ dispose: teams.onChange(teamsStatus) });
   // Jarvis (the command center): the engine runs its loops only in the process that serves the MCP port
   const jarvis = new JarvisEngine({ host: host.jarvisApi(), store: kv, log, bridge, mcp });
   host.attachJarvis(jarvis);
@@ -544,6 +569,7 @@ export function activate(context: vscode.ExtensionContext) {
   void mcp.start().then((bound) => {
     jarvis.setLeader(bound);
     plugins.setLeader(bound);
+    teams.setLeader(bound);
     if (bound) void browserBridge.start();
   });
 
@@ -632,6 +658,9 @@ export function activate(context: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand('antigem.openInEditor', () => {
       openChatPanel(context, sidebarViewId ? (host?.viewConversation(sidebarViewId) ?? null) : null);
+    }),
+    vscode.commands.registerCommand('antigem.teams.open', async () => {
+      await deliver({ type: 'teamsShow', memberId: null });
     }),
     vscode.commands.registerCommand('antigem.focus', async () => {
       await deliver({ type: 'focusComposer' });

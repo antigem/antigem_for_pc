@@ -20,6 +20,7 @@ import { AttentionFeed } from './attention';
 import type { AgyBackend } from './agy/AgyBackend';
 import type { PreviewServer } from './preview/server';
 import type { PhoneAccess } from './phone';
+import type { TeamCore } from './teams/TeamCore';
 import type { AgentBackend, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from './types';
 import { RenderBundle } from './render/bundle';
 import { stemAction, stemChange, stemSettingsPage } from './render/settings';
@@ -504,6 +505,21 @@ export class AppHost {
     p.onChange(() => {
       for (const v of this.views.values()) if (v.settingsPage === 'root' || v.settingsPage === 'phone') void this.postSettings(v);
     });
+  }
+
+  // ------------------------------------------------------------------ Teams (src/core/teams)
+
+  private teams: TeamCore | null = null;
+
+  /** Teams: every change reaches the open views (their Teams page, the drawer's badge). */
+  attachTeams(core: TeamCore) {
+    this.teams = core;
+    this.unsubs.push(core.onChange(() => this.broadcast({ type: 'teams', snap: core.snapshot() })));
+  }
+
+  /** Opens the Teams page in the views (a member's page on top when memberId is given). */
+  openTeams(memberId?: string | null) {
+    this.broadcast({ type: 'teamsShow', memberId: memberId ?? null });
   }
 
   /** Settings → Browser (pages 'browser*'); its status changes refresh the pages that show it. */
@@ -1279,6 +1295,26 @@ export class AppHost {
       case 'petPackAction':
         await this.petPackAction(v, msg.action, msg.id);
         return;
+      case 'teamsOpen':
+        if (this.teams) v.port.post({ type: 'teams', snap: this.teams.snapshot() });
+        return;
+      case 'teamsMember':
+        if (this.teams) v.port.post({ type: 'teamsMember', detail: this.teams.memberDetail(msg.id) });
+        return;
+      case 'teamsAction': {
+        const t = this.teams;
+        if (!t) {
+          v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: false, error: 'Teams is not ready yet' });
+          return;
+        }
+        try {
+          const r = t.act(msg.action);
+          v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: r.id ?? null });
+        } catch (e) {
+          v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: false, error: e instanceof Error ? e.message : String(e) });
+        }
+        return;
+      }
       case 'petStore':
         await this.petStoreAction(v, msg.action, msg.key, msg.link);
         return;
@@ -1791,6 +1827,7 @@ export class AppHost {
     this.checkpoints.dispose();
     this.memory?.dispose();
     this.pets?.dispose();
+    this.teams?.dispose();
     if (this.petStoreTimer) clearTimeout(this.petStoreTimer);
     for (const w of this.rasterWaits.values()) clearTimeout(w.timer);
     this.rasterWaits.clear();

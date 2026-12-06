@@ -75,6 +75,11 @@
         "category": "AntiGem"
       },
       {
+        "command": "antigem.teams.open",
+        "title": "Open Teams",
+        "category": "AntiGem"
+      },
+      {
         "command": "antigem.addSelection",
         "title": "Add Selection to AntiGem Chat",
         "category": "AntiGem"

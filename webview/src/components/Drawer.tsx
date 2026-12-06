@@ -12,6 +12,7 @@ import { JARVIS_CYAN, JarvisBot } from './JarvisBot';
 import { jarvis, jarvisAction, setJarvisPanelOpen } from '../state/jarvis';
 import { exportChat } from '../state/exportFlow';
 import { agentAccent, agentChipLabel, alpha, relativeTime, workspaceName } from '../util/format';
+import { openTeams, teams } from '../teams/state';
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 const PINNED_GROUP = '\u0000pinned';
@@ -485,6 +486,10 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
             {/* Notes & to-do lists (the app's floating switcher entry) */}
             <button class="footer-btn" title="Notes" onClick={() => props.onNotes?.()}>
               <Icon name="edit_note" size={21} />
+            </button>
+            {/* Teams: members, teams, their chats (the dot: something needs you) */}
+            <button class="footer-btn" classList={{ 'teams-needs': teams.needs > 0 }} title={teams.needs ? `Teams: ${teams.needs} need${teams.needs === 1 ? 's' : ''} you` : 'Teams'} onClick={() => (props.onClose(), openTeams())}>
+              <Icon name="groups" size={21} />
             </button>
             {/* the Jarvis panel (tasks, activity, stop all) while Jarvis is on */}
             <Show when={jarvis.enabled}>

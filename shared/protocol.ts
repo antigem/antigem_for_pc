@@ -10,6 +10,7 @@ import type {
   Conversation,
   QueuedMessage,
 } from './model';
+import type { MemberDetailView, TeamsAction, TeamsSnapshot } from './teams';
 
 export type AgentRunState = 'online' | 'starting' | 'offline' | 'error' | 'disabled' | 'not_installed';
 
@@ -796,7 +797,16 @@ export type HostToView =
   /** pet_create needs an SVG frame drawn: the view draws `svg` at width × height and answers petRasterized. */
   | { type: 'petRasterize'; reqId: string; svg: string; width: number; height: number }
   /** Answer to petPackAction import: the pack it made (its result dialog), or null (cancelled, or failed: a toast says why). */
-  | { type: 'petImported'; id: string | null };
+  | { type: 'petImported'; id: string | null }
+  // ---- Teams (src/core/teams, shared/teams.ts)
+  /** Everything the Teams page lists: after teamsOpen and again on every change. */
+  | { type: 'teams'; snap: TeamsSnapshot }
+  /** Answer to teamsMember: one member's files, DM topics and life log. */
+  | { type: 'teamsMember'; detail: MemberDetailView }
+  /** Answer to teamsAction (same reqId): done, or why not; `id` = what it made (a new member or team). */
+  | { type: 'teamsDone'; reqId: string; ok: boolean; id?: string | null; error?: string | null }
+  /** Open the Teams page (the status bar item, a command), on a member's page when memberId is set. */
+  | { type: 'teamsShow'; memberId?: string | null };
 
 /**
  * One thing a chat waits for (the app's AttentionHub.Item): an approval, a question or a plan review. `options`: a
@@ -1061,4 +1071,10 @@ export type ViewToHost =
       teamName?: string | null;
       on?: boolean | null;
       settingsPage?: string | null;
-    };
+    }
+  // ---- Teams (src/core/teams): answered with teams / teamsMember / teamsDone
+  /** The Teams page opened: send the snapshot. */
+  | { type: 'teamsOpen' }
+  /** A member's page opened (again after each change of that member). */
+  | { type: 'teamsMember'; id: string }
+  | { type: 'teamsAction'; reqId: string; action: TeamsAction };

@@ -27,6 +27,7 @@ import type {
 } from '@shared/protocol';
 import { BLOOP_COLORS, makeBloop, makePuff, PEBBLE_COLORS, SPROUT_COLORS, type TestPackFiles } from '../pets/pack/testPack';
 import { createMockSettings } from './mockSettings';
+import { createMockTeams } from './mockTeams';
 import { mockCheckpointRequest, mockRestorePoints } from './mockCheckpoints';
 import { cardsChat } from './mockCards';
 
@@ -998,6 +999,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
   // ---------------------------------------------------------------- view → host
   const mockSettings = createMockSettings(post);
   const mockPets = createMockPets(post, (key, value) => mockSettings.handle({ type: 'setUiPref', key, value }));
+  const mockTeams = createMockTeams(post, params.has('teams'));
   let savedProjects = [WS.api, 'file:///home/dev/projects/old-blog'];
   const jstate = jarvisState();
   let mockNotes: NoteView[] = [
@@ -1041,6 +1043,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
     if (fakeSignIn(m)) return;
     if (mockSettings.handle(m)) return;
     if (mockPets.handle(m)) return;
+    if (mockTeams.handle(m)) return;
     switch (m.type) {
       case 'ready': {
         const view = (params.get('view') as 'sidebar' | 'panel') ?? 'sidebar';
@@ -1124,6 +1127,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
             2500 * SPEED,
           );
         mockPets.ready();
+        mockTeams.ready();
         // shared view prefs arrive a moment later (the view starts on its defaults)
         setTimeout(mockSettings.sendPrefs, 300 * SPEED);
         setTimeout(sendConversations, 700 * SPEED);
