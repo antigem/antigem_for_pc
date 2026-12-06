@@ -45,7 +45,7 @@ import {
 import { MAX_RETRIES, OpenCodeTranscript, formToolId, permissionOf, questionnaireOf, safeId, type Permission } from './OpenCodeTranscript';
 import { OpenCodeSettings } from './OpenCodeSettings';
 import { checkpoints } from '../checkpoints/client';
-import { OPENCODE_CREW_SERVER, OPENCODE_CREW_TOOLS, opencodeAgent, opencodeAgentId } from '../crew/engines/opencode';
+import { OPENCODE_CREW_SERVER, OPENCODE_CREW_TOOLS, opencodeAgent, opencodeAgentId } from '../teams/engine/opencode';
 import { compactTokens, effortDescription, effortLabel, usageTone } from '../claude/protocol';
 
 const EMIT_INTERVAL_MS = 33;

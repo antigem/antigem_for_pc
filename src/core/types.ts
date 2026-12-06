@@ -39,7 +39,7 @@ export interface SendRequest {
   effort?: string | null;
   /** A new Claude chat's extended thinking. */
   thinking?: boolean | null;
-  /** A Crew bot's chat: its persona, own MCP server and tool limits (src/core/crew). Sent with every message. */
+  /** A Crew bot's chat: its persona, own MCP server and tool limits (src/core/teams/engine). Sent with every message. */
   setup?: ThreadSetup | null;
 }
 
@@ -47,7 +47,7 @@ export interface SendRequest {
 export type CrewAccess = 'talk' | 'read' | 'edit' | 'auto' | 'full';
 
 /**
- * A Crew bot's chat setup. Each backend applies it as hard as its engine allows (src/core/crew/engines/caps.ts):
+ * A Crew bot's chat setup. Each backend applies it as hard as its engine allows (src/core/teams/engine/caps.ts):
  * Claude = process flags, Codex = thread config, OpenCode = a hidden agent, Antigravity = a global MCP entry and a
  * hidden persona block in the message (it has no per-chat setup).
  */

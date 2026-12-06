@@ -27,8 +27,6 @@ import type {
 } from '@shared/protocol';
 import { BLOOP_COLORS, makeBloop, makePuff, PEBBLE_COLORS, SPROUT_COLORS, type TestPackFiles } from '../pets/pack/testPack';
 import { createMockSettings } from './mockSettings';
-import { createMockGroups } from './mockGroups';
-import { createMockCrew } from './mockCrew';
 import { mockCheckpointRequest, mockRestorePoints } from './mockCheckpoints';
 import { cardsChat } from './mockCards';
 
@@ -1000,8 +998,6 @@ export function startMock(post: Post): (m: ViewToHost) => void {
   // ---------------------------------------------------------------- view → host
   const mockSettings = createMockSettings(post);
   const mockPets = createMockPets(post, (key, value) => mockSettings.handle({ type: 'setUiPref', key, value }));
-  const mockGroups = createMockGroups(post);
-  const mockCrew = createMockCrew(post);
   let savedProjects = [WS.api, 'file:///home/dev/projects/old-blog'];
   const jstate = jarvisState();
   let mockNotes: NoteView[] = [
@@ -1045,8 +1041,6 @@ export function startMock(post: Post): (m: ViewToHost) => void {
     if (fakeSignIn(m)) return;
     if (mockSettings.handle(m)) return;
     if (mockPets.handle(m)) return;
-    if (mockGroups(m)) return;
-    if (mockCrew(m)) return;
     switch (m.type) {
       case 'ready': {
         const view = (params.get('view') as 'sidebar' | 'panel') ?? 'sidebar';

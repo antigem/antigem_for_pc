@@ -17,7 +17,7 @@ import { ClaudeSettings } from './ClaudeSettings';
 import { ALLOW_ONCE, PLAN_PREFIX, SUGGESTION_PREFIX } from './approvals';
 import { applyClaudeQuota, claudeQuotaGroups, groupViews, scopedLimits } from './quota';
 import { countdownText } from '../agy/quota';
-import { claudeCrew } from '../crew/engines/claude';
+import { claudeCrew } from '../teams/engine/claude';
 import {
   PERMISSION_MODES,
   compactTokens,

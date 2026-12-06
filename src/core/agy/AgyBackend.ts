@@ -8,7 +8,7 @@ import type { AiModel, ChatAttachment, ChatMessage, Conversation, QueuedMessage,
 import type { AgentStatus, ApprovalChoiceView, ApprovalView, AttentionChatView, AttentionItemView, ChipDetailsView, ControlChipView, DetailTone, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
 import { compactTokens, usageTone } from '../claude/protocol';
 import type { AgentBackend, BackendChange, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
-import { AGY_CREW_SERVER, softPreamble } from '../crew/engines/agy';
+import { AGY_CREW_SERVER, softPreamble } from '../teams/engine/agy';
 import type { BridgeManager } from '../bridge/BridgeManager';
 import { GrpcClient, GrpcError } from './grpc';
 import { HubRpc, decodeAs, encodeAs, lengthDelimited, patchMessage, rawFields } from './proto';

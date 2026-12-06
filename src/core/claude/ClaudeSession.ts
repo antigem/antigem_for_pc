@@ -14,7 +14,7 @@ import { attachedFilesBlock, cleanTitle, displayUserText, type FileRef } from '.
 import { uriToPath } from '../paths';
 import { ClaudeTranscript, questionnaireFrom, withKind } from './ClaudeTranscript';
 import { approvalViews } from './approvals';
-import type { ClaudeCrewSpawn } from '../crew/engines/claude';
+import type { ClaudeCrewSpawn } from '../teams/engine/claude';
 import { contextUsage, limitsOf, providerOf, rawModel, sameLimits, sessionState, str, type BridgeFrame, type ContextUsage, type SpawnConfig } from './protocol';
 import type { ClaudeBackend } from './ClaudeBackend';
 import { checkpoints } from '../checkpoints/client';
@@ -775,7 +775,7 @@ export class ClaudeSession {
 
   /**
    * A Crew bot's setup (persona, own MCP server, tool limits), sent before each of its prompts: the bridge keeps it
-   * as spawn options and restarts the process when its key changed (src/core/crew/engines/claude.ts).
+   * as spawn options and restarts the process when its key changed (src/core/teams/engine/claude.ts).
    */
   applyCrew(setup: { crew: ClaudeCrewSpawn; permissionMode: string }) {
     this.permissionMode = setup.permissionMode;

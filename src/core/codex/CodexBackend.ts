@@ -59,7 +59,7 @@ import {
 import { remainingText } from '../agy/settingsKit';
 import { compactTokens, usageTone } from '../claude/protocol';
 import { checkpoints } from '../checkpoints/client';
-import { codexApproval, codexPersonaContext, codexSandboxPolicy, codexThreadParams } from '../crew/engines/codex';
+import { codexApproval, codexPersonaContext, codexSandboxPolicy, codexThreadParams } from '../teams/engine/codex';
 
 const EMIT_INTERVAL_MS = 33;
 const SOURCES = ['cli', 'vscode', 'exec', 'appServer'];

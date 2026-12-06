@@ -4,7 +4,6 @@ import './dev/vscodeEmulation';
 import './dev/installMock';
 import './vscodeReset';
 import './state/jarvis';
-import './state/groups';
 import { render } from 'solid-js/web';
 import { App } from './App';
 import { initTheme } from './theme';
@@ -27,8 +26,6 @@ import './styles/agentsetup.css';
 import './styles/notes.css';
 import './styles/jarvis.css';
 import './styles/jarvispanel.css';
-import './styles/groups.css';
-import './styles/crew.css';
 
 initTheme();
 // the wallpaper behind the chat, the sidebar and Notes (the theme's art or a picture)
