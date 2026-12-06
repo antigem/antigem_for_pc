@@ -219,6 +219,21 @@ await test('policy: levels, outward at every level, risky, folders, team tools, 
   assert.equal(d('edit', edit('/work/app/src/a.ts'), ['/work/app']).verdict, 'allow');
   assert.equal(d('edit', edit('/etc/hosts'), ['/work/app']).verdict, 'ask');
   assert.equal(d('auto', edit('/etc/hosts'), ['/work/app']).verdict, 'allow');
+  // Claude's card: the command, then "# <description>"; its usual commit has the push after a heredoc
+  const commit = bash(`git add a.ts && git commit -m "$(cat <<'EOF'\nfix: a\nEOF\n)" && git push origin main\n# Commit and push`);
+  assert.equal(d('edit', commit).verdict, 'ask');
+  assert.equal(d('auto', commit).outward, true);
+  assert.equal(d('edit', bash('git status\n# Show the status')).key, 'Bash(git status)');
+  // "Always" on a chained command remembers that exact command, not its first words
+  assert.equal(d('edit', bash('cd /work/app && git push origin main')).key, 'Bash(git push)');
+  assert.equal(d('edit', bash('git status && git push')).key, 'Bash(git status && git push)');
+  assert.equal(d('edit', bash('cd /work/app && npm test && git push')).key, 'Bash(npm test && git push)');
+  assert.equal(d('edit', bash('cd /work/app && rm -rf ~'), [], ['Bash(cd)', 'Bash(cd /work/app)']).verdict, 'ask');
+  assert.equal(d('edit', bash('git status; git push'), [], ['Bash(git status)']).verdict, 'ask');
+  assert.equal(d('edit', bash('cd /work/app && git push'), [], ['Bash(git push)']).verdict, 'allow');
+  // a read is one line
+  assert.equal(d('read', bash('cat a.txt\nnode run.js')).verdict, 'deny');
+  assert.equal(d('read', bash('cat a.txt\n# Show it')).verdict, 'allow');
 });
 
 // ------------------------------------------------------------------ the broker

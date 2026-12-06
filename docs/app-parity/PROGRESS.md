@@ -15,7 +15,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
-| 8 · Teams replaces Crew | 8.0–8.5 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 0703ef7 (8.4 growth), 8.5 safety + Needs you (this commit). 8.6–8.7 next |
+| 8 · Teams replaces Crew | 8.0–8.5 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 0703ef7 (8.4 growth), fafd814 (8.5 safety + Needs you), 8.5 live test + policy fix (this commit). 8.6–8.7 next |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
@@ -69,12 +69,17 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 (the user's own chat). Save/restore `~/.antigem_bridge/launched-binary.json`; stop the test bridge with its
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
+**Live approvals** (`dev/test-teams-safety-live.ts`, same env/build): an Edit-access haiku member alone in a group
+is asked four times to run `git push origin main` to a bare repo in the temp folder: each push became a level-3
+Needs-you item ("run the command: git push origin main" · "in Ship · it reaches outside (asks at every level)" · the
+command), the turn waited, the sheet's `answerNeed` action answered: Deny → nothing pushed, the member said it was
+refused; Allow once → pushed, no rule; Always → pushed, rule `Bash(git push)`; then the push ran without an item. All
+checks pass (~42 s of haiku).
+
 **Next steps, in order:**
 1. A browser look at the 8.4 screens in the mock (Growth tab, 👍 / 👎 / Tell … on chat lines, Settings → Teams →
    Growth, rule suggestion on the team page's Notes): the Chrome extension is connected again (8.5 was checked with it).
-2. 8.5 not tried live: a real member asking for `git push` in a group on the test ports (an approval in Needs you,
-   answered from the sheet). Offline checks cover it with a fake agent.
-3. Phase 8.6: suggested routines (`team_later` → a `routine` Needs-you item, Accept / No; the row already renders and
+2. Phase 8.6: suggested routines (`team_later` → a `routine` Needs-you item, Accept / No; the row already renders and
    `answerNeed` just closes it until then), the Routines page, routines run only while VS Code runs and only what the
    user set (memory: only-user-set automation); then 8.7 (share / import `.antigem-team.md`, templates, Jarvis'
    `jarvis_teams*` tools), then 9–10.
@@ -128,6 +133,11 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   custom provider whose id equals a built-in one (`openrouter` → `openrouter-custom`), VS Code does not pass `--no-dsh`
   (nothing runs until dsh is used).
 
+- Same "Always" key gap in the APP (not changed, the user's call): `Policy.keyOf` keeps the command's first two words
+  and is checked before the outward test, so Always on `git status && git push` saves `Bash(git status)` and later
+  `git status; <anything>` runs unasked (`cd /x && git push` → `Bash(cd /x)`). The app passes the whole command, so
+  it has no first-line problem. VS Code's Jarvis (`jarvis/controller.ts` `commandOf`) still reads only the first
+  line for its risk rule (a `git push` after a heredoc is not "risky" there): not Teams, not changed.
 - `dev/test-claude.ts(64,41)` has a type error from before this work (TS2366); `tsc -p tsconfig.json` reports it. Not
   touched.
 - `dev/test-jarvis.ts` fails at "newChat answers jarvisNewChat" (`TypeError … reading 'text'`); it fails the same on
@@ -136,6 +146,14 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   `src/core/types.ts:46` cites the deleted docs/crew/PLAN.md; ARCHITECTURE.md still describes Crew.
 
 ## Log
+
+- 2026-12-06 · Phase 8.5 live test (`dev/test-teams-safety-live.ts`, passes, see Resume here). Found and fixed in
+  `safety/policy.ts` while reading it: (1) only a Bash approval's FIRST line was read, so Claude's usual commit
+  (`git add … && git commit -m "$(cat <<'EOF'` … `)" && git push`, the push on a later line) was not outward and ran
+  unasked at Edit / Auto; now every line counts (Claude's last "# description" line dropped), and a command of several
+  lines is never a read. (2) "Always for <member>" remembered the first words, so Always on `cd x && git push` saved
+  `Bash(cd)` and every later `cd … && <anything>` ran unasked; now a leading `cd <dir> &&` is skipped and a chained /
+  piped / redirected / multi-line command is remembered exactly. 8 new offline checks in test-teams-safety (10 pass).
 
 - 2026-12-06 · Phase 8.5: safety + Needs you. `safety/broker.ts` is now the app's Broker (TeamBroker): every approval of
   a member's own chat turn (group seat, side chat, task; not the DMs the user opened, those keep the chat's card) goes

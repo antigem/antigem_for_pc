@@ -37,16 +37,31 @@ const OUTWARD_BASH =
 /** Its own team tools (team_mcp): never asked. */
 const TEAM_TOOL = /mcp__team__|antigem_team|(^|__|\s)team_(info|message|task|ask|note|later|manage)\b/i;
 
-/** The command a Bash approval runs ("$ npm test" → "npm test"). */
+/**
+ * The whole command a Bash approval runs ("$ npm test" → "npm test"), every line of it: Claude's usual commit is
+ * `git add … && git commit -m "$(cat <<'EOF'` … `EOF` … `)" && git push`, so the push sits on a later line. Claude's card
+ * ends with "# <description>" (claude/approvals.ts): that line is not the command. OpenCode lists one "$ cmd" a line.
+ */
 function commandOf(a: ApprovalView): string {
-  const p = (a.preview ?? a.target ?? '').split('\n')[0] ?? '';
-  return p.replace(/^\s*\$\s*/, '').trim();
+  const lines = (a.preview ?? a.target ?? '').split('\n');
+  if (lines.length > 1 && /^# /.test(lines[lines.length - 1])) lines.pop();
+  return lines
+    .map((l) => l.replace(/^\s*\$\s/, ''))
+    .join('\n')
+    .trim();
 }
+
+/** Chained, piped, redirected, substituted or several lines: "Always" can only remember that exact command. */
+const COMPOUND = /[;&|<>`\n]|\$\(/;
 
 /** "Bash(git push)", "Edit(/abs/dir)", "mcp(slack send_message)": what "always allow" remembers. */
 export function approvalKey(a: ApprovalView, tool: string): string {
   if (/^bash$/i.test(tool) || a.icon === 'terminal') {
-    const words = commandOf(a).split(/\s+/).filter((w) => w && !w.includes('='));
+    // "cd <its folder> && git push": changing folder is not the action
+    const cmd = commandOf(a).replace(/^(\s*cd\s+[^\s;&|<>`]+\s*&&)+\s*/, '');
+    // a key of its first words would let "cd x && <anything>" or "git status; git push" run unasked later
+    if (COMPOUND.test(cmd)) return `Bash(${cmd})`;
+    const words = cmd.split(/\s+/).filter((w) => w && !w.includes('='));
     const head = words[0] ?? '';
     // "git push", "npm test", "docker push": the sub-command is part of the key
     const sub = words[1] && /^[a-z][\w:-]*$/i.test(words[1]) && !words[1].startsWith('-') ? ` ${words[1]}` : '';
@@ -80,7 +95,9 @@ export function decide(i: DecideInput): Decision {
   const key = approvalKey(a, tool);
   const hay = `${tool} ${a.title} ${a.subtitle ?? ''} ${a.target ?? ''}`;
   const cmd = /^bash$/i.test(tool) || a.icon === 'terminal' ? commandOf(a) : '';
-  const risk: Risk = cmd ? bashRisk(cmd) : d.risk === 'READ' ? 'READ' : 'NORMAL';
+  // (a read is one line: "cat a" + a second line could run anything)
+  const cmdRisk = cmd ? bashRisk(cmd) : null;
+  const risk: Risk = cmdRisk ? (cmdRisk === 'READ' && cmd.includes('\n') ? 'NORMAL' : cmdRisk) : d.risk === 'READ' ? 'READ' : 'NORMAL';
   const outward = (!!cmd && OUTWARD_BASH.test(cmd)) || (/^mcp|mcp__|\bmcp\b/i.test(`${tool} ${a.icon}`) && OUTWARD_TOOL.test(tool));
   const out = (verdict: Verdict, reason: string): Decision => ({ verdict, reason, key, outward, risk, summary: d.summary, tool });
   // its own team tools never ask
