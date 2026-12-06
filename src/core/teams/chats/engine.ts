@@ -4,11 +4,13 @@
 // only on letters (mail/scheduler.ts runs them; chats/turns.ts is one member's turn).
 // Runs in the window that runs members. Rounds live in memory; each chat's {speaking, queued} is mirrored into the
 // store (rounds.json) on every change, so every window's Teams page shows "Raj is answering…" and the queue strip.
-// Not here yet: tasks (`/task …` is a plain line until 8.3), growth hooks (8.4); VS Code has no notifications.
+// `/task @Name|@Team …` gives the user's task (tasks/engine.ts) with its card in the chat.
+// Not here yet: growth hooks (8.4); VS Code has no notifications.
 import { randomBytes } from 'node:crypto';
-import { ChatKind, type ChatLine, type Letter, type Member, type RoundView, type TeamChat } from '../models';
+import { ChatKind, Place, type ChatLine, type Letter, type Member, type RoundView, type TeamChat } from '../models';
 import type { TeamChatsApi, TeamCore } from '../TeamCore';
 import type { Scheduler } from '../mail/scheduler';
+import type { TaskEngine } from '../tasks/engine';
 import * as Router from './router';
 
 export const MAX_HOPS = 3;
@@ -42,6 +44,8 @@ export class ChatEngine implements TeamChatsApi {
   private readonly messageTimes = new Map<string, number[]>();
   /** Set by attachChats (the engine and the scheduler need each other). */
   scheduler: Scheduler | null = null;
+  /** Set by attachChats: `/task` gives tasks with it. */
+  tasks: TaskEngine | null = null;
 
   constructor(private readonly core: TeamCore) {}
 
@@ -90,10 +94,20 @@ export class ChatEngine implements TeamChatsApi {
       chat = { ...chat0, kind: ChatKind.GROUP, hostId: chat0.memberIds[0] ?? null };
       c.db.putChat(chat);
     }
-    // "/task @Raj fix the login": tasks come in 8.3; until then it is a plain line
+    // "/task @Raj fix the login": a task for that member (or team, or the host), its card in this chat
     if (/^\/task /i.test(text.trimStart())) {
-      const seq = this.addLine({ chatId, speaker: 'user', text });
-      this.note(chatId, 'Tasks come in a later step.', seq);
+      const body = text.trimStart().slice(6).trim();
+      const mt = Router.mentions(body, c.members, c.teams);
+      const to = mt.teams[0] ?? mt.members[0] ?? chat.hostId ?? chat.memberIds[0];
+      if (!to) return;
+      this.addLine({ chatId, speaker: 'user', text });
+      const brief = body.replace(/(?<![\w@])@[\p{L}\p{N}_-]+\s*/gu, '').trim() || body;
+      try {
+        if (!this.tasks) throw new Error('Teams runs in another VS Code window');
+        this.tasks.create({ requester: 'user', requesterSession: null, to, title: '', brief, cardChat: chatId, userWords: text });
+      } catch (e) {
+        this.note(chatId, `Could not make the task: ${(e as Error).message}`, null);
+      }
       c.bump();
       return;
     }
@@ -224,7 +238,10 @@ export class ChatEngine implements TeamChatsApi {
       if (!asker) continue;
       const answer =
         text === null ? `${m.name} could not answer (${(error ?? 'stopped').slice(0, 100)}).` : pass ? `${m.name} had nothing to add.` : `${m.name} answered in your side chat: "${text}"`;
-      this.post({ to: asker.id, kind: 'answer', from: m.id, text: answer, replyToSession: back, priority: 3 });
+      // asked from its task: the answer is news on that task (it keeps the task open until read)
+      const from = c.db.session(back);
+      const taskId = from?.place === Place.TASK ? (from.taskId ?? null) : null;
+      this.post({ to: asker.id, kind: 'answer', from: m.id, text: answer, replyToSession: back, taskId, priority: 3 });
     }
     if (round && round.speaking === m.id) this.next(chatId);
     else c.bump();

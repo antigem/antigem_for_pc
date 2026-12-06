@@ -29,6 +29,7 @@ import { FirstRunAgents } from './components/AgentSetup';
 import { NotesScreen, setNotesOpen } from './components/Notes';
 import { TeamsScreen } from './teams/TeamsScreen';
 import { MemberPickHost, TeamMemberStrip } from './teams/MemberStrip';
+import { GiveTaskHost } from './teams/Tasks';
 import { JarvisCommandStrip } from './components/JarvisCommand';
 import { JarvisOverlay } from './components/JarvisOverlay';
 import { JarvisPanel } from './components/JarvisPanel';
@@ -146,6 +147,7 @@ export function App() {
       <NotesScreen />
       <TeamsScreen />
       <MemberPickHost />
+      <GiveTaskHost />
       <JarvisOverlay />
       <SettingsScreen />
       <ModelSheet />

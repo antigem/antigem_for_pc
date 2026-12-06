@@ -43,6 +43,9 @@ const AGENT_NAMES: Record<string, string> = {
 
 export const agentName = (agent: string) => AGENT_NAMES[agent] ?? agent;
 
+/** Turn errors that mean the member can't work for a while (the app's blockingError). */
+const BLOCKING_ERROR = /credit|billing|quota|insufficient|payment|subscribe|usage limit|unauthori[sz]ed|\b401\b|\b403\b|signed out|not logged in|model .*(not found|does not exist|unavailable)/i;
+
 /** How often other windows' changes are looked for. */
 const STAMP_POLL_MS = 1000;
 /** A member's tools still answer this long after its turn ended (the agent's last tool call may arrive late). */
@@ -56,6 +59,16 @@ export interface TeamChatsApi {
   hold(chatId: string, memberId: string, on: boolean): void;
   continueHeld(): void;
   dropHeld(): void;
+}
+
+/** The task engine (src/core/teams/tasks): runs where members run (the leader); other windows forward to it. */
+export interface TeamTasksApi {
+  /** A task the user gives; returns its id (throws with a message the page shows). */
+  createByUser(n: { to: string; title: string; brief: string; doneWhen: string | null; reviewer: string | null; cardChat: string | null; userWords: string | null }): string;
+  answer(taskId: string, answer: string): void;
+  retry(taskId: string): void;
+  cancel(taskId: string): void;
+  reassign(taskId: string, to: string): void;
 }
 
 export interface TeamCoreDeps {
@@ -94,6 +107,10 @@ export class TeamCore {
   readonly working = new Map<string, string>();
   /** The chat engine of this window (set only where members run: the leader). */
   chats: TeamChatsApi | null = null;
+  /** The task engine of this window (set only where members run: the leader). */
+  tasks: TeamTasksApi | null = null;
+  /** Member id → why it can't work for a while (no credits, signed out, model gone) and until when. */
+  private blocked = new Map<string, { why: string; until: number }>();
   private listeners = new Set<() => void>();
   private emitTimer: NodeJS.Timeout | null = null;
   private stampTimer: NodeJS.Timeout | null = null;
@@ -239,10 +256,40 @@ export class TeamCore {
     return this.working.has(memberId);
   }
 
+  /**
+   * After every member turn (the app's TeamCore.afterTurn): a failure the agent's own state can't see (no credits, quota,
+   * signed out, model gone) marks the member "can't work" for 30 min, or until a good turn or a model change.
+   */
+  afterTurn(memberId: string, ok: boolean, error: string | null) {
+    if (ok) {
+      if (this.blocked.delete(memberId)) this.bump();
+      return;
+    }
+    if (!error || !BLOCKING_ERROR.test(error)) return;
+    const first = !this.blocked.has(memberId);
+    this.blocked.set(memberId, { why: error.trim().slice(0, 140), until: Date.now() + 30 * 60_000 });
+    if (first) this.db.addActivity('health', `${this.member(memberId)?.name ?? 'A member'} can't work: ${error.slice(0, 120)}`, { memberId });
+    this.bump();
+  }
+
+  /** Why a member can't work for a while (null: it can, as far as its turns tell). */
+  blockedReason(memberId: string): string | null {
+    const b = this.blocked.get(memberId);
+    if (!b) return null;
+    if (Date.now() > b.until) {
+      this.blocked.delete(memberId);
+      return null;
+    }
+    return b.why;
+  }
+
   health(m: Member, work = false): MemberHealthView {
     if (!(MEMBER_AGENTS as readonly string[]).includes(m.agent)) return { ok: false, reason: `${agentName(m.agent)} is not on this computer`, fix: 'NONE', model: '', onBackup: false, effort: '' };
     const choice = work ? (m.work ?? m.talk) : m.talk;
-    return this.deps.health?.(m, work) ?? { ok: true, reason: '', fix: 'NONE', model: choice.model, onBackup: false, effort: choice.effort };
+    const h = this.deps.health?.(m, work) ?? { ok: true, reason: '', fix: 'NONE' as const, model: choice.model, onBackup: false, effort: choice.effort };
+    if (!h.ok) return h;
+    const why = this.blockedReason(m.id);
+    return why ? { ...h, ok: false, reason: why, fix: 'PICK_MODEL' } : h;
   }
 
   /** "Teams: 2 working · 1 needs you" (the status bar item), null while nothing is going on. */
@@ -389,7 +436,10 @@ export class TeamCore {
     const name = cleanName(m.name);
     if (!name) throw new Error('A member needs a one-word name');
     if (this.members.some((o) => o.id !== m.id && o.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is already a member called ${name}`);
-    if (!this.member(m.id)) throw new Error('This member is gone');
+    const old = this.member(m.id);
+    if (!old) throw new Error('This member is gone');
+    // a changed agent or model: try again at once
+    if (old.agent !== m.agent || JSON.stringify(old.talk) !== JSON.stringify(m.talk) || JSON.stringify(old.work) !== JSON.stringify(m.work)) this.blocked.delete(m.id);
     this.files.writeMember({ ...m, name, updatedAt: Date.now() });
     if (soul !== undefined && soul !== null) this.files.writeMemberFile(m.id, 'SOUL.md', soul.trim() ? `${soul.trim()}\n` : '');
     this.reload();
@@ -559,7 +609,16 @@ export class TeamCore {
       needs: this.db.openNeeds().length,
       rounds: this.db.rounds(),
       held: this.db.held(),
+      tasks: this.db.tasks(undefined, 300),
+      taskWork: this.taskWork(),
     };
+  }
+
+  /** Task id → its owner's work chat (sessions of place task). */
+  private taskWork(): Record<string, { chatId: string; agent: string }> {
+    const out: Record<string, { chatId: string; agent: string }> = {};
+    for (const s of this.db.sessions(null, true)) if (s.place === Place.TASK && s.taskId) out[s.taskId] = { chatId: s.nativeChatId, agent: s.agent };
+    return out;
   }
 
   memberDetail(id: string): MemberDetailView {
@@ -632,6 +691,25 @@ export class TeamCore {
       case 'deleteChat':
         this.deleteChat(a.chatId);
         return {};
+      case 'createTask':
+      case 'answerTask':
+      case 'retryTask':
+      case 'cancelTask':
+      case 'reassignTask': {
+        // the task engine runs where members run (the host forwards from other windows first)
+        const e = this.tasks;
+        if (!e) throw new Error('Teams runs in another VS Code window');
+        if (a.kind === 'createTask')
+          return { id: e.createByUser({ to: a.to, title: a.title, brief: a.brief, doneWhen: a.doneWhen ?? null, reviewer: a.reviewer ?? null, cardChat: a.cardChat ?? null, userWords: a.userWords ?? null }) };
+        if (a.kind === 'answerTask') e.answer(a.id, a.answer);
+        else if (a.kind === 'retryTask') e.retry(a.id);
+        else if (a.kind === 'cancelTask') e.cancel(a.id);
+        else e.reassign(a.id, a.to);
+        return {};
+      }
+      case 'chatTail':
+        // (the host runs it: it needs the chat)
+        throw new Error('Not here');
       case 'postLine':
       case 'dropQueued':
       case 'stopChat':

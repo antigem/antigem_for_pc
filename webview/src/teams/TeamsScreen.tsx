@@ -12,6 +12,7 @@ import { MemberPage } from './MemberPage';
 import { TeamsSettingsPage } from './TeamsSettings';
 import { GroupDialog, TeamDialog, TeamPage } from './TeamPage';
 import { TeamChatPage } from './TeamChat';
+import { NewTaskDialog, TaskPage, TasksList } from './Tasks';
 import { chatWith } from './MemberStrip';
 import {
   closeTeams,
@@ -155,6 +156,9 @@ export function TeamsScreen() {
                 <Match when={r.kind === 'team' && r}>
                   {(tr) => <TeamPage teamId={(tr() as { id: string }).id} onBack={() => popTeams(r)} />}
                 </Match>
+                <Match when={r.kind === 'task' && r}>
+                  {(kr) => <TaskPage taskId={(kr() as { id: string }).id} onBack={() => popTeams(r)} />}
+                </Match>
                 <Match when={r.kind === 'chat' && r}>
                   {(cr) => <TeamChatPage chatId={(cr() as { id: string }).id} onBack={() => popTeams(r)} />}
                 </Match>
@@ -189,6 +193,7 @@ function TeamsHome() {
   const [newTeam, setNewTeam] = createSignal(false);
   const [newGroup, setNewGroup] = createSignal(false);
   const [pickChat, setPickChat] = createSignal(false);
+  const [newTask, setNewTask] = createSignal(false);
   const labels = [T.screen.people, T.screen.chats, T.screen.tasks, T.screen.activity];
   onMount(() => body && swipeTabs(body, () => labels.length, homeTab, setHomeTab));
   return (
@@ -233,8 +238,7 @@ function TeamsHome() {
             <ChatsAll />
           </Match>
           <Match when={homeTab() === 2}>
-            {/* tasks come in step 8.3 (then the app's "No tasks here. Give one with New, …") */}
-            <div class="tm-empty">No tasks yet.</div>
+            <TasksList teamId={null} />
           </Match>
           <Match when={homeTab() === 3}>
             <ActivityFeed />
@@ -255,11 +259,13 @@ function TeamsHome() {
           { label: T.screen.newMember, icon: 'person', onClick: () => (setNewMenu(false), pushTeams({ kind: 'edit', id: null })) },
           { label: T.screen.newTeam, icon: 'groups', onClick: () => (setNewMenu(false), setNewTeam(true)) },
           { label: T.screen.newGroupChat, icon: 'forum', onClick: () => (setNewMenu(false), setNewGroup(true)) },
+          { label: T.screen.newTask, icon: 'checklist', onClick: () => (setNewMenu(false), setNewTask(true)) },
           { label: T.screen.chatWithAMember, icon: 'chat_bubble', onClick: () => (setNewMenu(false), setPickChat(true)) },
         ]}
       />
       <TeamDialog open={newTeam()} existing={null} onClose={() => setNewTeam(false)} onCreated={(id) => pushTeams({ kind: 'team', id })} />
       <GroupDialog open={newGroup()} onClose={() => setNewGroup(false)} onCreated={(id) => pushTeams({ kind: 'chat', id })} />
+      <NewTaskDialog open={newTask()} onClose={() => setNewTask(false)} onCreated={(id) => pushTeams({ kind: 'task', id })} />
       <Dialog open={pickChat()} onClose={() => setPickChat(false)} title={T.screen.chatWith} actions={<button class="text-btn" onClick={() => setPickChat(false)}>{T.screen.cancel}</button>}>
         <div class="tm-pick-list">
           <For each={teams.members}>

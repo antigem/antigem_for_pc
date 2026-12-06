@@ -1,7 +1,7 @@
 // `team_mcp`: the tools a team member has (docs/teams/10-storage-and-tools.md § team_mcp). Port of the app's
 // data/teams/mcp/TeamMcp.kt + TeamTools.kt: same tool names, descriptions, refusals and texts. So far team_info,
-// team_message (8.2) and team_note; team_task and team_later come with their steps (the list stays the same for every
-// member, byte for byte, so prompt caches stay warm; refusals come at call time).
+// team_message (8.2), team_task (8.3, tasks/tool.ts) and team_note; team_later comes with its step (the list stays the
+// same for every member, byte for byte, so prompt caches stay warm; refusals come at call time).
 // One hidden tool, `_teams_forward` (never listed): another VS Code window runs a Teams chat action here, in the window
 // that runs members (chats/index.ts forwardToLeader).
 //
@@ -14,6 +14,8 @@ import { agentName, type TeamCore } from './TeamCore';
 import type { ChatEngine } from './chats/engine';
 import * as MemberNotes from './growth/notes';
 import { peopleNotes } from './run/persona';
+import { statusWord } from './tasks/engine';
+import * as TaskTool from './tasks/tool';
 import { errorResult, text, type McpResult, type McpServerDef, type McpTool } from '../mcp/server';
 
 export const INSTRUCTIONS =
@@ -63,6 +65,31 @@ export function tools(): McpTool[] {
         text: { type: 'string', description: 'Your message: short and complete' },
       },
       ['to', 'text'],
+    ),
+    tool(
+      'team_task',
+      'Tasks: the one way to hand out work. action=create (to: a colleague or a team\'s name, title, brief: self-contained, ' +
+        'done_when, needs: task numbers that must be done first, reviewer: a colleague who checks it) — their report comes ' +
+        'back to you where you asked, so end your turn after handing out. On your own task: action=finish (summary), ' +
+        'action=ask (question for your requester), action=block (reason), action=update (note). action=answer (task, answer) ' +
+        "answers a colleague's question about a task you gave. action=reassign / cancel (task, to) for tasks you gave. " +
+        'action=list: your tasks.',
+      {
+        action: { type: 'string', enum: ['create', 'finish', 'ask', 'block', 'update', 'answer', 'reassign', 'cancel', 'list'] },
+        to: { type: 'string', description: "create / reassign: a colleague's or team's name" },
+        title: { type: 'string' },
+        brief: { type: 'string', description: 'What to do, complete on its own' },
+        done_when: { type: 'string' },
+        needs: { type: 'string', description: 'Task numbers that must be done first, comma separated' },
+        reviewer: { type: 'string' },
+        task: { type: 'string', description: 'A task number (answer, reassign, cancel)' },
+        summary: { type: 'string' },
+        question: { type: 'string' },
+        answer: { type: 'string' },
+        reason: { type: 'string' },
+        note: { type: 'string' },
+      },
+      ['action'],
     ),
     tool(
       'team_note',
@@ -159,6 +186,8 @@ export function call(core: TeamCore, sessionId: string, name: string, args: Reco
       if (!engine.allowMessage(me.id)) return refuse('Too many messages in a short time. Wait a minute, or finish your turn.');
       return text(engine.memberWrites(me, sessionId, to, body.slice(0, 4_000)));
     }
+    case 'team_task':
+      return TaskTool.call(core, me, sessionId, args);
     default:
       return refuse(`Unknown tool ${name}.`);
   }
@@ -236,7 +265,7 @@ function info(core: TeamCore, memberId: string, about: string): string {
   if (!mine.length) line('Your open tasks: none.');
   else {
     line('Your open tasks:');
-    for (const t of mine) line(`- #${t.num} ${t.title} · ${t.status}`);
+    for (const t of mine) line(`- #${t.num} ${t.title} · ${statusWord(t.status)}`);
   }
   return out.join('\n').trim();
 }

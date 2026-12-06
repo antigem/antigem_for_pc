@@ -14,7 +14,8 @@ export type TeamsRoute =
   | { kind: 'edit'; id: string | null }
   | { kind: 'settings' }
   | { kind: 'team'; id: string }
-  | { kind: 'chat'; id: string };
+  | { kind: 'chat'; id: string }
+  | { kind: 'task'; id: string };
 
 export const [teamsOpen, setTeamsOpenRaw] = createSignal(false);
 /** Opened once: the page stays alive while hidden (its tab and scroll survive a trip to the chat). */
@@ -32,6 +33,8 @@ const EMPTY: TeamsSnapshot = {
   needs: 0,
   rounds: {},
   held: { count: 0, places: [] },
+  tasks: [],
+  taskWork: {},
 };
 
 const [snap, setSnap] = createStore<TeamsSnapshot>(structuredClone(EMPTY));
@@ -46,6 +49,13 @@ const [chatLines, setChatLines] = createStore<Record<string, ChatLine[]>>({});
 export const linesOf = (chatId: string): ChatLine[] | undefined => chatLines[chatId];
 export function requestChat(id: string) {
   send({ type: 'teamsChat', id });
+}
+
+/** Opens a task's page on top of the Teams page. */
+export function openTeamTask(taskId: string) {
+  setTeamsEverOpened(true);
+  setTeamsOpenRaw(true);
+  pushTeams({ kind: 'task', id: taskId });
 }
 
 /** Opens a group / team / side chat's page on top of the Teams page. */

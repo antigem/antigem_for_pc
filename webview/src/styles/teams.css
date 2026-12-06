@@ -980,3 +980,82 @@ button.tm-row:hover {
   max-height: 160px;
   line-height: calc(20 * var(--sp));
 }
+
+/* ------------------------------------------------------------------ tasks */
+
+.tm-tasks {
+  display: flex;
+  flex-direction: column;
+}
+.tm-row-title.small {
+  font-size: calc(14 * var(--sp));
+  font-weight: 500;
+}
+.tm-row-sub.bad,
+.tm-task-state.bad {
+  color: var(--danger);
+}
+.tm-task-page {
+  padding: 4px 16px;
+}
+.tm-task-state {
+  font-size: calc(14 * var(--sp));
+  font-weight: 600;
+  color: var(--primary);
+}
+.tm-task-section {
+  padding-top: 4px;
+}
+.tm-task-text {
+  font-size: calc(14 * var(--sp));
+  line-height: calc(20 * var(--sp));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.tm-task-evidence {
+  font-size: calc(14 * var(--sp));
+  font-weight: 500;
+}
+.tm-task-own {
+  margin-top: 6px;
+}
+.tm-task-result {
+  margin-top: 4px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface-variant, color-mix(in srgb, var(--on-surface) 8%, transparent));
+}
+.tm-link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 0;
+  text-align: start;
+  color: inherit;
+  font-size: calc(14 * var(--sp));
+}
+.tm-link-row:hover {
+  color: var(--primary);
+}
+.tm-task-actions {
+  margin-top: 12px;
+}
+.tm-task-actions .tm-outline-btn {
+  margin: 0;
+}
+.tm-task-card {
+  width: 100%;
+  padding: 10px;
+  border-radius: 10px;
+  text-align: start;
+  white-space: pre-wrap;
+  font-size: calc(12 * var(--sp));
+  line-height: calc(18 * var(--sp));
+  color: inherit;
+  background: var(--surface-variant, color-mix(in srgb, var(--on-surface) 8%, transparent));
+}
+.tm-task-card:hover {
+  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
+}

@@ -2,7 +2,7 @@
 // hidden native session there (place chat / side, never listed), the lines it hasn't seen (final words only, labelled
 // by who said them), what it did elsewhere, and why it is woken. Its final words become its line. A colleague's answer
 // for a DM continues in that DM (TeamDms.answerInDm).
-// Not here yet: growth feedback in the note (8.4), the "can't work for 30 min" mark after a failed turn (8.5).
+// Not here yet: growth feedback in the note (8.4).
 import { randomBytes, randomUUID } from 'node:crypto';
 import os from 'node:os';
 import type { AgentKind, ChatMessage, ToolCall } from '../../../../shared/model';
@@ -77,7 +77,7 @@ export class ChatTurns {
       this.engine.onMemberSpoke(chat.id, m, r?.text ?? null, r?.digest ?? null, [], r ? r.error : 'failed');
       return;
     }
-    // (a task's session waits for tasks, 8.3)
+    // (a task's session: its letters run as task turns, tasks/turns.ts)
     if (row.place !== Place.DM) return;
     // the topic started fresh since it asked: the answer goes to the chat that continues it
     if (row.archived) row = c.db.sessions(m.id).find((s) => s.place === Place.DM && s.freshFrom === row!.id) ?? row;
@@ -218,6 +218,8 @@ export class ChatTurns {
       .trim()
       .replace(new RegExp(`^\\[${m.name}\\]`), '')
       .trim();
+    // no credits, quota, signed out, model gone: it can't work for a while (the app's TeamCore.afterTurn)
+    c.afterTurn(m.id, status === 'done' && !!text, error);
     const u = out?.usage;
     c.db.addUsage({
       turnId: `u_${randomBytes(5).toString('hex')}`,

@@ -4,7 +4,7 @@
 // before this window started running members (a closed window, a cut turn) are **held**: nothing runs by itself after a
 // restart; the user sees them and picks Continue or Drop.
 // Runs only in the window that runs members (the leader). Not here yet: the phone's low-power rule (VS Code has no
-// battery) and the daily budget (8.5); a task's letters run once tasks come (8.3).
+// battery) and the daily budget (8.5). A task's letters run as task turns (tasks/turns.ts, chosen by deps.run).
 import type { HeldView, Letter, Member } from '../models';
 import type { TeamCore } from '../TeamCore';
 
@@ -16,6 +16,8 @@ export interface SchedulerDeps {
   run(m: Member, batch: Letter[]): Promise<void>;
   /** Stops m's running turn in chat chatId. */
   stopSession(memberId: string, chatId: string): void;
+  /** The user dropped held work: the task tree under rootId is cancelled without reports (tasks/engine.ts). */
+  dropTree?(rootId: string, why: string): void;
   log(msg: string): void;
 }
 
@@ -107,11 +109,23 @@ export class Scheduler {
     this.kick();
   }
 
-  /** The user: Drop it. Chat turns are forgotten (a task's tree is cancelled quietly once tasks come, 8.3). */
+  /** The user: Drop it. Its tasks are cancelled quietly (no reports, nobody is woken), chat turns are forgotten. */
   dropHeld() {
     const db = this.core.db;
     const list = db.pendingLetters().filter((x) => this.isHeld(x));
     db.markDelivered(list.map((l) => l.id));
+    const roots = new Set<string>();
+    for (const l of list) {
+      const root = l.taskId ? db.task(l.taskId)?.rootId : null;
+      if (root) roots.add(root);
+    }
+    for (const r of roots) {
+      try {
+        this.deps.dropTree?.(r, 'dropped: AntiGem closed while it waited');
+      } catch (e) {
+        this.deps.log(`[teams] drop held task: ${(e as Error).message}`);
+      }
+    }
     this.released = true;
     db.setHeld({ count: 0, places: [] });
     db.addActivity('resume', `You dropped ${list.length} things that waited from before AntiGem closed`);
@@ -178,8 +192,6 @@ export class Scheduler {
       const first = [...letters].sort((a, b) => a.priority - b.priority || a.createdAt - b.createdAt)[0];
       const place = placeOf(first);
       const batch = letters.filter((l) => placeOf(l) === place);
-      // tasks come in 8.3: their letters wait
-      if (first.taskId) continue;
       if (first.chatId) this.runningChat.set(m.id, first.chatId);
       const turn = (async () => {
         try {

@@ -15,7 +15,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
-| 8 · Teams replaces Crew | 8.0–8.2 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 8.2 groups / team chats / side chats + scheduler (this commit). 8.3–8.7 next |
+| 8 · Teams replaces Crew | 8.0–8.3 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 8.3 tasks (this commit). 8.4–8.7 next |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
@@ -25,13 +25,14 @@ Phases 0–7 done (7a pets 5905ff4, 7b attention c504609, 7c picture pets 0009a5
 build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.vsix` (their VS Code still runs the
 2026-11-22 build).
 
-**Phase 8.0–8.2 done and committed.** 8.0 = 86359e9 (Crew removal; the 14 kept files moved into
+**Phase 8.0–8.3 done and committed.** 8.0 = 86359e9 (Crew removal; the 14 kept files moved into
 `src/core/teams/{engine,run,safety,store}/`, `locks.ts`, `usage.ts`) + d1cd8e9 (Teams core, JSON store, Teams page
 shell). 8.1 = 1a7bc58 (members' DMs + team_mcp), 8.1b = 6d2c3e2 (fresh chats + Settings → Teams), 5f00b2a (live DM
-test), 8.2 = groups, team chats, side chats, the mailbox scheduler (see the log). Nothing uncommitted.
+test), 8.2 = 9c4f92a (groups, team chats, side chats, the mailbox scheduler), 8.3 = tasks (see the log). Nothing
+uncommitted.
 
 Teams checks (each: `npx esbuild dev/<t>.ts --bundle --platform=node --target=node20 --format=esm
---outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, all pass.
+--outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, `test-teams-tasks` 22, all pass.
 **Live** (`dev/test-teams-live.ts`, cjs build, env `ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255
 ANTIGEM_MCP_PORT=1256`; temp Teams folder, test bridge + test MCP host, chat deleted, bridge stopped,
 launched-binary.json restored): a talk-only Claude member on haiku answered "[Zed] Colleague: Linnea (Reviewer). Saved:
@@ -41,6 +42,11 @@ Zed", journaled), life line + session bookkeeping written. All 11 checks pass (2
 Zed (host) then Yan, levels 2 / 1; chain: Zed wrote "@Yan what's 6 times 7?" and Yan answered "42" in the same round;
 one hidden seat each. All checks pass (~15 s of haiku). Note: an "@Name" in the user's own words goes to that member
 directly (the app's router), so a chain test must not name with "@" in the user line.
+**Live task** (`dev/test-teams-task-live.ts`, same env/build): the user gives a haiku member (lead of a one-member team)
+"Reply with exactly the word READY": it runs in its own hidden task session, finishes, the card "📋 #1 Say ready · Zed ·
+done ✓" updates in place, ONE level-2 report line ("Report on #1 … Zed's own words (not checked): "READY"") reaches the
+team chat, the life log has it. All checks pass (~6 s of haiku). A member may finish with `team_task finish` during
+its turn: the life line comes when the turn returns.
 Mock UI: `?mock&empty&teams=page` (`&member=m_raj` opens a member's page; `?teams` alone seeds members without opening
 the page). Browser-checked in a tab of my own (the user's tab is theirs: open a new tab, close it after; the
 automated tab is hidden, so patch requestAnimationFrame with setTimeout and click the intros away by script): home with
@@ -59,10 +65,12 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. Phase 8.3 tasks: the app's `tasks/{TaskEngine,TaskTurns}.kt`, `mcp/TeamTaskTool.kt`, `ui/teams/{TasksUi,
-   TeamChatMenu}.kt` ("Give as task…"), the Tasks tab + team Board tab, task cards in chats (`ChatLine.taskRef`),
-   `/task @Name …` in a chat (now only a note "Tasks come in a later step."), task letters in the scheduler, Drop
-   cancelling task trees. Then 8.4–8.7 per 06-phases.md, then 9–10 (dsh in 9 with its Browser chip).
+1. Phase 8.4 growth: the app's `growth/{Growth,GrowthText,MemberNotes}.kt` (the parts not ported yet: signals,
+   reactions 👍 / 👎 + "Tell … what was wrong" on member lines, DM / chat-reply corrections, praise, review results →
+   feedback block in the member's next turn with a nudge to save a lesson, the journal with Undo, Reset growth, the
+   "grew" dot, stats line in team_info / persona, Import from Agent Memory), `ui/teams/MemberPage.kt` Growth tab (the
+   VS Code page's "Notes" tab becomes Growth), the Growth section of `TeamsSettings.kt`. Hooks left by the helpers:
+   TaskEngine `onReview`, the `askBeforeSelf` refusal in growth/notes.ts. Then 8.5–8.7, then 9–10.
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
    Teams texts: `node scripts/gen-team-texts.mjs`.
 
@@ -121,6 +129,23 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   `src/core/types.ts:46` cites the deleted docs/crew/PLAN.md; ARCHITECTURE.md still describes Crew.
 
 ## Log
+
+- 2026-12-06 · Phase 8.3: tasks (one helper did the engine). `src/core/teams/tasks/`: `engine.ts` (TaskEngine: create
+  with the guards — not yourself, depth ≤ 3, not back up the chain, ≤ 12 per request, same brief → the existing task —,
+  titles, needs (a failed need fails it), task letters, review PASS / ISSUES (≤ 2 rework rounds, then "issues left"),
+  the card line per top task updated in place with children folded, ONE report per requester and place (user: a
+  level-2 line in the card's chat; member: a report letter back where it asked), ask / block (user: needs-you item +
+  level-2 line; member: question letter → `team_task answer`), cancel cascade, retry, reassign, drop quietly, ≤ 40
+  turns / ≤ 5 failures in a row per request), `turns.ts` (owner turn in its own hidden task session on the WORK model,
+  the brief card, evidence from tool calls, implicit finish, a cut turn retried once, news keeps it open, reviewer
+  turn), `tool.ts` (team_task). Scheduler runs task letters; `/task @Name|@Team …` in a chat gives a user task with its
+  card there; Drop cancels held task trees. Mine: TeamCore `TeamTasksApi` + task actions (forwarded from other
+  windows), snapshot `tasks` + `taskWork`, the "can't work for 30 min" mark (`afterTurn` / `blockedReason`, also for DM
+  turns), host `chatTail`; webview `teams/Tasks.tsx` (Tasks tab + team Board with filter chips and the tree, task page
+  with Answer / report / Open work / Retry / Give to someone else / Cancel, New task dialog, chat ⋮ "Give as task…"),
+  task cards in team chats (click → the task). Browser-checked in my own tab (mock). Differences from the app: a
+  user task that asks / blocks also makes a needs-you item; a reassigned owner gets the brief card; a side-chat answer
+  asked from a task comes back as news on that task (the task waits for it instead of closing).
 
 - 2026-12-06 · Phase 8.2: groups, team chats, side chats (one helper did the engine). `src/core/teams/chats/`:
   `router.ts` (ChatRouter: reply → that member, @Name unique prefix ≥ 2 / ambiguous refused, @Team → lead, @all host

@@ -15,6 +15,7 @@ import { agentAccent, agentChipLabel, alpha, relativeTime, workspaceName } from 
 import { openTeams, teams, teamsAct } from '../teams/state';
 import { MemberFace } from '../teams/MemberFace';
 import { adoptByMember, continueWithMember } from '../teams/MemberStrip';
+import { giveAsTask } from '../teams/Tasks';
 import { T } from '../teams/texts';
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
@@ -85,6 +86,8 @@ export function chatMenuItems(c: Conversation, sub = false): MenuItem[] {
           },
         ]
       : []),
+    // Teams: "Give as task…" (the chat's end becomes a task's brief)
+    ...(ro || !teams.members.length ? [] : [{ label: T.teamChatMenu.giveAsTask, icon: 'checklist' as const, iconColor: 'var(--primary)', divider: true, onClick: () => void giveAsTask(c.id, c.title) }]),
     // Teams: a member continues this chat in its own new DM (not a member's chat itself)
     ...(ro || c.teamMember || !teams.members.length
       ? []

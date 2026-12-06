@@ -1,6 +1,6 @@
 // A team: port of the app's ui/teams/TeamPage.kt (docs/teams/08-ui.md § Team page). The office strip (a working
 // member's pet plays while the page shows; the others hold still), then Chat · People · Notes (TEAM.md, editable). The
-// Board tab (tasks) comes with step 8.3, Export with 8.7. Also the New team / Edit team and New group dialogs.
+// Board tab is the team's tasks; Export comes with 8.7. Also the New team / Edit team and New group dialogs.
 import { createEffect, createSignal, For, Match, on, onMount, Show, Switch } from 'solid-js';
 import type { Team } from '@shared/teams';
 import { PetPreview } from '../components/Pet';
@@ -9,6 +9,7 @@ import { Dialog, DropdownMenu, IconButton } from '../ui/primitives';
 import { faceStateOf, MemberFace } from './MemberFace';
 import { closeWhenGone, pushTeams, teams, teamsAct, teamsOpen } from './state';
 import { TeamChatContent } from './TeamChat';
+import { TasksList } from './Tasks';
 import { fmt, T } from './texts';
 import { agentName, swipeTabs, TeamsTabs, TeamsTopBar } from './TeamsScreen';
 
@@ -24,7 +25,7 @@ export function TeamPage(props: { teamId: string; onBack: () => void }) {
   const [menu, setMenu] = createSignal(false);
   const [edit, setEdit] = createSignal(false);
   const [confirmDelete, setConfirmDelete] = createSignal(false);
-  const labels = [TM.chat, TM.people, TM.notes];
+  const labels = [TM.chat, TM.board, TM.people, TM.notes];
   // (the chat tab keeps horizontal scrolling for its own content: swipe only on the other tabs)
   onMount(() => body && swipeTabs(body, () => labels.length, teamTab, (i) => teamTab() !== 0 && setTeamTab(i)));
   return (
@@ -60,6 +61,9 @@ export function TeamPage(props: { teamId: string; onBack: () => void }) {
             <Switch>
               <Match when={teamTab() === 0 && chatId()}>{(id) => <TeamChatContent chatId={id()} visible={() => teamTab() === 0} />}</Match>
               <Match when={teamTab() === 1}>
+                <TasksList teamId={t().id} />
+              </Match>
+              <Match when={teamTab() === 2}>
                 <div class="tm-list">
                   <For each={teams.members.filter((v) => t().members.includes(v.member.id))}>
                     {(v) => (
@@ -74,7 +78,7 @@ export function TeamPage(props: { teamId: string; onBack: () => void }) {
                   </For>
                 </div>
               </Match>
-              <Match when={teamTab() === 2}>
+              <Match when={teamTab() === 3}>
                 <TeamNotes teamId={t().id} />
               </Match>
             </Switch>

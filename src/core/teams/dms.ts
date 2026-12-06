@@ -85,7 +85,7 @@ export class TeamDms {
       roster: c.members,
       hasTools: !shared || globalAllowed,
       meToken: shared ? token : null,
-      tools: [TOOL_LINES.team_info, TOOL_LINES.team_message, TOOL_LINES.team_note],
+      tools: [TOOL_LINES.team_info, TOOL_LINES.team_message, TOOL_LINES.team_task, TOOL_LINES.team_note],
     });
     return memberSetup(m, sessionId, persona, token, effectiveAccess(m, c.company.raiseTo), {
       mcpUrl: (p) => this.api.mcpUrl(p),
@@ -358,6 +358,8 @@ export class TeamDms {
     const tokens = msgs.length ? estimateTokens(msgs, setup.instructions.length) : row.contextTokens;
     c.db.putSession({ ...row, setupHash: setup.key, lastTurnAt: Date.now(), lastLifeSeq: c.db.lastLifeSeq(m.id), contextTokens: tokens });
     c.db.addUsage({ turnId: `u_${randomBytes(5).toString('hex')}`, memberId: m.id, place: 'user', tokensIn: 0, tokensOut: 0, tokensCached: 0 });
+    // no credits, signed out, model gone: the member shows "can't work" for a while (the app's TeamCore.afterTurn)
+    c.afterTurn(m.id, !!text, text ? null : (st?.error ?? null));
   }
 
   /** A DM topic's name for the life log: its chat's title, else when it started. */

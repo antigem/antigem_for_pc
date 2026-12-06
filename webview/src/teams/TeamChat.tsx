@@ -1,7 +1,8 @@
 // A group, team chat or side chat: port of the app's ui/teams/TeamChatScreen.kt (docs/teams/08-ui.md § Team chat
 // screen). The lines with faces (members' words in Markdown, the "what it did" digest, replies), the speaker row with
 // Stop, the user's queued messages (✕ drops one), @ suggestions, reply, and the members sheet with holds. A mouse
-// instead of long-press: each line shows Reply / Copy on hover. 👍 / 👎 and "Tell … what was wrong" come with growth (8.4).
+// instead of long-press: each line shows Reply / Copy on hover; a task card opens its task. 👍 / 👎 and "Tell … what was
+// wrong" come with growth (8.4).
 import { createEffect, createMemo, createSignal, For, on, onMount, Show } from 'solid-js';
 import type { ChatLine } from '@shared/teams';
 import { MarkdownContent } from '../components/Markdown';
@@ -9,7 +10,7 @@ import { MSwitch } from '../components/Settings';
 import { copyText } from '../state/store';
 import { Dialog, DropdownMenu, Icon, IconButton } from '../ui/primitives';
 import { faceStateOf, MemberFace } from './MemberFace';
-import { closeWhenGone, linesOf, memberView, requestChat, teams, teamsAct, teamsOpen } from './state';
+import { closeWhenGone, linesOf, memberView, pushTeams, requestChat, teams, teamsAct, teamsOpen } from './state';
 import { fmt, T } from './texts';
 import { TeamsTopBar } from './TeamsScreen';
 
@@ -246,7 +247,14 @@ function LineRow(props: { line: ChatLine; replied?: ChatLine; onReply: () => voi
   return (
     <Show
       when={l().speaker !== 'core'}
-      fallback={<div class="tm-note-line">{l().text}</div>}
+      fallback={
+        // a task card: one line that updates in place; click → the task
+        <Show when={l().taskRef} fallback={<div class="tm-note-line">{l().text}</div>}>
+          <button class="tm-task-card" onClick={() => pushTeams({ kind: 'task', id: l().taskRef! })}>
+            {l().text}
+          </button>
+        </Show>
+      }
     >
       <Show
         when={l().speaker !== 'user'}

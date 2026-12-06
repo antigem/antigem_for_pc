@@ -1,50 +1,80 @@
-// Groups, team chats and side chats in the window that runs members (8.2): the chat engine, the mailbox scheduler and
-// members' chat turns wired together and set as `core.chats`. Other VS Code windows forward their chat actions to this
-// window with forwardToLeader (the hidden `_teams_forward` tool of the team server, which only the leader serves).
-import type { TeamsAction } from '../models';
+// Groups, team chats, side chats (8.2) and tasks (8.3) in the window that runs members: the chat engine, the task
+// engine, the mailbox scheduler and members' chat and task turns wired together and set as `core.chats` / `core.tasks`.
+// Other VS Code windows forward their chat and task actions to this window with forwardToLeader (the hidden
+// `_teams_forward` tool of the team server, which only the leader serves).
+import { Place, type Letter, type TeamsAction } from '../models';
 import type { DmHostApi, TeamDms } from '../dms';
 import type { TeamCore } from '../TeamCore';
 import { Scheduler } from '../mail/scheduler';
+import { TaskEngine } from '../tasks/engine';
+import { TaskTurns } from '../tasks/turns';
 import { ChatEngine } from './engine';
 import { ChatTurns, type ChatTurnsOptions } from './turns';
 import { TEAMS_FORWARD_TOOL } from '../mcp';
 
 export { ChatEngine } from './engine';
 export { Scheduler } from '../mail/scheduler';
+export { TaskEngine } from '../tasks/engine';
+export { TaskTurns } from '../tasks/turns';
 
 export interface TeamChats {
   engine: ChatEngine;
   scheduler: Scheduler;
   turns: ChatTurns;
+  tasks: TaskEngine;
+  taskTurns: TaskTurns;
   /** This window stops running members (it closes, or another window took over): rounds and held work are cleared. */
   detach(): void;
 }
 
-/** Makes the engine and the scheduler, sets core.chats and starts the scheduler (only the leader window calls it). */
+/** The task a batch of letters belongs to: its taskId, or the task session an answer goes back to. */
+function taskOf(core: TeamCore, batch: Letter[]): string | null {
+  const withTask = batch.find((l) => l.taskId)?.taskId;
+  if (withTask) return withTask;
+  const back = batch.find((l) => !l.chatId && l.replyToSession)?.replyToSession;
+  const row = back ? core.db.session(back) : null;
+  return row?.place === Place.TASK ? (row.taskId ?? null) : null;
+}
+
+/** Makes the engines and the scheduler, sets core.chats / core.tasks and starts the scheduler (only the leader window calls it). */
 export function attachChats(core: TeamCore, dms: TeamDms, api: DmHostApi, opts: ChatTurnsOptions = {}): TeamChats {
   // rounds of an earlier run are over: nothing is speaking any more
   core.db.clearRounds();
   const engine = new ChatEngine(core);
+  const tasks = new TaskEngine(core);
   const turns = new ChatTurns(core, dms, api, engine, opts);
+  const taskTurns = new TaskTurns(core, dms, api, tasks, opts);
   const scheduler = new Scheduler(core, {
-    run: (m, batch) => turns.run(m, batch),
+    run: (m, batch) => {
+      const taskId = taskOf(core, batch);
+      return taskId ? taskTurns.run(m, batch, taskId) : turns.run(m, batch);
+    },
     stopSession: (memberId, chatId) => turns.stop(memberId, chatId),
+    dropTree: (rootId, why) => tasks.dropTreeQuietly(rootId, why),
     log: (msg) => api.log(msg),
   });
   engine.scheduler = scheduler;
+  engine.tasks = tasks;
+  tasks.kick = () => scheduler.kick();
+  tasks.stopTurn = (memberId, taskId) => taskTurns.stop(memberId, taskId);
   core.chats = engine;
+  core.tasks = tasks;
   scheduler.start();
   let detached = false;
   return {
     engine,
     scheduler,
     turns,
+    tasks,
+    taskTurns,
     detach() {
       if (detached) return;
       detached = true;
       scheduler.dispose();
       engine.dispose();
+      tasks.kick = () => undefined;
       if (core.chats === engine) core.chats = null;
+      if (core.tasks === tasks) core.tasks = null;
       try {
         core.db.clearRounds();
         core.db.setHeld({ count: 0, places: [] });

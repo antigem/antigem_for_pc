@@ -480,14 +480,16 @@ await test('holds and unavailable members: skipped with a note; released, they a
   t.close();
 });
 
-await test('/task is a plain line for now; a side chat the user writes in becomes a group', async () => {
+await test('/task gives a task with its card in the chat (no round); a side chat the user writes in becomes a group', async () => {
   const t = company('misc');
   const { core, be, raj, lin } = t;
   const chats = t.attach();
   const g = core.createGroup('M', [raj.id, lin.id], raj.id);
   core.act({ kind: 'postLine', chatId: g.id, text: '/task @Lin fix the login' });
-  assert.deepEqual(t.said(g.id), ['user0: /task @Lin fix the login', 'core0: Tasks come in a later step.']);
-  assert.equal(core.db.pendingLetters().length, 0);
+  assert.deepEqual(t.said(g.id), ['user0: /task @Lin fix the login', 'core0: 📋 #1 fix the login · Lin · to do · given to Lin']);
+  assert.deepEqual(core.db.rounds(), {});
+  await t.idle();
+  assert.equal(core.db.taskByNum(1)!.status, 'done');
   const side = chats.engine.sideChatOf(lin.id, raj.id);
   assert.equal(side.kind, 'side');
   assert.equal(chats.engine.sideChatOf(raj.id, lin.id).id, side.id, 'one side chat per pair');

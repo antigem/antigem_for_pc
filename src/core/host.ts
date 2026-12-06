@@ -22,6 +22,7 @@ import type { PreviewServer } from './preview/server';
 import type { PhoneAccess } from './phone';
 import type { TeamCore } from './teams/TeamCore';
 import type { TeamDms } from './teams/dms';
+import { transcriptOf } from './teams/run/turnNotes';
 import type { Member, MemberHealthView, TeamsAction } from './teams/models';
 import type { AgentBackend, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from './types';
 import { RenderBundle } from './render/bundle';
@@ -1417,6 +1418,14 @@ export class AppHost {
             v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null });
             return;
           }
+          if (a.kind === 'chatTail') {
+            // "Give as task…": the end of a normal chat for the task's brief
+            const agent = this.agentOf(a.conversationId);
+            const b = agent ? this.backendFor(agent) : undefined;
+            if (!b) throw new Error('That chat is not open here');
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: transcriptOf(b.getState(a.conversationId).messages, 6_000) });
+            return;
+          }
           if (a.kind === 'handOver') {
             // "Continue with a member…": the chat's end goes hidden into the member's next new DM
             const agent = this.agentOf(a.conversationId);
@@ -1963,7 +1972,7 @@ export class AppHost {
 }
 
 /** Teams actions the chat engine runs (only where members run; other windows forward them). */
-const TEAM_CHAT_ACTIONS = new Set<string>(['postLine', 'dropQueued', 'stopChat', 'hold', 'continueHeld', 'dropHeld']);
+const TEAM_CHAT_ACTIONS = new Set<string>(['postLine', 'dropQueued', 'stopChat', 'hold', 'continueHeld', 'dropHeld', 'createTask', 'answerTask', 'retryTask', 'cancelTask', 'reassignTask']);
 
 /** A command at the start of a message: "/name" followed by a space or the end. */
 const LEADING_COMMAND = /^\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/;

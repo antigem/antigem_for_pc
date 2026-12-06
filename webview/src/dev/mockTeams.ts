@@ -2,7 +2,7 @@
 // src/core/teams/TeamCore.ts for what the page can do in step 8.0 (members, teams, pause, member files).
 // `?teams` starts with three members in a team and some activity; without it the company is empty.
 import type { HostToView, ViewToHost } from '@shared/protocol';
-import { Access, defaultCompany, defaultLook, type ChatLine, type Member, type MemberView, type RoundView, type Team, type TeamChat, type TeamsSnapshot } from '@shared/teams';
+import { Access, defaultCompany, defaultLook, type ChatLine, type Member, type MemberView, type RoundView, type Team, type TeamChat, type TeamsSnapshot, type TeamTask } from '@shared/teams';
 
 type Post = (m: HostToView) => void;
 
@@ -64,6 +64,16 @@ export function createMockTeams(post: Post, seed: boolean) {
     line('c_t_back', 'm_lin', 'Checked: a token expiring **during** a request is refreshed twice. Fix is a 3-line change in `auth.ts`.', 1, { digest: 'What it did: ran 2 commands, edited 1 file' });
     line('c_t_back', 'core', 'Dee can\'t answer: Antigravity is not reachable.', 0);
   }
+  // tasks (8.3): a user task to the lead, split into two children, one waiting on the other
+  const task = (num: number, over: Partial<TeamTask>): TeamTask => ({ id: `k${num}`, num, title: '', brief: '', owner: 'm_raj', requester: 'user', rootId: 'k1', depth: 0, needs: [], status: 'todo', note: '', result: '', evidence: '', attempts: 0, rework: 0, qa: '', createdAt: now - 1e6, updatedAt: now - num * 1000, ...over });
+  const tasks: TeamTask[] = seed
+    ? [
+        task(1, { title: 'Fix the login refresh', brief: 'Tokens expiring during a request are refreshed twice. Fix it and add a test.', team: 't_back', status: 'waiting', note: 'Raj: waiting on #2 and #3', userWords: 'fix the login refresh bug', cardChat: 'c_t_back', startedAt: now - 9e5 }),
+        task(2, { title: 'Patch auth.ts', brief: 'Refresh once per expiry.', owner: 'm_lin', requester: 'm_raj', parent: 'k1', depth: 1, team: 't_back', status: 'done', result: 'Changed `refreshOnce()` to keep one promise per token.', evidence: '2 commands (all passed), 1 file changed (auth.ts)', reviewer: 'm_ava', doneAt: now - 3e5 }),
+        task(3, { title: 'Test the double refresh', brief: 'A test that fails before the patch.', owner: 'm_ava', requester: 'm_raj', parent: 'k1', depth: 1, team: 't_back', needs: ['k2'], status: 'needs_you', question: 'Should the test hit the real token server or a stub?' }),
+      ]
+    : [];
+  if (seed) line('c_t_back', 'core', '#1 Fix the login refresh · Raj · waiting\n  #2 Patch auth.ts · Lin · done ✓\n  #3 Test the double refresh · Ava · needs you', 1, { taskRef: 'k1' });
   const sendLines = (chatId: string) => post({ type: 'teamsChatLines', view: { chatId, lines: structuredClone(lines.get(chatId) ?? []) } });
   const health = (m: Member): MemberView['health'] =>
     m.agent === 'AGY' ? { ok: false, reason: 'Antigravity is not reachable', fix: 'OPEN_TROUBLESHOOT', model: '', onBackup: false, effort: '' } : { ok: true, reason: '', fix: 'NONE', model: m.talk.model, onBackup: false, effort: m.talk.effort };
@@ -83,6 +93,8 @@ export function createMockTeams(post: Post, seed: boolean) {
     needs: seed ? 1 : 0,
     rounds: structuredClone(rounds),
     held: { count: seed ? 2 : 0, places: seed ? ['Lin · Backend', 'Raj · a DM'] : [] },
+    tasks: structuredClone(tasks),
+    taskWork: {},
   });
   const push = () => {
     version++;
@@ -195,6 +207,26 @@ export function createMockTeams(post: Post, seed: boolean) {
       case 'continueHeld':
       case 'dropHeld':
         return null;
+      case 'createTask': {
+        if (!a.brief.trim()) throw new Error('Write what to do');
+        const owner = teams.find((t) => t.id === a.to)?.lead ?? a.to;
+        const t = task(tasks.length + 1, { id: `k${tasks.length + 1}`, title: a.title.trim() || a.brief.trim().split('\n')[0].slice(0, 60), brief: a.brief, doneWhen: a.doneWhen ?? null, owner, reviewer: a.reviewer ?? null, team: teams.find((x) => x.id === a.to)?.id ?? null, status: 'todo', updatedAt: Date.now() });
+        t.rootId = t.id;
+        tasks.unshift(t);
+        return t.id;
+      }
+      case 'answerTask':
+      case 'retryTask':
+      case 'reassignTask': {
+        const t = tasks.find((x) => x.id === a.id);
+        if (t) Object.assign(t, { status: 'doing', question: null, note: '', updatedAt: Date.now() }, a.kind === 'reassignTask' ? { owner: a.to } : {});
+        return null;
+      }
+      case 'cancelTask': {
+        const t = tasks.find((x) => x.id === a.id);
+        if (t) Object.assign(t, { status: 'cancelled', updatedAt: Date.now() });
+        return null;
+      }
       case 'writeFile':
         files.set(a.id, { ...(files.get(a.id) ?? {}), [a.name]: a.text });
         detail(a.id);

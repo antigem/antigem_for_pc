@@ -702,6 +702,10 @@ export interface TeamsSnapshot {
   /** Chat id → its round now (only chats with one). */
   rounds: Record<string, RoundView>;
   held: HeldView;
+  /** The newest tasks (≤ 300), newest change first. */
+  tasks: TeamTask[];
+  /** Task id → the owner's work chat for it ("Open work"). */
+  taskWork: Record<string, { chatId: string; agent: string }>;
 }
 
 /** One chat's transcript for its page (the newest lines, oldest first). */
@@ -777,4 +781,14 @@ export type TeamsAction =
   | { kind: 'deleteChat'; chatId: string }
   /** Work that waited from before AntiGem closed: run it (each turn told it may have been cut) or drop it. */
   | { kind: 'continueHeld' }
-  | { kind: 'dropHeld' };
+  | { kind: 'dropHeld' }
+  // ---- tasks (8.3)
+  /** The user gives a task: to a member or a team (its lead splits it); its card goes to cardChat (else the team's chat). */
+  | { kind: 'createTask'; to: string; title: string; brief: string; doneWhen?: string | null; reviewer?: string | null; cardChat?: string | null; userWords?: string | null }
+  /** The user answers a task's question (Needs you). */
+  | { kind: 'answerTask'; id: string; answer: string }
+  | { kind: 'retryTask'; id: string }
+  | { kind: 'cancelTask'; id: string }
+  | { kind: 'reassignTask'; id: string; to: string }
+  /** "Give as task…": the end of a normal chat as text for the task's brief (answered in teamsDone's text). */
+  | { kind: 'chatTail'; conversationId: string };
