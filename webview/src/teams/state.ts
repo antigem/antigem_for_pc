@@ -21,6 +21,7 @@ const EMPTY: TeamsSnapshot = {
   members: [],
   teams: [],
   chats: [],
+  topics: [],
   activity: [],
   needs: 0,
 };

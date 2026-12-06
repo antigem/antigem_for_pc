@@ -26,6 +26,7 @@ import {
 } from './models';
 import { MEMBER_FILES, TeamFiles, teamsRoot } from './store/teamFiles';
 import { TeamsStore } from './store/teamsStore';
+import { TeamSecret } from './secret';
 import { writeAtomic } from './store/fsx';
 
 /** Agents a member can run on in VS Code (DeepSeek Harness joins in Phase 9). */
@@ -44,6 +45,8 @@ export const agentName = (agent: string) => AGENT_NAMES[agent] ?? agent;
 
 /** How often other windows' changes are looked for. */
 const STAMP_POLL_MS = 1000;
+/** A member's tools still answer this long after its turn ended (the agent's last tool call may arrive late). */
+const TOOL_GRACE_MS = 15_000;
 
 export interface TeamCoreDeps {
   log(msg: string): void;
@@ -70,6 +73,8 @@ export function cleanName(raw: string): string {
 export class TeamCore {
   readonly files: TeamFiles;
   readonly db: TeamsStore;
+  /** Signs member sessions' team_mcp tokens (shared by every window). */
+  readonly secret: TeamSecret;
   members: Member[] = [];
   teams: Team[] = [];
   company: CompanySettings;
@@ -92,6 +97,7 @@ export class TeamCore {
   ) {
     this.files = new TeamFiles(root);
     this.db = new TeamsStore(root);
+    this.secret = new TeamSecret(root);
     this.stampFile = path.join(root, '.changed');
     this.company = this.files.readCompany();
     const wrote = () => this.changed(true);
@@ -234,6 +240,77 @@ export class TeamCore {
     if (!w && !n) return null;
     const parts = [w ? `${w} working` : null, n ? `${n} ${n === 1 ? 'needs' : 'need'} you` : null].filter(Boolean);
     return `Teams: ${parts.join(' · ')}`;
+  }
+
+  /** What a member is doing, in words, for its colleagues and the page ("in a DM with you", "paused", "free"). */
+  stateLine(memberId: string): string {
+    const m = this.member(memberId);
+    if (!m) return 'gone';
+    if (this.isPaused(m)) return 'paused';
+    const w = this.working.get(memberId);
+    if (w) return w;
+    const h = this.health(m);
+    return h.ok ? 'free' : `can't work: ${h.reason}`;
+  }
+
+  /** The member's turn runs in this session now (or ended moments ago): its team tools answer. Any window's turn. */
+  isTurnLive(sessionId: string): boolean {
+    const mark = this.db.turnMark(sessionId);
+    if (!mark) return false;
+    return mark.endedAt === 0 ? Date.now() - mark.startedAt < 6 * 3_600_000 : Date.now() - mark.endedAt < TOOL_GRACE_MS;
+  }
+
+  /** The member a session belongs to (null: no such session, or its member was deleted). */
+  memberOfSession(sessionId: string): Member | null {
+    const s = this.db.session(sessionId);
+    return s ? this.member(s.memberId) : null;
+  }
+
+  /** Our session id of a native agent chat (OpenCode's team_mcp calls name their chat). */
+  sessionIdOfNative(nativeId: string): string | null {
+    return this.db.sessionByNative(nativeId)?.id ?? null;
+  }
+
+  /** The member whose chat this native chat is (null: not a member's chat). */
+  memberOfChat(nativeId: string | null | undefined): Member | null {
+    if (!nativeId) return null;
+    const s = this.db.sessionByNative(nativeId);
+    return s ? this.member(s.memberId) : null;
+  }
+
+  /** "Make this chat Raj's": an existing chat of the member's agent becomes one of its DM topics from the next message on. */
+  adoptChat(nativeId: string, memberId: string, agent: string, title: string) {
+    const m = this.member(memberId);
+    if (!m) throw new Error('No member');
+    if (this.db.sessionByNative(nativeId)) throw new Error('This chat already belongs to a member');
+    if (agent !== m.agent) throw new Error(`${m.name} works on another agent`);
+    // an OpenCode chat keeps the agent it started with (a member's is a hidden agent of its own)
+    if (agent === 'OPENCODE') throw new Error('An OpenCode chat can only be continued by a member (Continue with a member…)');
+    const now = Date.now();
+    this.db.putSession({
+      id: newId('s', 12),
+      memberId: m.id,
+      agent: m.agent,
+      nativeChatId: nativeId,
+      place: Place.DM,
+      title,
+      listed: true,
+      setupHash: '',
+      contextTokens: 0,
+      lastLifeSeq: 0,
+      lastLineSeq: 0,
+      freshFrom: null,
+      freshCount: 0,
+      archived: false,
+      createdAt: now,
+      lastTurnAt: 0,
+    });
+    this.db.addActivity('member', `${m.name} took over the chat "${title.slice(0, 40)}"`, { memberId: m.id });
+  }
+
+  /** A member saved a note (the Activity feed shows it). */
+  recordNote(memberId: string, about: string, text: string) {
+    this.db.addActivity('note', `${this.member(memberId)?.name ?? 'A member'} noted about ${about}: ${text.slice(0, 120)}`, { memberId });
   }
 
   sessionsOf(memberId: string): TeamSession[] {
@@ -422,6 +499,10 @@ export class TeamCore {
         const last = this.db.lines(chat.id, 0, 1)[0];
         return { chat, unread: this.db.unreadFor(chat.id, chat.lastReadSeq), last: last ? { speaker: last.speaker, text: last.text, at: last.createdAt } : null };
       }),
+      topics: this.db
+        .sessions()
+        .filter((s) => s.place === Place.DM && this.member(s.memberId))
+        .sort((a, b) => Math.max(b.lastTurnAt, b.createdAt) - Math.max(a.lastTurnAt, a.createdAt)),
       activity: this.db.activity(200).map((a) => ({ at: a.at, kind: a.kind, text: a.text })),
       needs: this.db.openNeeds().length,
     };
@@ -473,6 +554,12 @@ export class TeamCore {
         return {};
       case 'writeTeamNotes':
         this.writeTeamNotes(a.id, a.text);
+        return {};
+      case 'handOver':
+        // (the host runs it: it needs the chat)
+        throw new Error('Not here');
+      case 'adoptChat':
+        this.adoptChat(a.conversationId, a.memberId, a.agent, a.title);
         return {};
     }
   }

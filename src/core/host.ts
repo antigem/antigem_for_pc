@@ -21,6 +21,8 @@ import type { AgyBackend } from './agy/AgyBackend';
 import type { PreviewServer } from './preview/server';
 import type { PhoneAccess } from './phone';
 import type { TeamCore } from './teams/TeamCore';
+import type { TeamDms } from './teams/dms';
+import type { Member, MemberHealthView } from './teams/models';
 import type { AgentBackend, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from './types';
 import { RenderBundle } from './render/bundle';
 import { stemAction, stemChange, stemSettingsPage } from './render/settings';
@@ -203,6 +205,8 @@ export class AppHost {
       if (!b) continue;
       this.unsubs.push(
         b.onChange((what) => {
+          // (members' health follows their agents)
+          if (what === 'status' || what === 'models') this.teams?.bump();
           if (what === 'status') this.broadcast({ type: 'agents', agents: this.agentStatuses() });
           else if (what === 'conversations') this.broadcast({ type: 'conversations', conversations: this.allConversations() });
           else if (what === 'models') this.broadcast({ type: 'models', state: b.models() });
@@ -510,11 +514,52 @@ export class AppHost {
   // ------------------------------------------------------------------ Teams (src/core/teams)
 
   private teams: TeamCore | null = null;
+  private teamDms: TeamDms | null = null;
+  /** The member chats the list knew last time (a change re-sends the chat list). */
+  private teamChatsKey = '';
 
-  /** Teams: every change reaches the open views (their Teams page, the drawer's badge). */
-  attachTeams(core: TeamCore) {
+  /** Teams: every change reaches the open views (their Teams page, the drawer's badge, member chats in the list). */
+  attachTeams(core: TeamCore, dms: TeamDms) {
     this.teams = core;
-    this.unsubs.push(core.onChange(() => this.broadcast({ type: 'teams', snap: core.snapshot() })));
+    this.teamDms = dms;
+    this.unsubs.push(
+      core.onChange(() => {
+        this.broadcast({ type: 'teams', snap: core.snapshot() });
+        // a new DM, a renamed / deleted member: the chat list draws member chats differently
+        const key = JSON.stringify([[...core.db.listedMembers()], core.members.map((m) => [m.id, m.name, m.look])]);
+        if (key !== this.teamChatsKey) {
+          this.teamChatsKey = key;
+          this.broadcast({ type: 'conversations', conversations: this.allConversations() });
+        }
+      }),
+    );
+  }
+
+  /**
+   * Can this member work right now? (the app's MemberHealth.check, from the agents' own states, so it costs nothing):
+   * the reason names what is wrong and the fix the UI offers.
+   */
+  memberHealth(m: Member, work = false): MemberHealthView {
+    const agent = m.agent as AgentKind;
+    const names: Record<string, string> = { CLAUDE: 'Claude Code', CODEX: 'Codex', OPENCODE: 'OpenCode', AGY: 'Antigravity' };
+    const name = names[agent] ?? agent;
+    const choice = work ? (m.work ?? m.talk) : m.talk;
+    const bad = (reason: string, fix: MemberHealthView['fix']): MemberHealthView => ({ ok: false, reason, fix, model: choice.model, onBackup: false, effort: choice.effort });
+    const b = this.backends[agent];
+    if (!b) return bad(`${name} is not on this computer`, 'NONE');
+    if (!this.isEnabled(agent)) return bad(`${name} is turned off`, 'TURN_ON_AGENT');
+    const st = b.status();
+    if (st.state === 'not_installed') return bad(`${name} is not installed`, 'INSTALL');
+    if (st.signedOut) return bad(`Signed out of ${agent === 'CLAUDE' ? 'Claude' : name}`, 'SIGN_IN');
+    if (st.state === 'offline' || st.state === 'error') return bad(agent === 'AGY' ? 'Antigravity is not reachable' : `${name}: ${st.detail?.trim() || st.label}`, 'OPEN_TROUBLESHOOT');
+    const models = b.models().models;
+    // the list is not loaded yet: trust the member's choice (the agent itself reports a wrong one)
+    if (!choice.model.trim() || !models.length) return { ok: true, reason: '', fix: 'NONE', model: choice.model, onBackup: false, effort: choice.effort };
+    const has = (id: string) => models.some((x) => x.id === id || x.key === id);
+    if (has(choice.model)) return { ok: true, reason: '', fix: 'NONE', model: choice.model, onBackup: false, effort: choice.effort };
+    const backup = m.backupModels.find(has);
+    if (backup) return { ok: true, reason: '', fix: 'NONE', model: backup, onBackup: true, effort: choice.effort };
+    return bad(`Model ${choice.model} is no longer offered`, 'PICK_MODEL');
   }
 
   /** Opens the Teams page in the views (a member's page on top when memberId is given). */
@@ -999,8 +1044,31 @@ export class AppHost {
   }
 
   private allConversations(): Conversation[] {
-    const list = this.rawConversations();
+    const list = this.teamChats(this.rawConversations());
     return this.jarvis ? this.jarvis.decorateConversations(list) : list;
+  }
+
+  /**
+   * Teams: chats members made themselves (and old topics) stay out of the list; the DMs the user opened show with the
+   * member's face (the app's HiddenChats gate + memberOfListedChat).
+   */
+  private teamChats(list: Conversation[]): Conversation[] {
+    const t = this.teams;
+    if (!t) return list;
+    const { all, listed } = t.db.allNativeIds();
+    if (!all.size) return list;
+    const byChat = t.db.listedMembers();
+    const out: Conversation[] = [];
+    for (const c of list) {
+      if (!all.has(c.id)) out.push(c);
+      else {
+        // a deleted member's chats stay in their agent, out of the list
+        const m = listed.has(c.id) ? t.member(byChat.get(c.id)) : null;
+        if (m) out.push({ ...c, teamMember: { id: m.id, name: m.name, look: m.look } });
+        else if (t.company.showTeamChatsInList) out.push(c);
+      }
+    }
+    return out;
   }
 
   /** Every chat of the enabled agents, newest first (without the Jarvis tags). */
@@ -1010,7 +1078,7 @@ export class AppHost {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  /** An enabled agent's backend (the Crew runs bot chats on it). */
+  /** An enabled agent's backend (team members' DMs run on it). */
   agentBackend(agent: AgentKind): AgentBackend | undefined {
     return this.backendFor(agent);
   }
@@ -1256,10 +1324,21 @@ export class AppHost {
         // a Jarvis chat carries Jarvis' hidden note (guide, rules, live context, mission) instead of the global context
         // (and EGM's commands tell Jarvis to run the reviewers as task chats)
         const expanded = this.settings.expand(withSel, this.jarvis?.isJarvisTarget(msg.conversationId, msg.isNew, msg.jarvis === true) ?? false);
+        // a member's chat (Teams): its setup and hidden note; no global context or Agent memory (members have their own)
+        const teamReq = this.teamDms?.prepareSend(
+          { conversationId: msg.conversationId, isNew: msg.isNew, text: expanded, attachments: others, modelId: msg.modelId, workspaceUri: msg.workspaceUri ?? this.platform.workspaceFolders()[0]?.uri ?? null },
+          msg.agent,
+          expanded,
+          msg.teamMember,
+        );
+        if (teamReq) {
+          await backend.send(teamReq);
+          return;
+        }
         const jarvisText = this.jarvis?.wrapSend(msg.conversationId, msg.agent, expanded, msg.isNew, msg.jarvis === true) ?? null;
         // a message that starts with the agent's own command: the hidden context goes after it, or waits
         const placement = hiddenPlacement(backend, msg.agent, msg.text, this.settings.slashItems().map((c) => c.command));
-        let req: SendRequest = {
+        const req: SendRequest = {
           conversationId: msg.conversationId,
           isNew: msg.isNew,
           // (the chat's compactions so far: after one the context goes again)
@@ -1268,7 +1347,6 @@ export class AppHost {
           modelId: msg.modelId,
           workspaceUri: msg.workspaceUri ?? this.platform.workspaceFolders()[0]?.uri ?? null,
         };
-        // Teams' send intercept goes here (Phase 8.1)
         // Agent memory (src/core/memory): a normal chat's first message also carries the memory text (it waits briefly)
         await (this.memory && jarvisText == null ? this.memory.send(req, msg.agent, msg.text, (r) => backend.send(r), placement) : backend.send(req));
         return;
@@ -1308,7 +1386,18 @@ export class AppHost {
           return;
         }
         try {
-          const r = t.act(msg.action);
+          const a = msg.action;
+          if (a.kind === 'handOver') {
+            // "Continue with a member…": the chat's end goes hidden into the member's next new DM
+            const agent = this.agentOf(a.conversationId);
+            const b = agent ? this.backendFor(agent) : undefined;
+            if (!b || !this.teamDms) throw new Error('That chat is not open here');
+            const title = b.conversations().find((c) => c.id === a.conversationId)?.title ?? 'a chat';
+            this.teamDms.handOver(a.memberId, title, b.getState(a.conversationId).messages);
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null });
+            return;
+          }
+          const r = t.act(a);
           v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: r.id ?? null });
         } catch (e) {
           v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: false, error: e instanceof Error ? e.message : String(e) });
@@ -1827,6 +1916,7 @@ export class AppHost {
     this.checkpoints.dispose();
     this.memory?.dispose();
     this.pets?.dispose();
+    this.teamDms?.dispose();
     this.teams?.dispose();
     if (this.petStoreTimer) clearTimeout(this.petStoreTimer);
     for (const w of this.rasterWaits.values()) clearTimeout(w.timer);

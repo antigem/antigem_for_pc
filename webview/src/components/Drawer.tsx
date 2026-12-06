@@ -13,6 +13,9 @@ import { jarvis, jarvisAction, setJarvisPanelOpen } from '../state/jarvis';
 import { exportChat } from '../state/exportFlow';
 import { agentAccent, agentChipLabel, alpha, relativeTime, workspaceName } from '../util/format';
 import { openTeams, teams } from '../teams/state';
+import { MemberFace } from '../teams/MemberFace';
+import { adoptByMember, continueWithMember } from '../teams/MemberStrip';
+import { T } from '../teams/texts';
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 const PINNED_GROUP = '\u0000pinned';
@@ -68,6 +71,16 @@ export function chatMenuItems(c: Conversation, sub = false): MenuItem[] {
             divider: true,
             onClick: () => conversationAction(c.id, c.archived ? 'unarchive' : 'archive'),
           },
+        ]),
+    // Teams: a member continues this chat in its own new DM (not a member's chat itself)
+    ...(ro || c.teamMember || !teams.members.length
+      ? []
+      : [
+          { label: T.teamChatMenu.continueWithAMember, icon: 'groups' as const, iconColor: 'var(--primary)', divider: true, onClick: () => continueWithMember(c.id, c.title, c.agent) },
+          // (an OpenCode chat keeps the agent it started with: "Continue with" is its way, as in the app)
+          ...(c.agent !== 'OPENCODE' && teams.members.some((v) => v.member.agent === c.agent)
+            ? [{ label: T.teamChatMenu.makeThisChatAMembers, icon: 'person' as const, iconColor: 'var(--primary)', onClick: () => adoptByMember(c.id, c.title, c.agent) }]
+            : []),
         ]),
     ...(ro && c.isRunning
       ? []
@@ -617,7 +630,12 @@ function ChatRow(props: { item: TreeItem; onSelect: () => void; onToggle: () => 
           fallback={
             <Show
               when={c().isJarvis}
-              fallback={<Icon name={c().cloudProjectId ? 'cloud' : 'chat_bubble'} size={17} color={c().cloudProjectId ? alpha('var(--info)', selected() ? 1 : 0.85) : iconColor()} />}
+              fallback={
+                // a member's DM: the member's face (the app's chat list with member faces)
+                <Show when={c().teamMember} fallback={<Icon name={c().cloudProjectId ? 'cloud' : 'chat_bubble'} size={17} color={c().cloudProjectId ? alpha('var(--info)', selected() ? 1 : 0.85) : iconColor()} />}>
+                  {(tm) => <MemberFace look={tm().look} name={tm().name} size={19} />}
+                </Show>
+              }
             >
               <JarvisBot size={19} color={selected() ? JARVIS_CYAN : `color-mix(in srgb, ${JARVIS_CYAN} 85%, transparent)`} />
             </Show>

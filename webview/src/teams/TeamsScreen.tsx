@@ -23,7 +23,8 @@ import {
   teamsRoute,
   type TeamsRoute,
 } from './state';
-import { T } from './texts';
+import { fmt, T } from './texts';
+import { openConversation, state } from '../state/store';
 import '../styles/teams.css';
 
 export const agentName = (agent: string) =>
@@ -37,6 +38,12 @@ export function relativeTime(at: number, now = Date.now()): string {
   if (d < 3_600_000) return T.screen.valueMinAgo.replace('{value}', String(Math.floor(d / 60_000)));
   if (d < 86_400_000) return T.screen.valueHAgo.replace('{value}', String(Math.floor(d / 3_600_000)));
   return T.screen.valueDAgo.replace('{value}', String(Math.floor(d / 86_400_000)));
+}
+
+/** A DM topic's name: the chat's own title from its agent, else when it started (the app's topicTitle). */
+export function topicTitle(nativeId: string, createdAt: number): string {
+  const t = state.conversations.find((c) => c.id === nativeId)?.title?.trim();
+  return t && t !== 'New Chat' && !t.startsWith('◆') ? t : fmt(T.screen.chatFromRelativetime, { relativeTime: relativeTime(createdAt) });
 }
 
 /** "Mon 14:05" (the Activity feeds' time). */
@@ -283,7 +290,7 @@ function PersonRow(props: { v: MemberView; badge: string | null }) {
   );
 }
 
-/** Chats: team chats and groups (dot = something for you), then members' side chats (muted). DM topics join in 8.1. */
+/** Chats: team chats and groups (dot = something for you), DM topics, then members' side chats (muted). */
 function ChatsAll() {
   const talk = () => teams.chats.filter((c) => c.chat.kind !== 'side');
   const side = () => teams.chats.filter((c) => c.chat.kind === 'side');
@@ -306,9 +313,28 @@ function ChatsAll() {
     );
   };
   return (
-    <Show when={talk().length || side().length} fallback={<div class="tm-empty">{T.homeLists.noChatsYetTapNewTo}</div>}>
+    <Show when={talk().length || side().length || teams.topics.length} fallback={<div class="tm-empty">{T.homeLists.noChatsYetTapNewTo}</div>}>
       <div class="tm-list">
         <For each={talk()}>{(c) => <Row c={c} muted={false} />}</For>
+        <For each={teams.topics}>
+          {(s) => (
+            <Show when={teams.members.find((v) => v.member.id === s.memberId)}>
+              {(v) => (
+                <button class="tm-row" onClick={() => (closeTeams(), openConversation(s.nativeChatId))}>
+                  <MemberFace look={v().member.look} name={v().member.name} size={36} />
+                  <span class="tm-row-text">
+                    <span class="tm-row-title">{v().member.name}</span>
+                    <span class="tm-row-sub">
+                      {[topicTitle(s.nativeChatId, s.createdAt), relativeTime(Math.max(s.lastTurnAt, s.createdAt)), s.freshCount > 0 ? fmt(T.screen.startedFreshFreshcount, { freshCount: s.freshCount }) : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </span>
+                </button>
+              )}
+            </Show>
+          )}
+        </For>
         <Show when={side().length}>
           <div class="tm-section">
             <div class="tm-section-name muted">{T.homeLists.membersSideChatsYouCanRead}</div>

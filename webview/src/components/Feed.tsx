@@ -13,6 +13,7 @@ import { AgentMark, AgentPicker } from './AgentStatus';
 import { Fade, Icon } from '../ui/primitives';
 import { fontScale } from '../theme';
 import { agentAccent, agentLabel, dayKey, dayLabel, shortModelName, stateColor } from '../util/format';
+import { TeamMemberPickerRow } from '../teams/MemberStrip';
 
 /** The top bar draws its bottom line when the chat is scrolled under it. */
 export const [feedScrolled, setFeedScrolled] = createSignal(false);
@@ -475,6 +476,8 @@ function EmptyChat() {
         <Show when={fresh()}>
           <div class="agent-picker-box">
             <AgentPicker selected={agent()} agents={enabledAgents()} onSelect={pickAgent} />
+            {/* Teams: "or chat with a team member" (a face makes this chat that member's new chat) */}
+            <TeamMemberPickerRow />
           </div>
         </Show>
       </div>

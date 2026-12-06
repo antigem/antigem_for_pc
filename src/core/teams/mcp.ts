@@ -1,0 +1,213 @@
+// `team_mcp`: the tools a team member has (docs/teams/10-storage-and-tools.md § team_mcp). Port of the app's
+// data/teams/mcp/TeamMcp.kt + TeamTools.kt: same tool names, descriptions, refusals and texts. So far team_info and
+// team_note; team_message, team_task and team_later come with their steps (the list stays the same for every member,
+// byte for byte, so prompt caches stay warm; refusals come at call time).
+//
+// Served by the MCP host at `/team`. Who calls, in this order: a member's own entry `/team?s=<token>` (Claude, Codex;
+// the phone's `/team/s/<token>`), else the `me` argument (Antigravity's shared entry), else OpenCode's session id in
+// `_meta`. A call only counts while that member's turn runs (any window's turn; + a short grace).
+import type { Member } from './models';
+import { taskSettled } from './models';
+import { agentName, type TeamCore } from './TeamCore';
+import * as MemberNotes from './growth/notes';
+import { peopleNotes } from './run/persona';
+import { errorResult, text, type McpResult, type McpServerDef, type McpTool } from '../mcp/server';
+
+export const INSTRUCTIONS =
+  "Your tools as a member of the user's AI company in AntiGem: who your colleagues are, your tasks, and " +
+  'your memory. Only for team members; other chats are refused.';
+
+const refuse = errorResult;
+
+/** A member's own entry: `<base>/team?s=<token>` (mcpUrl = the host's url(path)). */
+export function tokenUrl(mcpUrl: (p: string) => string, token: string): string {
+  return mcpUrl(`/team?s=${encodeURIComponent(token)}`);
+}
+
+// ------------------------------------------------------------------ the tools
+
+function tool(name: string, description: string, props: Record<string, unknown>, required: string[] = []): McpTool {
+  return {
+    name,
+    description,
+    inputSchema: {
+      type: 'object',
+      // the shared entries (Antigravity, DeepSeek Harness) identify the caller with `me`
+      properties: { ...props, me: { type: 'string', description: 'Your member token, only if your instructions gave you one' } },
+      ...(required.length ? { required } : {}),
+    },
+  };
+}
+
+export function tools(): McpTool[] {
+  return [
+    tool(
+      'team_info',
+      'Who is who in your company: your colleagues (role, what they do, what they are doing now, your notes about them), ' +
+        'your teams, and you. Optional `about` = a colleague\'s or team\'s name for details of just that one.',
+      { about: { type: 'string', description: "A colleague's or team's name (optional)" } },
+    ),
+    tool(
+      'team_note',
+      'Your memory and growth. action=add saves one short line: about="me" (a fact for yourself), "lesson" (how you will ' +
+        'work from now on, e.g. after the user or a reviewer corrected you), a colleague\'s name (how they work, what you agreed), ' +
+        '"you" (something every member should know about the user), "team" (leads: suggest a rule for your team; the user ' +
+        'accepts it), or a topic word (a topic note). action=forget removes your line containing text (same about). ' +
+        'action=search finds earlier notes. Never save secrets (keys, passwords, tokens).',
+      {
+        action: { type: 'string', enum: ['add', 'forget', 'search'], description: 'add (default), forget or search' },
+        about: { type: 'string', description: "me | lesson | you | team | a colleague's name | a topic word" },
+        text: { type: 'string', description: 'The note (add) or words to look for (search)' },
+      },
+      ['text'],
+    ),
+  ];
+}
+
+// ------------------------------------------------------------------ the server
+
+/**
+ * The `/team` server. The host asks resolve(query) per request: `?s=<token>` gives a server bound to that member
+ * session's token (a token that doesn't verify is refused at call time, like the app's path token).
+ */
+export function teamMcp(core: TeamCore): McpServerDef {
+  const make = (token: string | null): McpServerDef => ({
+    path: '/team',
+    name: 'team_mcp',
+    version: '1',
+    instructions: INSTRUCTIONS,
+    tools,
+    call: (name, args, ctx) => callTool(core, token, name, args, ctx?.meta ?? null),
+    resolve: (query) => make(query.has('s') ? (query.get('s') ?? '') : null),
+  });
+  return make(null);
+}
+
+function callTool(core: TeamCore, token: string | null, name: string, args: Record<string, unknown>, meta: Record<string, unknown> | null): McpResult {
+  const sessionId = caller(core, token, args, meta);
+  if (!sessionId) return refuse("Not a team member's chat: these tools only work for AntiGem team members.");
+  if (!core.isTurnLive(sessionId)) return refuse("Not a team member's turn right now.");
+  return call(core, sessionId, name, args);
+}
+
+/** Which member session is calling: the token of its entry, `me`, or OpenCode's session id in `_meta`. */
+function caller(core: TeamCore, token: string | null, args: Record<string, unknown>, meta: Record<string, unknown> | null): string | null {
+  if (token !== null) return core.secret.verify(token);
+  const me = typeof args.me === 'string' ? args.me.trim() : '';
+  if (me) {
+    const id = core.secret.verify(me);
+    if (id) return id;
+  }
+  const oc = meta?.['ai.opencode/sessionID'];
+  if (typeof oc !== 'string' || !oc.trim()) return null;
+  return core.sessionIdOfNative(oc);
+}
+
+/** One tool call of a live member session. */
+export function call(core: TeamCore, sessionId: string, name: string, args: Record<string, unknown>): McpResult {
+  const me = core.memberOfSession(sessionId);
+  if (!me) return refuse('Your member was deleted.');
+  switch (name) {
+    case 'team_info':
+      return text(info(core, me.id, (typeof args.about === 'string' ? args.about : '').trim()));
+    case 'team_note': {
+      const r = MemberNotes.call(core, me, sessionId, args);
+      return r.ok ? text(r.msg) : refuse(r.msg);
+    }
+    default:
+      return refuse(`Unknown tool ${name}.`);
+  }
+}
+
+// ------------------------------------------------------------------ team_info
+
+const roleOf = (m: Member) => (m.role.trim() ? ` · ${m.role}` : '');
+
+function info(core: TeamCore, memberId: string, about: string): string {
+  const members = core.members;
+  const teams = core.teams;
+  const me = members.find((m) => m.id === memberId)!;
+  const notes = peopleNotes(core.files.readMemberFile(memberId, 'PEOPLE.md'));
+  const out: string[] = [];
+  const line = (s = '') => out.push(s);
+  if (about) {
+    const k = about.toLowerCase();
+    const c = members.find((m) => m.name.toLowerCase() === k);
+    if (c) {
+      line(`${c.name}${roleOf(c)}`);
+      if (c.about.trim()) line(c.about);
+      line(`Agent: ${agentName(c.agent)}`);
+      line(`Now: ${core.stateLine(c.id)}`);
+      const ts = teams
+        .filter((t) => c.teams.includes(t.id))
+        .map((t) => t.name)
+        .join(', ');
+      if (ts.trim()) line(`Teams: ${ts}`);
+      const n = notes.get(c.name.toLowerCase());
+      if (n !== undefined) line(`Your notes: ${n}`);
+      return out.join('\n').trim();
+    }
+    const t = teams.find((x) => x.name.toLowerCase() === k);
+    if (t) {
+      line(t.name);
+      if (t.purpose.trim()) line(t.purpose);
+      line(`Lead: ${members.find((m) => m.id === t.lead)?.name ?? 'none'}`);
+      line(`Members: ${members
+        .filter((m) => t.members.includes(m.id))
+        .map((m) => m.name)
+        .join(', ')}`);
+      return out.join('\n').trim();
+    }
+    const others = members
+      .filter((m) => m.id !== memberId)
+      .map((m) => m.name)
+      .join(', ');
+    return `Nobody and no team is called "${about}". Colleagues: ${others.trim() ? others : 'none yet'}.`;
+  }
+  line(`You: ${me.name}${roleOf(me)}`);
+  const myTeams = teams
+    .filter((t) => me.teams.includes(t.id))
+    .map((t) => t.name)
+    .join(', ');
+  line(`Your teams: ${myTeams.trim() ? myTeams : 'none yet'}`);
+  line();
+  const others = members.filter((m) => m.id !== memberId);
+  if (!others.length) line('Colleagues: none yet.');
+  else {
+    line('Colleagues:');
+    for (const c of others) {
+      line(`- ${c.name}${roleOf(c)} · ${core.stateLine(c.id)}`);
+      const n = notes.get(c.name.toLowerCase());
+      if (n !== undefined) line(`  Your notes: ${n}`);
+    }
+  }
+  const chats = core.db.chats().filter((c) => c.memberIds.includes(memberId));
+  if (chats.length) {
+    line();
+    line(`Your chats: ${chats.map((c) => c.title).join(', ')}`);
+  }
+  line();
+  const mine = core.db.tasks((t) => t.owner === memberId && !taskSettled(t));
+  if (!mine.length) line('Your open tasks: none.');
+  else {
+    line('Your open tasks:');
+    for (const t of mine) line(`- #${t.num} ${t.title} · ${t.status}`);
+  }
+  return out.join('\n').trim();
+}
+
+// ------------------------------------------------------------------ secrets
+
+const secretRe = [
+  /(sk|pk|rk)-[a-z0-9_-]{16,}/gi,
+  /gh[pousr]_[A-Za-z0-9]{20,}/g,
+  /AKIA[0-9A-Z]{16}/g,
+  /(password|passwd|pwd|secret|token|api[_-]?key)\s*[:=]\s*\S+/gi,
+  /\b\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}\b/g,
+  /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+];
+
+/** Keys, passwords, tokens and card numbers never reach a note (docs/teams/09-safety.md § Secrets). */
+export function redact(s: string): string {
+  return secretRe.reduce((acc, re) => acc.replace(re, '[secret removed]'), s);
+}

@@ -1333,7 +1333,8 @@ export class OpenCodeBackend implements AgentBackend {
     await this.client.crewChange({
       agents: { [id]: opencodeAgent(setup) },
       ...(setup.sharedMcp
-        ? { servers: { [OPENCODE_CREW_SERVER]: { type: 'remote', url: setup.sharedMcp.url, headers: setup.sharedMcp.headers } }, deny: [OPENCODE_CREW_TOOLS] }
+        ? // (the old Crew server "antigem" pointed at the removed /crew path: it goes)
+          { servers: { antigem: null, [OPENCODE_CREW_SERVER]: { type: 'remote', url: setup.sharedMcp.url, headers: setup.sharedMcp.headers } }, deny: [OPENCODE_CREW_TOOLS] }
         : {}),
     });
     this.store.set('opencode.crewAgents', { ...known, [id]: setup.key });

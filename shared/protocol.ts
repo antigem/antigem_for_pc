@@ -949,6 +949,8 @@ export type ViewToHost =
       workspaceUri: string | null;
       /** Jarvis: a new chat opened with "New Jarvis chat" (jarvisNewChat): it becomes a Jarvis chat. */
       jarvis?: boolean;
+      /** Teams: a new chat linked to this member (Message, a face in an empty chat): it becomes the member's DM. */
+      teamMember?: string | null;
     }
   | { type: 'stop'; conversationId: string }
   | { type: 'approval'; conversationId: string; key: string; choiceId?: string; deny?: boolean; feedback?: string }

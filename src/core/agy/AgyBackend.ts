@@ -8,7 +8,7 @@ import type { AiModel, ChatAttachment, ChatMessage, Conversation, QueuedMessage,
 import type { AgentStatus, ApprovalChoiceView, ApprovalView, AttentionChatView, AttentionItemView, ChipDetailsView, ControlChipView, DetailTone, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
 import { compactTokens, usageTone } from '../claude/protocol';
 import type { AgentBackend, BackendChange, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
-import { AGY_CREW_SERVER, softPreamble } from '../teams/engine/agy';
+import { AGY_TEAM_SERVER, softPreamble } from '../teams/engine/agy';
 import type { BridgeManager } from '../bridge/BridgeManager';
 import { GrpcClient, GrpcError } from './grpc';
 import { HubRpc, decodeAs, encodeAs, lengthDelimited, patchMessage, rawFields } from './proto';
@@ -1947,8 +1947,8 @@ export class AgyBackend implements AgentBackend {
       const want = JSON.stringify(setup.sharedMcp);
       if (this.crewMcpChecked !== want) {
         try {
-          if (await this.settings.ensureMcpServer(AGY_CREW_SERVER, { serverUrl: setup.sharedMcp.url, headers: setup.sharedMcp.headers })) {
-            this.notify('info', 'Added the AntiGem Crew server to Antigravity’s MCP servers (its crew bots need it)');
+          if (await this.settings.ensureMcpServer(AGY_TEAM_SERVER, { serverUrl: setup.sharedMcp.url, headers: setup.sharedMcp.headers })) {
+            this.notify('info', 'Added the AntiGem Teams tools to Antigravity’s MCP servers (team members need them)');
           }
           this.crewMcpChecked = want;
         } catch (e) {

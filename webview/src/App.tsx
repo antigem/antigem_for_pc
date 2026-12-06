@@ -28,6 +28,7 @@ import { chooseFirstAgents, firstRun, inputExpanded, openLinkedConversation, sen
 import { FirstRunAgents } from './components/AgentSetup';
 import { NotesScreen, setNotesOpen } from './components/Notes';
 import { TeamsScreen } from './teams/TeamsScreen';
+import { MemberPickHost, TeamMemberStrip } from './teams/MemberStrip';
 import { JarvisCommandStrip } from './components/JarvisCommand';
 import { JarvisOverlay } from './components/JarvisOverlay';
 import { JarvisPanel } from './components/JarvisPanel';
@@ -115,6 +116,8 @@ export function App() {
       <div class="screen">
         <TopBar onMenu={() => setDrawerOpen(true)} />
         <main class="column" classList={{ 'input-expanded': inputExpanded() }}>
+          {/* a member's chat (Teams): the member's face, role and state; click → its page */}
+          <TeamMemberStrip />
           <div class="feed-area">
             <Feed />
             <ComposerPopups />
@@ -142,6 +145,7 @@ export function App() {
       />
       <NotesScreen />
       <TeamsScreen />
+      <MemberPickHost />
       <JarvisOverlay />
       <SettingsScreen />
       <ModelSheet />

@@ -57,6 +57,7 @@ export function createMockTeams(post: Post, seed: boolean) {
     members: members.map((m) => ({ member: structuredClone(m), health: health(m), working: m.id === 'm_lin' ? 'answering you in a DM' : null, paused: m.paused || company.paused || teams.some((t) => t.paused && m.teams.includes(t.id)) })),
     teams: structuredClone(teams),
     chats: teams.map((t) => ({ chat: { id: `c_${t.id}`, kind: 'team', title: t.name, memberIds: t.members, hostId: t.lead ?? null, teamId: t.id, mutedUntil: 0, notifyMode: 'default', lastReadSeq: 0, holds: [], createdAt: t.createdAt, updatedAt: t.updatedAt }, unread: 0, last: null })),
+    topics: [],
     activity: [...activity],
     needs: seed ? 1 : 0,
   });

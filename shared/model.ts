@@ -229,6 +229,8 @@ export interface Conversation {
   isJarvis?: boolean;
   /** Jarvis: leave it out of All and the agent tabs (Settings → Jarvis → "Jarvis chats in the chat list"). */
   jarvisHidden?: boolean;
+  /** Teams: a member's DM the user opened (the list draws the member's face; src/core/teams). */
+  teamMember?: { id: string; name: string; look: import('./teams').MemberLook } | null;
 }
 
 export interface QueuedMessage {

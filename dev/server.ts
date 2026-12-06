@@ -28,6 +28,8 @@ import type { KeyValueStore } from '../src/core/types';
 import { PreviewServer } from '../src/core/preview/server';
 import { checkpoints } from '../src/core/checkpoints';
 import { TeamCore } from '../src/core/teams/TeamCore';
+import { TeamDms } from '../src/core/teams/dms';
+import { teamMcp } from '../src/core/teams/mcp';
 
 const ROOT = path.resolve(__dirname, '..');
 const workspace = path.resolve(process.argv[2] ?? process.cwd());
@@ -191,9 +193,13 @@ const pets = new Pets();
 host.attachPets(pets);
 mcp.register(pets.mcp());
 // Teams: ~/.antigem/teams unless ANTIGEM_TEAMS_DIR points elsewhere
-const teams = new TeamCore({ log });
+const teams = new TeamCore({ log, health: (m, work) => host.memberHealth(m, work) });
 teams.start();
-host.attachTeams(teams);
+// members' DMs: normal chats sent with the member's setup and hidden note (src/core/teams/dms.ts)
+const teamDms = new TeamDms(teams, { backend: (a) => host.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
+host.attachTeams(teams, teamDms);
+// team_mcp: members' own tools (team_info, team_note), each call acting as the member session that makes it
+mcp.register(teamMcp(teams));
 // Jarvis (the command center): the engine runs its loops only in the process that serves the MCP port
 const jarvis = new JarvisEngine({ host: host.jarvisApi(), store: kv, log, bridge, mcp });
 host.attachJarvis(jarvis);

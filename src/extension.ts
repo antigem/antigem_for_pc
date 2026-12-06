@@ -29,6 +29,8 @@ import { OpenCodeBackend } from './core/opencode/OpenCodeBackend';
 import { PreviewServer } from './core/preview/server';
 import { checkpoints } from './core/checkpoints';
 import { TeamCore } from './core/teams/TeamCore';
+import { TeamDms } from './core/teams/dms';
+import { teamMcp } from './core/teams/mcp';
 import { diffDocs } from './diffDocs';
 import { showSystemNote, systemNotifyUnavailable } from './systemNotify';
 import type { AgentKind, ChatAttachment } from '../shared/model';
@@ -507,9 +509,13 @@ export function activate(context: vscode.ExtensionContext) {
   mcp.register(pets.mcp());
   // Teams (~/.antigem/teams, the phone's Teams): members, teams, their chats; members run only in the window that
   // serves the MCP port (setLeader below). Its status bar item replaces a notification (the user hears nothing else).
-  const teams = new TeamCore({ log });
+  const teams = new TeamCore({ log, health: (m, work) => host!.memberHealth(m, work) });
   teams.start();
-  host.attachTeams(teams);
+  // members' DMs: normal chats sent with the member's setup and hidden note (src/core/teams/dms.ts)
+  const teamDms = new TeamDms(teams, { backend: (a) => host!.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
+  host.attachTeams(teams, teamDms);
+  // team_mcp: members' own tools (team_info, team_note), each call acting as the member session that makes it
+  mcp.register(teamMcp(teams));
   const teamsStatus = () => {
     const line = teams.statusLine();
     if (!line) {

@@ -185,6 +185,7 @@ export class TeamsStore {
   private seenT: Table<number>;
   private growthT: Table<GrowthRow>;
   private seqT: Table<number>;
+  private liveT: Table<{ startedAt: number; endedAt: number }>;
   private signalsL: Log<Signal>;
   private activityL: Log<ActivityRow>;
   private usageL: Log<UsageRow>;
@@ -206,6 +207,7 @@ export class TeamsStore {
     this.seenT = new Table(f('seen.json'));
     this.growthT = new Table(f('growth.json'));
     this.seqT = new Table(f('seq.json'));
+    this.liveT = new Table(f('live.json'));
     this.signalsL = new Log(f('signals.ndjson'));
     this.activityL = new Log(f('activity.ndjson'));
     this.usageL = new Log(f('usage.ndjson'));
@@ -656,6 +658,29 @@ export class TeamsStore {
     for (const g of this.growthT.rows())
       if (g.memberId === memberId && g.op === 'add' && !g.undoneAt && (g.file === 'SELF.md' || g.file.startsWith('PEOPLE.md#'))) max = Math.max(max, g.id);
     return max;
+  }
+
+  // ------------------------------------------------------------------ live turns (shared by every VS Code window)
+
+  /** A member session's turn runs now (team_mcp answers it; the window serving MCP may not be the one running it). */
+  turnStarted(sessionId: string) {
+    this.liveT.update((t) => {
+      t[sessionId] = { startedAt: Date.now(), endedAt: 0 };
+      // old marks go (a window that closed mid-turn leaves one behind)
+      for (const [id, v] of Object.entries(t)) if (Date.now() - Math.max(v.startedAt, v.endedAt) > 6 * 3_600_000) delete t[id];
+    });
+  }
+
+  turnEnded(sessionId: string) {
+    if (!this.liveT.get(sessionId)) return;
+    this.liveT.update((t) => {
+      if (t[sessionId]) t[sessionId] = { ...t[sessionId], endedAt: Date.now() };
+    });
+  }
+
+  /** The session's turn mark: running (endedAt 0) or when it ended; null = never ran. */
+  turnMark(sessionId: string): { startedAt: number; endedAt: number } | null {
+    return this.liveT.get(sessionId) ?? null;
   }
 
   seen(key: string): number {

@@ -540,3 +540,86 @@ button.tm-row:hover {
   border-radius: 50%;
   background: var(--warning, #f59e0b);
 }
+
+/* ------------------------------------------------------------------ the chat screen: member strip, faces in an empty chat */
+
+.tm-strip {
+  flex-shrink: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  text-align: start;
+  color: inherit;
+  border-bottom: 1px solid color-mix(in srgb, var(--on-surface) 8%, transparent);
+}
+.tm-strip:hover {
+  background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+}
+.tm-strip-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tm-strip-name {
+  font-size: calc(14 * var(--sp));
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-strip-sub {
+  font-size: calc(12 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 62%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-strip-sub.bad {
+  color: var(--danger);
+}
+.tm-pick-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 14px;
+}
+.tm-pick-title {
+  font-size: calc(12 * var(--sp));
+  font-weight: 500;
+  color: color-mix(in srgb, var(--on-surface) 62%, transparent);
+}
+.tm-pick-faces {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.tm-pick-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 10px;
+  color: inherit;
+}
+.tm-pick-face:hover {
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+}
+.tm-pick-name {
+  width: 56px;
+  font-size: calc(11 * var(--sp));
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-pick-list {
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 0 -16px;
+}

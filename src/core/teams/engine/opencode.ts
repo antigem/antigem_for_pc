@@ -14,9 +14,9 @@ export interface OpenCodeRule {
 }
 
 /** The shared crew server's name in AntiGem's OpenCode config: tools become antigem_crew_roster, … */
-export const OPENCODE_CREW_SERVER = 'antigem';
+export const OPENCODE_CREW_SERVER = 'antigem_team';
 /** Denied to every chat; bots allow it. */
-export const OPENCODE_CREW_TOOLS = `${OPENCODE_CREW_SERVER}_crew_*`;
+export const OPENCODE_CREW_TOOLS = `${OPENCODE_CREW_SERVER}_*`;
 
 const rule = (action: string, effect: OpenCodeRule['effect'], resource = '*'): OpenCodeRule => ({ action, resource, effect });
 
@@ -47,7 +47,7 @@ export function opencodeRules(access: CrewAccess, addDirs: string[]): OpenCodeRu
 export function opencodeAgent(setup: ThreadSetup) {
   return {
     system: setup.instructions,
-    description: 'AntiGem Crew bot',
+    description: 'AntiGem team member',
     mode: 'primary',
     hidden: true,
     permissions: opencodeRules(setup.access, setup.addDirs),

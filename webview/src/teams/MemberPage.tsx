@@ -1,12 +1,14 @@
-// A member's page: port of the app's ui/teams/MemberPage.kt. Face and state, ⋮ Edit / Pause / Delete, and the tabs
-// Chats · Activity · Notes. Message (a DM with the member) comes with step 8.1; Notes becomes Growth (feedback, Undo
+// A member's page: port of the app's ui/teams/MemberPage.kt. Face and state, Message (a new DM topic), ⋮ Edit / Pause /
+// Delete, and the tabs Chats (its DM topics: a click opens one) · Activity · Notes. Notes becomes Growth (feedback, Undo
 // history) with step 8.4 — until then it edits the member's Lessons, About people and Memory files.
 import { createEffect, createSignal, For, Match, on, onMount, Show, Switch } from 'solid-js';
-import { Dialog, DropdownMenu, IconButton } from '../ui/primitives';
+import { openConversation } from '../state/store';
+import { Dialog, DropdownMenu, Icon, IconButton } from '../ui/primitives';
 import { faceStateOf, MemberFace } from './MemberFace';
-import { memberDetail, memberView, requestMember, teams, teamsAct } from './state';
+import { chatWith } from './MemberStrip';
+import { closeTeams, memberDetail, memberView, requestMember, teams, teamsAct } from './state';
 import { fmt, T } from './texts';
-import { agentName, dayTime, relativeTime, swipeTabs, TeamsTabs, TeamsTopBar } from './TeamsScreen';
+import { agentName, dayTime, relativeTime, swipeTabs, TeamsTabs, TeamsTopBar, topicTitle } from './TeamsScreen';
 
 const [pageTab, setPageTab] = createSignal(0);
 
@@ -92,6 +94,11 @@ export function MemberPage(props: { memberId: string; onBack: () => void; onEdit
                 </Match>
               </Switch>
             </div>
+            {/* the main action, fixed at the bottom (the app's FAB): a new DM topic */}
+            <button class="tm-fab" onClick={() => (closeTeams(), chatWith(m().id))}>
+              <Icon name="chat_bubble" size={20} />
+              <span>{T.member.message}</span>
+            </button>
             <Dialog
               open={confirmDelete()}
               onClose={() => setConfirmDelete(false)}
@@ -129,14 +136,14 @@ function MemberChats(props: { id: string; name: string }) {
       <div class="tm-list">
         <For each={topics()}>
           {(s) => (
-            <div class="tm-row static">
+            <button class="tm-row" onClick={() => (closeTeams(), openConversation(s.nativeChatId))}>
               <span class="tm-row-text">
-                <span class="tm-row-title">{s.title.trim() || fmt(T.screen.chatFromRelativetime, { relativeTime: relativeTime(s.createdAt) })}</span>
+                <span class="tm-row-title">{topicTitle(s.nativeChatId, s.createdAt)}</span>
                 <span class="tm-row-sub">
                   {[relativeTime(Math.max(s.lastTurnAt, s.createdAt)), s.freshCount > 0 ? fmt(T.screen.startedFreshFreshcount, { freshCount: s.freshCount }) : null].filter(Boolean).join(' · ')}
                 </span>
               </span>
-            </div>
+            </button>
           )}
         </For>
       </div>

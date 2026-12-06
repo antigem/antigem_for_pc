@@ -62,6 +62,8 @@ export interface ChatState {
   pending: ChatMessage[];
   /** Bumped when the user sends: the feed jumps to the end. */
   sentTick: number;
+  /** Teams: this new, empty chat is a member's (its first message starts the member's DM; an opened DM has conversation.teamMember). */
+  teamMember: string | null;
 }
 
 export interface Toast {
@@ -116,6 +118,7 @@ function emptyChat(conversationId: string | null, agent: AgentKind): ChatState {
     readOnly: null,
     pending: [],
     sentTick: 0,
+    teamMember: null,
   };
 }
 
@@ -227,7 +230,9 @@ function applyChat(conversationId: string | null, patch: ChatPatch) {
       const sentTick = state.chat.sentTick;
       // a reset for the chat this view just created keeps its unconfirmed prompt until the host lists it
       const pending = conversationId && conversationId === state.chat.conversationId ? state.chat.pending : [];
-      setState('chat', { ...emptyChat(conversationId, agent), sentTick, pending });
+      // (and stays the member's new chat it was linked to)
+      const teamMember = conversationId && conversationId === state.chat.conversationId ? state.chat.teamMember : null;
+      setState('chat', { ...emptyChat(conversationId, agent), sentTick, pending, teamMember });
       setMessages(reconcile({}));
     }
     if (patch.upserts?.length) {
@@ -490,9 +495,17 @@ export function newChat(agent?: AgentKind) {
   send({ type: 'openConversation', id: null, agent: a });
 }
 
+/** Teams: a new chat with a member (Message, a face in an empty chat): its first message starts the member's DM. */
+export function startMemberChat(memberId: string, agent: AgentKind) {
+  newChat(agent);
+  setState('chat', 'teamMember', memberId);
+}
+
 /** The agent picker on the empty screen. */
 export function pickAgent(agent: AgentKind) {
   if (state.chat.conversationId && state.chat.order.length) return;
+  // a member's new chat runs on the member's agent: another agent makes it a normal chat again
+  if (state.chat.teamMember && agent !== state.chat.agent) setState('chat', 'teamMember', null);
   setState('chat', 'agent', agent);
   requestModels(agent);
   send({ type: 'openConversation', id: null, agent });
@@ -554,6 +567,7 @@ export function sendMessage(text: string, attachments: ChatAttachment[]) {
     modelId: currentModelId(agent),
     workspaceUri: chatWorkspaceUri() ?? newChatProjectUri(),
     ...(jarvisFirst ? { jarvis: true } : {}),
+    ...(isNew && state.chat.teamMember ? { teamMember: state.chat.teamMember } : {}),
   });
   if (jarvisFirst) setJarvisDraft(null);
 }

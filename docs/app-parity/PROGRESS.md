@@ -15,7 +15,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
-| 8 · Teams replaces Crew | 8.0 done | 86359e9 (Crew/Groups removed), Teams core + JSON store + Teams page shell (the commit after it). 8.1–8.7 next |
+| 8 · Teams replaces Crew | 8.0 + 8.1 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 8.1 DMs + team_mcp (this commit). 8.1b (fresh chats + Settings → Teams) next, then 8.2–8.7 |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
@@ -25,18 +25,18 @@ Phases 0–7 done (7a pets 5905ff4, 7b attention c504609, 7c picture pets 0009a5
 build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.vsix` (their VS Code still runs the
 2026-11-22 build).
 
-**Phase 8.0 done and committed** (user OK'd): 86359e9 = Crew removal (121 files, −25k lines; the 14 kept files
-moved with `git mv` into `src/core/teams/{engine,run,safety,store}/`, `locks.ts`, `usage.ts`), then the Teams commit:
-`shared/teams.ts`, `src/core/teams/{models,TeamCore}.ts`, `store/{teamFiles,teamsStore}.ts`, host / extension /
-dev-server wiring, `shared/protocol.ts` Teams messages, `webview/src/teams/*`, `styles/teams.css`, the drawer's
-Teams button + `groups` icon, mock (`webview/src/dev/mockTeams.ts`), `scripts/gen-team-texts.mjs`,
-`dev/test-teams.ts`, `package.json` command. Nothing uncommitted.
+**Phase 8.0 and 8.1 done and committed.** 8.0 = 86359e9 (Crew removal; the 14 kept files moved into
+`src/core/teams/{engine,run,safety,store}/`, `locks.ts`, `usage.ts`) + d1cd8e9 (Teams core, JSON store, Teams page
+shell). 8.1 = members' DMs + team_mcp (the commit after d1cd8e9, see the log). Nothing uncommitted.
 
-Teams checks: `npx esbuild dev/test-teams.ts --bundle --platform=node --target=node20 --format=esm
---outfile=dist/test-teams.mjs && node dist/test-teams.mjs` → "all passed · 9 checks". Mock UI: `?mock&empty&teams=page`
-(`&member=m_raj` opens a member's page; `?teams` alone seeds members without opening the page). Browser-checked: the
-People list (still pet faces, team section, working ring, can't-work "!") and a member page (Chats / Activity /
-Notes). Not looked at in the browser: the member editor (the user took over the automated tab).
+Teams checks (each: `npx esbuild dev/<t>.ts --bundle --platform=node --target=node20 --format=esm
+--outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 6, `test-teams-mcp` 20, all pass.
+Mock UI: `?mock&empty&teams=page` (`&member=m_raj` opens a member's page; `?teams` alone seeds members without opening
+the page). Browser-checked (8.0 only): the People list and a member page. Not looked at in the browser: the member
+editor and everything of 8.1 (member strip, faces under the agent picker, drawer faces, ⋮ entries, Message): the user
+took over the automated Chrome tab, so the browser was left alone. Not live-tested with a real agent yet (a member DM
+on the test ports 1254/1255/1256 is the next live check: Claude member answers in persona, calls team_info /
+team_note, the life line appears).
 
 Fixture checks: `npx esbuild dev/test-fixtures.ts --bundle --platform=node --target=node20
 --outfile=dist/test-fixtures.js --log-level=warning && node dist/test-fixtures.js` → "all checks passed · 23
@@ -48,14 +48,13 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. Phase 8.1 (DMs + member faces). App sources: `data/teams/{TeamTurns,run/Persona,run/TurnNotes,engine/EngineRunner,
-   engine/EngineSessions,mcp/TeamMcp,mcp/TeamTools,health/MemberHealth,TeamSecret}.kt` and the app's
-   docs/teams/PROGRESS.md "Phase 1". VS Code pieces: `setupFor(member, session)` → `ThreadSetup` (Persona port) for
-   the moved `teams/engine/*` adapters; `team_mcp` at `/team` (+ `/team/s/<token>`) on `src/core/mcp/server.ts` with
-   `team_info` + `team_note`; MemberHealth from the host's agent states (`TeamCoreDeps.health`); member chats hidden
-   from the drawer (a `Conversation` flag from `db.allNativeIds()`; listed DMs show the face); the send intercept at
-   `// Teams' send intercept goes here (Phase 8.1)` in host.ts; the Message button + "Continue with a member…".
-   Then 8.2–8.7 per 06-phases.md, then 9–10 (dsh in 9 with its Browser chip).
+1. Phase 8.1b: fresh chats after a long idle (the app's TeamTurns.dm fresh path + carryOver/summarize: a summary turn
+   with `run/cheap.ts`, the old topic archived, the message goes to a new chat the view switches to; "Start fresh now"
+   in the chat ⋮) and Settings → Teams (the app's ui/teams/TeamsSettings.kt: show team chats in the list, fresh-chat
+   cards per agent / model, per-member override in the editor). `run/turnNotes.ts` already has the rules
+   (`freshCardFor`, `shouldStartFresh`, `summaryPrompt`, `transcriptOf`, `lastLines`).
+2. A live member DM on the test ports (Claude member, haiku): persona, team_info, team_note, life line, drawer face.
+3. Then 8.2–8.7 per 06-phases.md, then 9–10 (dsh in 9 with its Browser chip).
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
    Teams texts: `node scripts/gen-team-texts.mjs`.
 
@@ -114,6 +113,28 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   `src/core/types.ts:46` cites the deleted docs/crew/PLAN.md; ARCHITECTURE.md still describes Crew.
 
 ## Log
+
+- 2026-12-06 · Phase 8.1: members' DMs + team_mcp (one helper did team_mcp / team_note). `src/core/teams/`:
+  `secret.ts` (session tokens, `~/.antigem/teams.secret` 0600, shared by every window), `run/persona.ts` (Persona.kt,
+  tools line from the tools there are), `run/turnNotes.ts` (since-you-were-last-here, fresh-chat rules + transcript
+  helpers, hidden block), `engine/setup.ts` (member → ThreadSetup: Claude / Codex own `team` server at
+  `/team?s=<token>`, OpenCode the shared `antigem_team` server (its `_meta` chat id), Antigravity the global
+  `antigem_team` entry only after the user allowed it, else "no team tools yet"; effective access with raise + ceiling),
+  `dms.ts` (TeamTurns for the chat screen: a new chat linked to a member becomes its DM topic, every message of a
+  member chat goes with the setup + a hidden note, no global context / Agent memory, the turn is followed until it
+  settles, then a life line made by code; "Continue with a member…" hand-over), `mcp.ts` + `growth/{text,growth,
+  notes}.ts` (team_mcp at `/team`: team_info + team_note, the app's texts, caps, journal; team rule suggestions and
+  ask-first lessons refused until 8.4 / 8.5), TeamCore: live turns in `db/live.json` (any window's turn counts in the
+  MCP window), `adoptChat`, `stateLine`, `memberOfSession`, snapshot `topics`. Crew names renamed to the app's:
+  `antigem_team` (AGY entry, OpenCode server, deny rule in opencode/common.ts; the old OpenCode `antigem` entry is
+  removed on the next member setup). Host: member health from the agents' own states (off, not installed, signed out,
+  not reachable, model gone, backups), member chats out of the chat list unless the user opened them (then with the
+  member's face; a deleted member's chats leave), the send intercept. Webview: `teamMember` on a new chat
+  (`startMemberChat`), Message on a member page, clickable DM topics (page + Chats tab), member strip over a member
+  chat, "or chat with a team member" faces under the agent picker, member faces in the drawer, chat ⋮ "Continue with a
+  member…" and "Make this chat a member's…" (not OpenCode: its chat keeps its agent, as in the app). Tests:
+  `dev/test-teams-dm.ts` 6, `dev/test-teams-mcp.ts` 20. Left for 8.1b: fresh chats + Settings → Teams. Not
+  browser-checked, not live-tested yet.
 
 - 2026-12-06 · Phase 8.0 (86359e9 + the Teams commit; the first commit try was refused by the permission check, the
   user then OK'd it). Crew, Group chats, Mission

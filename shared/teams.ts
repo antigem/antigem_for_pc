@@ -678,6 +678,8 @@ export interface TeamsSnapshot {
   members: MemberView[];
   teams: Team[];
   chats: TeamChatView[];
+  /** Every member's DM topics (not the old ones a fresh start replaced), newest first. */
+  topics: TeamSession[];
   /** Newest first. */
   activity: { at: number; kind: string; text: string }[];
   /** Open Needs-you items. */
@@ -723,4 +725,8 @@ export type TeamsAction =
   | { kind: 'updateTeam'; team: Team }
   | { kind: 'deleteTeam'; id: string }
   | { kind: 'pauseTeam'; id: string; paused: boolean }
-  | { kind: 'writeTeamNotes'; id: string; text: string };
+  | { kind: 'writeTeamNotes'; id: string; text: string }
+  /** "Continue with a member…": the end of this chat goes (hidden) into the member's next new DM. */
+  | { kind: 'handOver'; memberId: string; conversationId: string }
+  /** "Make this chat a member's…": an existing chat of the member's agent becomes one of its DM topics. */
+  | { kind: 'adoptChat'; memberId: string; conversationId: string; agent: string; title: string };
