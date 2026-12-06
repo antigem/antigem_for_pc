@@ -545,6 +545,19 @@ export class ClaudeSession {
         this.processLive = st.live;
         switch (frame.event) {
           case 'attached':
+            if (this.lastSeq >= 0 && st.next_seq <= this.lastSeq) {
+              // the bridge numbers this chat's lines from the start again (it was restarted, or forgot the chat): its
+              // new lines would all look already seen and be dropped, leaving the chat stuck on "starting". Reload from
+              // the transcript; a chat not on disk yet just follows the new numbering
+              this.b.log(`[claude] ${this.id.slice(0, 8)}: the bridge restarted its numbering (${st.next_seq} ≤ ${this.lastSeq}), reloading`);
+              if (this.b.isOnDisk(this.id)) {
+                void this.loadAndAttach();
+              } else {
+                this.lastSeq = st.buffer_start_seq - 1;
+                this.connect(st.buffer_start_seq);
+              }
+              return;
+            }
             if (this.lastSeq >= 0 && this.lastSeq + 1 < st.buffer_start_seq && this.b.isOnDisk(this.id)) {
               // output was dropped from the buffer while we were away: reload from the transcript
               // (a chat not written to disk yet keeps what it shows)
