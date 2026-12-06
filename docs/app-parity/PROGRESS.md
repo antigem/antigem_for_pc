@@ -13,7 +13,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 3 · Chat: OpenCode + Antigravity | done | Antigravity 2e2a23d + adc0361 + a82a452 + 4f6c7df + 69cd728; OpenCode 964f52e. Live `/compact` passed |
 | 4 · Chat: rest of the screen | done | 7bc03c9 (small items), eb62366 (Prompts chip), e504270 (⋮ header), a5b5308 (back from child chat), c733599 (multi-file sites, /playground). Browser-checked in the mock |
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
-| 6 · Per-agent features | in progress | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), app 46c5ee81 (bridge: subagent title). Codex custom providers: helper working. Chat backups: dropped by the user (not for VS Code). `@` mentions already matched the app |
+| 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | not started | |
 | 8 · Teams replaces Crew | not started | |
 | 9 · DeepSeek Harness | not started | |
@@ -21,7 +21,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Resume here (next chat) — state at 2026-12-06
 
-Overall ≈ 50% of the plan (by phase size): phases 0–5 done. 31 commits on branch `app-parity` of antigem-vscode, 2 on
+Overall ≈ 58% of the plan (by phase size): phases 0–6 done. 31 commits on branch `app-parity` of antigem-vscode, 2 on
 `standalone` of the app repo (cb45a5a1 one bridge, 12c22215 Claude bridge-restart fix); nothing pushed. Newest build
 for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase5.vsix` (not installed by them yet; installing
 restarts the extension and cuts the chat running in it).
@@ -43,7 +43,8 @@ killed seconds after deleting a chat leaves the chat's row in `~/.gemini/antigra
 model use): `dev/test-agy-step-detail.ts`, `dev/test-agy-compact.ts` (same env).
 
 **Next steps, in order:**
-1. Phase 6 (per-agent features, 03-agents.md B), then phases 7–10 per 06-phases.md.
+1. Phase 7 (pets, 05-pets-themes-home.md A), then phases 8–10 per 06-phases.md.
+   The `bin/` bridge binaries predate app 46c5ee81 (subagent titles): rebuild them before the next VSIX.
    When the app's themes change: `node scripts/gen-app-themes.mjs` (writes webview/src/themes.app.ts).
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
@@ -97,6 +98,11 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   touched.
 
 ## Log
+
+- 2026-12-06 · Phase 6 done: Codex custom providers (helper; cedd48f): page, presets, test / fetch / import, provider
+  models in the sheet ("@provider/model", provider chips), switch-provider chip (move = bridge fork, view follows via
+  ChatState.movedTo), Codex plugin switch. `dev/test-codex-providers.ts` passes read-only on 1254/1255 (the user has no
+  providers, so add / test / fetch / switch were only checked offline by the helper with canned bridge replies).
 
 - 2026-12-06 · Phase 6 part 1 (2868bcd): Antigravity strip (preset / thinking level / context % + /context card /
   Browser / Update agy), hub level families read raw (field 16) + compaction limits; model sheet provider chips;
