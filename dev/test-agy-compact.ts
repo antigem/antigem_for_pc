@@ -53,7 +53,7 @@ async function main() {
     log,
   });
   await bridge.ensureRunning();
-  const backend = new AgyBackend(bridge, kv, (l) => (l.includes('slash') || l.includes('checkpoint') ? log(l) : undefined), { openUrl: () => undefined, openFile: () => undefined });
+  const backend = new AgyBackend(bridge, kv, (l) => (process.env.LIVE === '1' || l.includes('slash') || l.includes('checkpoint') ? log(l) : undefined), { openUrl: () => undefined, openFile: () => undefined });
   backend.setNotifier((level, message) => log(`[toast ${level}] ${message}`));
   backend.start();
   check(await until(() => backend.status().state === 'online', 90_000), `hub online (${backend.status().state})`);
@@ -91,25 +91,39 @@ async function main() {
 
   if (process.env.LIVE === '1') {
     const id = randomUUID();
-    log(`LIVE: new chat ${id}`);
+    await until(() => backend.models().models.length > 0, 60_000);
+    const models = backend.models().models;
+    const flash = models.filter((m) => /flash/i.test(`${m.key} ${m.displayName}`)).sort((a, b) => (a.tier === 'Low' ? -1 : b.tier === 'Low' ? 1 : 0))[0] ?? models[0];
+    log(`LIVE: new chat ${id} with ${flash?.displayName ?? '?'} (signed in: ${backend.settings.signedIn()})`);
     let last: ChatState | null = null;
     const unsub = backend.subscribe(id, (s) => {
       last = s;
     });
     const st = () => last as ChatState | null;
     const done = () => !!st() && !st()!.isStreaming && !!st()!.messages.length;
+    const dump = (what: string) => {
+      const x = st();
+      log(`   ${what}: streaming=${x?.isStreaming} error=${JSON.stringify(x?.error ?? null)} label=${JSON.stringify(x?.workingLabel ?? null)} messages=${JSON.stringify((x?.messages ?? []).map((m) => `${m.role}:${m.content.slice(0, 60)}`))}`);
+    };
     try {
-      await backend.send({ conversationId: id, isNew: true, text: 'Reply exactly: ONE', attachments: [], modelId: '', workspaceUri: `file://${WS}` });
-      check(await until(() => done() && /ONE/.test(st()!.messages[st()!.messages.length - 1].content), 120_000), 'turn 1 replied ONE');
-      await backend.send({ conversationId: id, isNew: false, text: '/compact', attachments: [], modelId: '', workspaceUri: `file://${WS}` });
+      await backend.send({ conversationId: id, isNew: true, text: 'Reply exactly: ONE', attachments: [], modelId: flash?.id ?? null, workspaceUri: `file://${WS}` });
+      const one = await until(() => done() && /ONE/.test(st()!.messages[st()!.messages.length - 1].content), 120_000);
+      if (!one) dump('turn 1');
+      check(one, 'turn 1 replied ONE');
+      if (!one) throw new Error('no reply: the /compact part is skipped');
+      await backend.send({ conversationId: id, isNew: false, text: '/compact', attachments: [], modelId: null, workspaceUri: null });
       check(await until(() => st()?.workingLabel === 'Compacting the conversation…', 10_000), 'the compacting label shows');
-      check(await until(() => (st()?.messages ?? []).some((m) => m.id.startsWith('checkpoint_') && !!m.content), 180_000), 'a summary row with the summary comes');
+      const rowCame = await until(() => (st()?.messages ?? []).some((m) => m.id.startsWith('checkpoint_') && !!m.content), 180_000);
+      if (!rowCame) dump('after /compact');
+      check(rowCame, 'a summary row with the summary comes');
       check(await until(() => st()?.workingLabel == null, 60_000), 'the label goes');
       const row = st()!.messages.find((m) => m.id.startsWith('checkpoint_'));
       log(`   row caption=${JSON.stringify(row?.rawContent)} summary=${JSON.stringify(row?.content.slice(0, 100))}`);
       // a model that answered the command as a prompt would have written a reply after it
       const after = st()!.messages.slice(st()!.messages.indexOf(row!) + 1).filter((m) => m.role === 'ASSISTANT' && m.content.trim());
       check(after.length === 0, 'the hub compacted (no reply to "/compact" as a prompt)');
+    } catch (e) {
+      log(`   ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       unsub();
       try {

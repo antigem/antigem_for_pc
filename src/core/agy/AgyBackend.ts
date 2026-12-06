@@ -212,6 +212,8 @@ class AgySession {
   hasFrames = false;
   /** A `/compact` sent from here runs: "Compacting the conversation…" until its checkpoint arrives or the run ends. */
   compacting = false;
+  /** A queued `/compact` (its message tag): the label shows once the hub has taken it and runs. */
+  compactTag: string | null = null;
   private ac: AbortController | null = null;
   private emitTimer: NodeJS.Timeout | null = null;
   private lastFrameAt = 0;
@@ -381,6 +383,11 @@ class AgySession {
             this.hasFrames = true;
             backoff = 1000;
             if (resp.update) this.engine.ingestAgentStateUpdate(resp.update);
+            // a queued /compact the hub took and runs now
+            if (this.compactTag && this.engine.hasSeenClientTag(this.compactTag)) {
+              this.compactTag = null;
+              if (this.engine.isRunning) this.compacting = true;
+            }
             // a compaction finished (or the run that would have made it ended): the label goes
             if (this.engine.takeLiveCheckpoints() > 0 || (this.compacting && !this.engine.isRunning && !this.optimisticTag)) this.compacting = false;
             // the stream leaves a checkpoint's summary and counts out: read them for its summary row
@@ -1405,7 +1412,8 @@ export class AgyBackend implements AgentBackend {
 
   /** The model a message to `id` uses: the chat's own, else the one the view sent, else the picker's. */
   private modelOfChat(id: string, requested?: string | null): string {
-    return this.chatModels.get(id) ?? requested ?? this.selectedId() ?? '';
+    // (an empty request means none: the picker's model)
+    return this.chatModels.get(id) ?? (requested || this.selectedId()) ?? '';
   }
 
   // ---------- sessions ----------
@@ -1546,10 +1554,14 @@ export class AgyBackend implements AgentBackend {
       // command only that way (as plain text it is just a prompt)
       if (text.trimStart().startsWith('/') && !this.slashInfos.size) await Promise.race([this.loadCommands(), new Promise((r) => setTimeout(r, 5000))]);
       const leading = this.leadingCommands(text);
-      // a compaction that starts now (a queued one starts later, after the current work)
-      if (!queued && leading?.infos.some((i) => String(i.name).toLowerCase() === 'compact')) {
-        s.compacting = true;
-        s.scheduleEmit();
+      // a compaction that starts now; a queued one shows once the hub starts it (right after an idle chat's last reply
+      // the chat still counts as busy for a moment, so a /compact sent then goes queued and starts at once)
+      if (leading?.infos.some((i) => String(i.name).toLowerCase() === 'compact')) {
+        if (queued) s.compactTag = tag;
+        else {
+          s.compacting = true;
+          s.scheduleEmit();
+        }
       }
       const sendReq = this.userMessageRequest(req.conversationId, leading ? leading.rest : text, media, modelId, queued ? 'MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE' : 'MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION', clientMessageId, leading?.infos ?? []);
       try {
