@@ -1,86 +1,120 @@
-// Gemmy, the floating buddy: port of the app's ui/components/FloatingMascot.kt (GemmyOverlay, FloatingMascot, the
-// speech bubble, the long-press menu, GemmyPreview) and ui/onboarding/GemmyIntroDialog.kt. The simulation is
-// gemmy/sim.ts, the drawing gemmy/draw.ts.
+// The floating pet (Gemmy and friends, Settings → Pets): port of the app's ui/components/FloatingMascot.kt (PetOverlay,
+// FloatingPet, the speech bubble, the long-press menu, PetPreview + its controller) and ui/onboarding/GemmyIntroDialog.kt.
+// The simulation is pets/sim.ts, the drawing pets/artDraw.ts + one file per pet in pets/kinds/.
 //
-// GemmyLayer is mounted once at the app root and floats over every screen of the view, like the app's overlay in
-// MainActivity. Gemmy shows once the one-time "Meet Gemmy" intro was answered and while it is on in Settings →
-// Appearance: both are shared view prefs (uiPrefs gemmyEnabled / gemmyIntroSeen), so every view agrees and the intro is
-// asked once for all of them. The intro waits for the first-run agent picker (ChatScreen: after the setup steps).
-// Only the body and the menu take pointer events (the bubble lets them through): the UI under it keeps working.
-import { createEffect, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
+// PetLayer is mounted once at the app root and floats over every screen of the view, like the app's overlay in
+// MainActivity. The pet shows once the one-time "Meet Gemmy" intro was answered and while it is on in Settings → Pets:
+// both are shared view prefs (uiPrefs gemmyEnabled / gemmyIntroSeen, the phone's is_gemmy_enabled /
+// has_seen_gemmy_intro), and the pet's settings are uiPrefs.petSettings (the phone's pet_settings_json format), so
+// every view agrees. Only the body and the menu take pointer events (the bubble lets them through).
+import { createEffect, createMemo, createRoot, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { host } from '../host';
 import { uiPrefs } from '../theme';
-import { setUiPref } from '../state/settings';
+import { LOCAL_PETS, openSettings, setUiPref } from '../state/settings';
 import { awaitingReply, firstRun, state } from '../state/store';
-import { GemmyLoop, MascotSim } from '../gemmy/sim';
-import { drawMascot, MascotArt, mascotBounds } from '../gemmy/draw';
+import { MAX_PARTICLES, PetLoop, PetSim, type PetTuning } from '../pets/sim';
+import type { PetArt } from '../pets/art';
+import { drawPet } from '../pets/artDraw';
+import { DrawScope } from '../pets/draw';
+import {
+  createArtFor,
+  createPetArt,
+  DEFAULT_LOOK,
+  linesFor,
+  menuLabelsFor,
+  PetLines,
+  petSettingsFromJson,
+  petSettingsToJson,
+  petTuning,
+  PET_KINDS,
+  lookOption,
+  lookName,
+  type PetKindId,
+  type PetLook,
+  type PetSettings,
+} from '../pets/kinds';
+import { T } from '../pets/texts';
 import { nextFrame } from '../ui/primitives';
 import { MSwitch } from './Settings';
 import '../styles/gemmy.css';
 
 // ------------------------------------------------------------------------------------------------ prefs
 
-/** Settings → Appearance → Gemmy (AuthPreferences.isGemmyEnabled): on by default. */
+/** Settings → Pets → Show a floating pet (AuthPreferences.isGemmyEnabled): on by default. */
 export const gemmyEnabled = () => uiPrefs()?.gemmyEnabled !== false;
 
-/** The one-time "Meet Gemmy" dialog was answered (hasSeenGemmyIntro): Gemmy only appears after that. */
+/** The one-time "Meet Gemmy" dialog was answered (hasSeenGemmyIntro): the pet only appears after that. */
 export const gemmyIntroSeen = () => uiPrefs()?.gemmyIntroSeen === true;
 
-/** Turns Gemmy on or off; that decides it, so the intro is not needed anymore. Two prefs = two messages, and the
- *  host echoes all prefs after each: this order keeps the state in between from flashing Gemmy on or off. */
+/** Turns the pet on or off; that decides it, so the intro is not needed anymore. Two prefs = two messages, and the
+ *  host echoes all prefs after each: this order keeps the state in between from flashing the pet on or off. */
 export function setGemmyEnabled(enabled: boolean) {
   if (enabled) {
     setUiPref('gemmyIntroSeen', true);
     setUiPref('gemmyEnabled', true);
+    showPetNow();
   } else {
     setUiPref('gemmyEnabled', false);
     setUiPref('gemmyIntroSeen', true);
   }
 }
 
-/** This view's Gemmy, kept in the webview state (it survives the view being hidden or reloaded): where it is, and
+/** The user's Settings → Pets choices (one JSON pref, the phone's format). */
+export const petSettings = createRoot(() => createMemo(() => petSettingsFromJson(uiPrefs()?.petSettings)));
+
+/** Changes Settings → Pets (every view follows: the host echoes the prefs). */
+export function updatePetSettings(f: (s: PetSettings) => PetSettings) {
+  setUiPref('petSettings', petSettingsToJson(f(petSettings())));
+}
+
+/** This view's pet, kept in the webview state (it survives the view being hidden or reloaded): where it is, and
  *  whether "Hide" sent it away. */
-interface ViewGemmy {
+interface ViewPet {
   x?: number;
   y?: number;
   hidden?: boolean;
 }
 
-function viewGemmy(): ViewGemmy {
-  return host.getState<{ gemmy?: ViewGemmy }>()?.gemmy ?? {};
+function viewPet(): ViewPet {
+  return host.getState<{ gemmy?: ViewPet }>()?.gemmy ?? {};
 }
 
-function saveViewGemmy(patch: ViewGemmy) {
+function saveViewPet(patch: ViewPet) {
   const st = host.getState<Record<string, unknown>>() ?? {};
-  host.setState({ ...st, gemmy: { ...(st.gemmy as ViewGemmy | undefined), ...patch } });
+  host.setState({ ...st, gemmy: { ...(st.gemmy as ViewPet | undefined), ...patch } });
 }
 
-/** "Hide" (the long-press menu): gone from this view until it restarts, or until Gemmy is turned off and on again
- *  (the app keeps it in rememberSaveable state that the setting resets). */
-const [hidden, setHidden] = createSignal(!!viewGemmy().hidden);
+/** "Hide" (the long-press menu): gone from this view until it restarts, or Settings → Pets shows it again
+ *  (the app's PetSession.hidden). */
+const [hidden, setHidden] = createSignal(!!viewPet().hidden);
+export const petHidden = hidden;
+export function showPetNow() {
+  setHidden(false);
+  saveViewPet({ hidden: false });
+}
 
 // ------------------------------------------------------------------------------------------------ root layer
 
-/** The overlay and the intro (GemmyOverlay + ChatScreen's "Meet Gemmy"). */
-export function GemmyLayer() {
+/** The overlay and the intro (PetOverlay + ChatScreen's "Meet Gemmy"). */
+export function PetLayer() {
   const ready = () => state.initialized && uiPrefs() != null;
 
-  // turned off: "Hide" is forgotten and it starts afresh next time (the app drops FloatingMascot and its state)
+  // turned off: "Hide" is forgotten and it starts afresh next time (the app drops the pet and its state)
   createEffect(
     on(
       gemmyEnabled,
       (enabled) => {
         if (enabled) return;
         setHidden(false);
-        saveViewGemmy({ hidden: false, x: -1, y: -1 });
+        saveViewPet({ hidden: false, x: -1, y: -1 });
       },
       { defer: true },
     ),
   );
 
   // "Meet Gemmy": once the first-run setup is done, ask once whether to show the buddy (on by default, can be turned
-  // off right there); Gemmy itself only appears after this is answered
+  // off right there); the pet itself only appears after this is answered
   const introDue = () => ready() && !firstRun() && !gemmyIntroSeen();
   const [showIntro, setShowIntro] = createSignal(false);
   let introTimer: number | undefined;
@@ -99,11 +133,11 @@ export function GemmyLayer() {
   return (
     <>
       <Show when={ready() && gemmyEnabled() && gemmyIntroSeen() && !hidden()}>
-        <FloatingGemmy
+        <FloatingPet
           working={working}
           onHidden={() => {
             setHidden(true);
-            saveViewGemmy({ hidden: true });
+            saveViewPet({ hidden: true });
           }}
         />
       </Show>
@@ -121,18 +155,41 @@ export function GemmyLayer() {
 
 // ------------------------------------------------------------------------------------------------ the overlay
 
-/** FloatingMascot: the full-view canvas, the 64dp touch box around the body, the speech bubble and the menu. */
-function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) {
+/**
+ * Where the pet and its particles were painted, in view px (the canvas covers the whole view: only this part is
+ * cleared next frame). Generous around the body: ears, tails, axe, wings and effects reach past it.
+ */
+function petBounds(s: PetSim, out: { x0: number; y0: number; x1: number; y1: number }) {
+  const r = s.r;
+  out.x0 = s.x - r * 3.2;
+  out.x1 = s.x + r * 3.2;
+  out.y0 = s.y + s.hop - r * 3.6;
+  out.y1 = s.y + Math.max(0, s.hop) + r * 2.2;
+  for (let i = 0; i < MAX_PARTICLES; i++) {
+    if (s.pLife[i] <= 0) continue;
+    const e = s.pSize[i] * 2.5;
+    if (s.pX[i] - e < out.x0) out.x0 = s.pX[i] - e;
+    if (s.pX[i] + e > out.x1) out.x1 = s.pX[i] + e;
+    if (s.pY[i] - e < out.y0) out.y0 = s.pY[i] - e;
+    if (s.pY[i] + e > out.y1) out.y1 = s.pY[i] + e;
+  }
+}
+
+/** FloatingPet: the full-view canvas, the touch box around the body, the speech bubble and the menu. */
+function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
   let layer!: HTMLDivElement;
   let canvas!: HTMLCanvasElement;
   let body!: HTMLDivElement;
   let bubbleBox!: HTMLDivElement;
   let menuBox!: HTMLDivElement;
 
-  const sim = new MascotSim(1);
-  const kept = viewGemmy();
+  const s0 = petSettings();
+  const sim = new PetSim(s0.size);
+  sim.tuning = petTuning(s0);
+  sim.lines = linesFor(s0);
+  const kept = viewPet();
   if (typeof kept.x === 'number' && typeof kept.y === 'number' && kept.x >= 0) {
-    // back where it was in this view (no first-frame greeting); collide() pushes it inside a smaller view
+    // back where it was in this view (no first-frame greeting); setBounds pushes it inside a smaller view
     sim.x = kept.x;
     sim.y = kept.y;
   }
@@ -142,7 +199,7 @@ function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) 
     if (sim.x < 0 || (sim.x === savedX && sim.y === savedY) || !gemmyEnabled()) return;
     savedX = sim.x;
     savedY = sim.y;
-    saveViewGemmy({ x: Math.round(sim.x), y: Math.round(sim.y) });
+    saveViewPet({ x: Math.round(sim.x), y: Math.round(sim.y) });
   };
 
   const [speech, setSpeech] = createSignal('');
@@ -150,8 +207,44 @@ function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) 
   const [menuOn, setMenuOn] = createSignal(false);
   const [menuEver, setMenuEver] = createSignal(false);
 
+  // the look, pace and lines follow Settings → Pets at once (the app's remember(kind, look, size…) + SideEffect)
+  const settingsNow = petSettings;
+  const size = () => settingsNow().size;
+  const artKey = () => {
+    const s = settingsNow();
+    const look = s.looks[s.kind] ?? DEFAULT_LOOK;
+    return `${s.kind}|${look.palette}|${lookOption(look, PET_KINDS[s.kind])}|${s.size}`;
+  };
+  let art: PetArt = createArtFor(s0, s0.size);
+  sim.art = art;
+  const menuLabels = createMemo(() => menuLabelsFor(settingsNow()));
+  createEffect(
+    on(
+      artKey,
+      () => {
+        const s = settingsNow();
+        sim.d = s.size;
+        art = createArtFor(s, s.size);
+        sim.art = art;
+        if (sim.x >= 0) sim.place(sim.x, sim.y); // a bigger pet keeps clear of the edges
+        sim.poke(); // redraw now in the new look
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      settingsNow,
+      (s) => {
+        sim.tuning = petTuning(s);
+        sim.lines = linesFor(s);
+        sim.poke();
+      },
+      { defer: true },
+    ),
+  );
+
   let ctx: CanvasRenderingContext2D | null = null;
-  let art: MascotArt | null = null;
   let dpr = 1;
   const dirty = { x0: 0, y0: 0, x1: 0, y1: 0 };
   let hasDirty = false;
@@ -172,12 +265,15 @@ function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) 
   };
 
   const draw = () => {
-    if (!ctx || !art) return;
+    if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // only what the last frame painted (the canvas covers the whole view)
     if (hasDirty) ctx.clearRect(dirty.x0 - 2, dirty.y0 - 2, dirty.x1 - dirty.x0 + 4, dirty.y1 - dirty.y0 + 4);
-    drawMascot(ctx, sim, art, sim.x, sim.y);
-    mascotBounds(sim, dirty);
+    // the app draws the pet in its touch box around (x, y): the same box here, moved there
+    const box = sim.half * 2;
+    ctx.translate(sim.x - box / 2, sim.y - box / 2);
+    drawPet(new DrawScope(ctx, box, box), sim, art);
+    petBounds(sim, dirty);
     hasDirty = true;
   };
 
@@ -187,7 +283,9 @@ function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) 
       placed = true;
       body.style.visibility = '';
     }
-    body.style.transform = `translate(${sim.x - sim.half}px, ${sim.y - sim.half}px)`;
+    const half = sim.half;
+    body.style.width = body.style.height = `${half * 2}px`;
+    body.style.transform = `translate(${sim.x - half}px, ${sim.y - half}px)`;
     if (sim.speechVisible && (sim.speechText !== speech() || !speechOn())) {
       setSpeech(sim.speechText);
       bubbleW = bubbleBox.offsetWidth;
@@ -202,11 +300,17 @@ function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) 
     setMenuOn(sim.menuOpen);
     anchor(bubbleBox, bubbleW, bubbleH);
     anchor(menuBox, menuW, menuH);
-    if (sim.hideRequested && hideTimer === undefined) hideTimer = window.setTimeout(props.onHidden, 1100);
+    if (sim.hideRequested && hideTimer === undefined)
+      hideTimer = window.setTimeout(() => {
+        sim.hideRequested = false;
+        props.onHidden();
+      }, 1100);
     draw();
+    // where it came to rest (not every frame of a fling or a wander)
+    if (!sim.held && sim.vx === 0 && sim.vy === 0) savePosition();
   };
 
-  const loop = new GemmyLoop(sim, onFrame, savePosition);
+  const loop = new PetLoop(sim, onFrame);
 
   /** The view's size (and the screen's pixel ratio) changed: new bounds, a sharp canvas, and a wake so it gets pushed
    *  back inside (the sidebar is narrow and resizable). */
@@ -221,22 +325,17 @@ function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) 
       canvas.height = ch;
       hasDirty = false; // a resized canvas starts empty
     }
-    sim.boundsW = w;
-    sim.boundsH = h;
-    sim.poke();
+    sim.setBounds(w, h);
   };
 
   // the chat on screen started or stopped (switching to another chat is not a finished turn: no cheering)
-  createEffect(
-    on([props.working, () => state.chat.conversationId], ([w, id], prev) => sim.setAgentWorking(w, !prev || prev[1] === id)),
-  );
+  createEffect(on([props.working, () => state.chat.conversationId], ([w, id], prev) => sim.setAgentWorking(w, !prev || prev[1] === id)));
 
   // fling velocity: the positions of the last 100 ms (the app adds the clamped sim position to a VelocityTracker)
   const samples: { t: number; x: number; y: number }[] = [];
 
   onMount(() => {
     ctx = canvas.getContext('2d');
-    if (ctx) art = new MascotArt(ctx, 1);
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(layer);
@@ -257,7 +356,7 @@ function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) 
     if (!document.hidden) loop.start();
 
     const unbind = bindGestures(body, {
-      onPress: () => sim.onPress(),
+      onPress: (x) => sim.onPress(x < body.getBoundingClientRect().left + body.offsetWidth / 2 ? -1 : 1),
       onTap: () => sim.onTap(),
       onDoubleTap: () => sim.onDoubleTap(),
       onLongPress: () => sim.onLongPress(),
@@ -303,6 +402,7 @@ function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) 
     });
   });
 
+  // the menu keeps itself open while the pointer is on it (the app's 6 s, longer while being used)
   const menuPick = (fn: () => void) => (e: MouseEvent) => {
     e.stopPropagation();
     fn();
@@ -310,27 +410,56 @@ function FloatingGemmy(props: { working: () => boolean; onHidden: () => void }) 
 
   return (
     <div class="gemmy-layer" ref={layer}>
-      <canvas class="gemmy-canvas" ref={canvas} />
-      <div class="gemmy-body" ref={body} style={{ visibility: 'hidden' }} role="img" aria-label="Gemmy" />
+      <canvas class="gemmy-canvas" ref={canvas} style={{ opacity: settingsNow().opacity < 0.99 ? settingsNow().opacity : undefined }} />
+      <div
+        class="gemmy-body"
+        ref={body}
+        style={{ visibility: 'hidden', width: `${64 * size()}px`, height: `${64 * size()}px` }}
+        role="img"
+        aria-label={lookName(settingsNow().looks[settingsNow().kind] ?? DEFAULT_LOOK, PET_KINDS[settingsNow().kind])}
+      />
       <div class="gemmy-anchor" ref={bubbleBox}>
         <div class="gemmy-pop gemmy-bubble" classList={{ in: speechOn(), out: !speechOn() && speech() !== '' }}>
           {speech()}
         </div>
       </div>
       <div class="gemmy-anchor" ref={menuBox}>
-        <div class="gemmy-pop gemmy-menu" classList={{ in: menuOn(), out: !menuOn() && menuEver() }}>
-          <button class="gemmy-chip" tabIndex={menuOn() ? 0 : -1} onClick={menuPick(() => sim.dance())}>
-            <span class="gemmy-chip-emoji">💃</span>Dance
-          </button>
-          <button class="gemmy-chip" tabIndex={menuOn() ? 0 : -1} onClick={menuPick(() => sim.nap())}>
-            <span class="gemmy-chip-emoji">😴</span>Nap
-          </button>
-          <button class="gemmy-chip" tabIndex={menuOn() ? 0 : -1} onClick={menuPick(() => sim.hide())}>
-            <span class="gemmy-chip-emoji">👋</span>Hide
-          </button>
+        <div
+          class="gemmy-pop gemmy-menu"
+          classList={{ in: menuOn(), out: !menuOn() && menuEver() }}
+          onPointerMove={() => menuOn() && sim.keepMenuOpen(4)}
+        >
+          <div class="gemmy-menu-row">
+            <MenuChip on={menuOn()} emoji="💃" label={T.floatingMascot.dance} onClick={menuPick(() => sim.dance())} />
+            <MenuChip on={menuOn()} emoji={menuLabels().specialEmoji} label={menuLabels().specialLabel} onClick={menuPick(() => sim.special())} />
+            <MenuChip on={menuOn()} emoji={menuLabels().treatEmoji} label={T.pets.common.treat} onClick={menuPick(() => sim.treat())} />
+          </div>
+          <div class="gemmy-menu-row">
+            <MenuChip on={menuOn()} emoji="😴" label={T.floatingMascot.nap} onClick={menuPick(() => sim.nap())} />
+            <MenuChip
+              on={menuOn()}
+              emoji="⚙️"
+              label="Settings"
+              onClick={menuPick(() => {
+                sim.closeMenu();
+                openSettings({ id: LOCAL_PETS, title: T.pets.settings.title, subtitle: T.pets.settings.subtitle });
+              })}
+            />
+            <MenuChip on={menuOn()} emoji="👋" label="Hide" onClick={menuPick(() => sim.hide())} />
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/** One chip of the menu (MascotMenuChip): the emoji over its label, 74 × 50dp. */
+function MenuChip(props: { on: boolean; emoji: string; label: string; onClick: (e: MouseEvent) => void }) {
+  return (
+    <button class="gemmy-chip" tabIndex={props.on ? 0 : -1} onClick={(e) => props.onClick(e)} title={props.label}>
+      <span class="gemmy-chip-emoji">{props.emoji}</span>
+      <span class="gemmy-chip-label">{props.label}</span>
+    </button>
   );
 }
 
@@ -373,7 +502,8 @@ function fitVelocity(samples: { t: number; x: number; y: number }[], upAt: numbe
 // ------------------------------------------------------------------------------------------------ gestures
 
 interface GestureHandlers {
-  onPress: () => void;
+  /** [x] = the pointer's clientX (which half of the body was pressed). */
+  onPress: (x: number) => void;
   onTap: () => void;
   onDoubleTap: () => void;
   onLongPress?: () => void;
@@ -432,7 +562,7 @@ function bindGestures(el: HTMLElement, h: GestureHandlers): () => void {
       if (performance.now() - firstUpAt >= DOUBLE_TAP_MIN_MS) second = true;
       else h.onTap(); // too quick for a double tap: the first one was a tap, this is a new press
     }
-    h.onPress();
+    h.onPress(e.clientX);
     if (h.onLongPress) {
       longTimer = window.setTimeout(() => {
         longTimer = undefined;
@@ -545,13 +675,60 @@ function bindGestures(el: HTMLElement, h: GestureHandlers): () => void {
 
 // ------------------------------------------------------------------------------------------------ preview
 
+/** Lets Settings make a preview pet do things ("Try it" buttons): PetPreviewController. */
+export class PetPreviewController {
+  sim: PetSim | null = null;
+  sayName = () => this.sim?.sayName();
+  tap = () => {
+    this.sim?.onPress();
+    this.sim?.onTap();
+  };
+  wave = () => this.sim?.waveHello();
+  special = () => this.sim?.special();
+  treat = () => this.sim?.treat();
+  dance = () => this.sim?.dance();
+  spin = () => this.sim?.onDoubleTap();
+  nap = () => this.sim?.nap();
+  dizzy = () => this.sim?.dizzy();
+  angry = () => this.sim?.angry();
+  celebrate = () => this.sim?.celebrate();
+  /** Acts as if the agent were working (true) or stops and celebrates (false). */
+  toggleThinking = (): boolean => this.sim?.toggleThinking() ?? false;
+}
+
+/** The preview's calm pace (the app's PetTuning(restAfterS = 4, sleepAfterS = 45, wander = false)). */
+const PREVIEW_TUNING: PetTuning = {
+  restAfterS: 4,
+  sleepAfterS: 45,
+  trickEvery: 1,
+  wander: false,
+  speech: true,
+  bubbleTime: 1,
+  agentReact: true,
+  effects: true,
+  idleFps: 30,
+  moveFps: 0,
+};
+
 /**
- * Gemmy in place (GemmyPreview, for the intro and Settings → Appearance): same drawing and behaviour, drawn `zoom`×
- * bigger, stays put. Tap, double-tap and poke it; it blinks, hops, waves and dozes off like the real one.
+ * A pet in place (intro dialog and Settings): same drawing and behaviour, drawn `zoom`× bigger, stays put, with its own
+ * speech bubble. Click: says its name (then the usual tap reactions), double-click: spin, long-press / right-click:
+ * its signature move. `interactive` false: just plays (colour swatches inside a button). `live` false: holds its pose
+ * and costs nothing (a gallery card scrolled out of view: it also stops by itself when not on screen).
  */
-export function GemmyPreview(props: { zoom?: number; dim?: boolean }) {
+export function PetPreview(props: {
+  kind: PetKindId;
+  look?: PetLook;
+  zoom?: number;
+  controller?: PetPreviewController;
+  interactive?: boolean;
+  showBubble?: boolean;
+  dim?: boolean;
+  /** Waits this long before it starts moving (a page sliding in stays smooth). */
+  startDelayMs?: number;
+}) {
   const zoom = props.zoom ?? 1;
-  // Taller than wide: the antenna and the ground shadow reach well past the 48dp body. The canvas reaches past this
+  // Taller than wide: antennas, ears and the ground shadow reach well past the 48dp body. The canvas reaches past this
   // box (a Compose Canvas doesn't clip), mostly upwards, so hearts, sparkles and z's can float out of it.
   const w = 72 * zoom;
   const h = 96 * zoom;
@@ -561,68 +738,150 @@ export function GemmyPreview(props: { zoom?: number; dim?: boolean }) {
   const cw = w + 2 * mSide;
   const ch = h + mTop + mBottom;
 
-  // A huge virtual area with Gemmy in the middle: it never hits an edge, and the first-frame greeting is skipped.
-  const sim = new MascotSim(1);
+  // A huge virtual area with the pet in the middle: it never hits an edge, and no greeting on the first frame.
+  const sim = new PetSim(1);
   sim.boundsW = 100_000;
   sim.boundsH = 100_000;
   sim.x = 50_000;
   sim.y = 50_000;
+  sim.greet = false;
+  sim.tuning = { ...PREVIEW_TUNING };
+  const look = () => props.look ?? DEFAULT_LOOK;
+  const kindNow = () => PET_KINDS[props.kind] ?? PET_KINDS.gemmy;
+  let art: PetArt = createPetArt(props.kind, look(), 1);
+  sim.art = art;
+  sim.lines = new PetLines(kindNow(), lookName(look(), kindNow()), lookOption(look(), kindNow()) === 0);
+  if (props.controller) props.controller.sim = sim;
+  createEffect(
+    on(
+      () => `${props.kind}|${look().palette}|${lookOption(look(), kindNow())}|${look().nickname}`,
+      () => {
+        art = createPetArt(props.kind, look(), 1);
+        sim.art = art;
+        sim.lines = new PetLines(kindNow(), lookName(look(), kindNow()), lookOption(look(), kindNow()) === 0);
+        sim.poke();
+      },
+      { defer: true },
+    ),
+  );
 
   let box!: HTMLDivElement;
   let canvas!: HTMLCanvasElement;
   let ctx: CanvasRenderingContext2D | null = null;
-  let art: MascotArt | null = null;
   let dpr = 1;
+  const [speech, setSpeech] = createSignal('');
+  const [speechOn, setSpeechOn] = createSignal(false);
 
   const draw = () => {
-    if (!ctx || !art) return;
+    if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
-    ctx.translate(mSide + w / 2, mTop + h / 2);
-    ctx.scale(zoom, zoom);
-    drawMascot(ctx, sim, art, 0, 0);
+    ctx.translate(mSide, mTop);
+    const ds = new DrawScope(ctx, w, h);
+    ds.withTransform(
+      (t) => t.scale(zoom, zoom, ds.center),
+      () => drawPet(ds, sim, art),
+    );
+    if (props.showBubble !== false) {
+      if (sim.speechVisible && sim.speechText !== speech()) setSpeech(sim.speechText);
+      setSpeechOn(sim.speechVisible);
+    }
   };
-  const loop = new GemmyLoop(sim, draw);
+  const loop = new PetLoop(sim, draw);
 
   onMount(() => {
     dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
     ctx = canvas.getContext('2d');
-    if (ctx) art = new MascotArt(ctx, 1);
-    const onVisibility = () => (document.hidden ? loop.stop() : loop.start());
-    document.addEventListener('visibilitychange', onVisibility);
-    if (!document.hidden) loop.start();
-    const unbind = bindGestures(box, {
-      onPress: () => sim.onPress(),
-      onTap: () => sim.onTap(),
-      onDoubleTap: () => sim.onDoubleTap(),
+    // only while on screen and the view is visible (the app: only the gallery cards on screen move)
+    let onScreen = false;
+    let started = false;
+    let delay: number | undefined;
+    const sync = () => {
+      const run = onScreen && !document.hidden;
+      if (!run) {
+        clearTimeout(delay);
+        loop.stop();
+        if (!started) draw();
+        return;
+      }
+      if (!started && (props.startDelayMs ?? 0) > 0) {
+        clearTimeout(delay);
+        delay = window.setTimeout(() => {
+          started = true;
+          loop.start();
+        }, props.startDelayMs);
+        return;
+      }
+      started = true;
+      loop.start();
+    };
+    const io = new IntersectionObserver((entries) => {
+      onScreen = entries.some((e) => e.isIntersecting);
+      sync();
     });
+    io.observe(box);
+    document.addEventListener('visibilitychange', sync);
+    let lastNameAt = 0;
+    const unbind =
+      props.interactive === false
+        ? () => {}
+        : bindGestures(box, {
+            onPress: (x) => sim.onPress(x < box.getBoundingClientRect().left + box.offsetWidth / 2 ? -1 : 1),
+            onTap: () => {
+              const now = Date.now();
+              if (now - lastNameAt > 5000) {
+                lastNameAt = now;
+                sim.sayName();
+              } else sim.onTap();
+            },
+            onDoubleTap: () => sim.onDoubleTap(),
+            onLongPress: () => {
+              if (sim.trick !== 'SPECIAL') sim.special();
+            },
+          });
     onCleanup(() => {
       unbind();
-      document.removeEventListener('visibilitychange', onVisibility);
+      io.disconnect();
+      clearTimeout(delay);
+      document.removeEventListener('visibilitychange', sync);
       loop.stop();
+      if (props.controller?.sim === sim) props.controller.sim = null;
     });
   });
 
   return (
     <div
       class="gemmy-preview"
+      classList={{ passive: props.interactive === false }}
       ref={box}
       style={{ width: `${w}px`, height: `${h}px`, opacity: props.dim ? 0.4 : 1 }}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => props.interactive !== false && e.stopPropagation()}
     >
       <canvas ref={canvas} style={{ left: `${-mSide}px`, top: `${-mTop}px`, width: `${cw}px`, height: `${ch}px` }} />
+      <Show when={props.showBubble !== false}>
+        <div class="pet-preview-bubble">
+          <div class="gemmy-pop gemmy-bubble" classList={{ in: speechOn(), out: !speechOn() && speech() !== '', small: zoom < 1.2 }}>
+            {speech()}
+          </div>
+        </div>
+      </Show>
     </div>
   );
+}
+
+/** Gemmy in place, as before (the one-time "Meet Gemmy" dialog). */
+export function GemmyPreview(props: { zoom?: number; dim?: boolean }) {
+  return <PetPreview kind="gemmy" zoom={props.zoom} dim={props.dim} showBubble={false} />;
 }
 
 // ------------------------------------------------------------------------------------------------ intro
 
 /**
- * One-time "Meet Gemmy" dialog (GemmyIntroDialog.kt). The switch starts on (Gemmy is on by default), so the user sees
- * it exists and can turn it off right here; it is never asked again (Settings → Appearance has the switch). Escape
- * (the app's back) confirms the current choice; a click outside does nothing.
+ * One-time "Meet Gemmy" dialog (GemmyIntroDialog.kt). The switch starts on (the pet is on by default), so the user sees
+ * it exists and can turn it off right here; it is never asked again (Settings → Pets has the switch). Escape (the app's
+ * back) confirms the current choice; a click outside does nothing.
  */
 function GemmyIntroDialog(props: { onConfirm: (enabled: boolean) => void }) {
   const [enabled, setEnabled] = createSignal(true);
@@ -661,7 +920,7 @@ function GemmyIntroDialog(props: { onConfirm: (enabled: boolean) => void }) {
           <button class="filled-btn wide gemmy-intro-go" onClick={() => props.onConfirm(enabled())}>
             {enabled() ? "Let's go!" : 'Continue without Gemmy'}
           </button>
-          <div class="gemmy-intro-foot">You can change this anytime in Settings → Appearance.</div>
+          <div class="gemmy-intro-foot">You can pick another pet anytime in Settings → Pets.</div>
         </div>
       </div>
     </Portal>

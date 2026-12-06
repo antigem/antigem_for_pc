@@ -1,0 +1,273 @@
+/*
+ * PetsPage.tsx: Settings → Pets and a pet's own page (PetsSettingsScreen.kt: PetCard, PetEditScreen, SectionTitle,
+ * SwitchRow, ChoiceRow, ChipsBlock, SliderRow). 1dp = 1px; text = sp × var(--sp).
+ */
+
+.settings-content.pets-page {
+  gap: 0;
+}
+/* SectionTitle: 20dp above, 8dp below */
+.pets-section {
+  margin: 20px 0 8px;
+}
+.pets-section .hint {
+  margin-top: 1px;
+}
+
+/* the on/off card: the current pet on a soft glow, its title, the switch */
+.settings-card.pets-onoff {
+  padding: 6px 14px 6px 6px;
+  border-radius: 18px;
+}
+.pets-onoff .toggle-row {
+  gap: 6px;
+}
+.pets-onoff-pet {
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--primary) 18%, transparent), transparent);
+}
+.pets-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 2px 4px 2px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  font-size: calc(12.5 * var(--sp));
+  color: var(--on-surface);
+}
+.pets-banner span {
+  flex: 1;
+}
+
+/* the gallery: two cards a row */
+.pets-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pet-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding-bottom: 10px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--on-surface) 6%, transparent);
+}
+.pet-card.on {
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  border: 1.5px solid var(--primary);
+}
+.pet-card-stage {
+  position: relative;
+  align-self: stretch;
+  height: 110px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.pet-card-stage .pet-card-gear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 36px;
+  height: 36px;
+  color: var(--on-surface-variant);
+}
+.pet-card-stage .pet-card-check {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  display: flex;
+  color: var(--primary);
+}
+.pet-card-name {
+  max-width: calc(100% - 12px);
+  font-size: calc(14 * var(--sp));
+  font-weight: 600;
+  color: var(--on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pet-card-tag {
+  max-width: calc(100% - 12px);
+  font-size: calc(11.5 * var(--sp));
+  color: var(--on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.outlined-btn.pet-card-use {
+  margin-top: 8px;
+  height: 32px;
+  padding: 0 18px;
+  font-size: calc(12.5 * var(--sp));
+}
+.pet-card-inuse {
+  height: 32px;
+  margin-top: 8px;
+  padding-top: 7px;
+  font-size: calc(12.5 * var(--sp));
+  font-weight: 600;
+  color: var(--primary);
+}
+
+/* cards of rows (Surface(16dp) > Column) */
+.settings-card.pets-card {
+  border-radius: 16px;
+  padding: 8px 14px;
+}
+.settings-card.pets-card.rows {
+  padding: 4px 0;
+}
+.pets-row {
+  padding: 10px 14px;
+}
+.pets-row .chip-flow {
+  margin-top: 4px;
+}
+.pets-indent {
+  padding: 0 14px;
+}
+.pets-divider {
+  height: 0.5px;
+  margin: 0 14px;
+  background: color-mix(in srgb, var(--outline-variant, var(--on-surface)) 40%, transparent);
+}
+.pets-chips-block {
+  margin-bottom: 8px;
+}
+.pets-chips-block .chip-flow {
+  margin-top: 2px;
+}
+.pets-power-sub {
+  margin: 4px 0 12px;
+}
+.pets-card .chip-flow:first-child {
+  margin-top: 6px;
+}
+.pets-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -4px 0 12px;
+  padding: 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--on-surface);
+  font-size: calc(12.5 * var(--sp));
+  line-height: calc(17 * var(--sp));
+}
+.pets-warn .icon {
+  color: var(--warning);
+  flex-shrink: 0;
+}
+
+/* SliderRow: title and value, then the slider */
+.pets-slider {
+  padding: 4px 0;
+}
+.pets-slider-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pets-slider-head .item-title {
+  flex: 1;
+}
+.pets-slider-value {
+  font-size: calc(13 * var(--sp));
+  font-weight: 600;
+  color: var(--primary);
+}
+.pets-slider .m-slider {
+  width: 100%;
+  margin: 6px 0 2px;
+}
+.text-btn.pets-restore {
+  align-self: center;
+  margin-top: 10px;
+}
+
+/* a pet's page: the stage (250dp, a soft gradient), Try it chips, about, Use, name, colours, option */
+.pet-stage {
+  height: 250px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 4px;
+  border-radius: 22px;
+  background: linear-gradient(color-mix(in srgb, var(--primary) 16%, transparent), color-mix(in srgb, var(--primary) 3%, transparent));
+  overflow: visible;
+}
+.pets-try-title {
+  margin-top: 10px;
+  font-size: calc(13 * var(--sp));
+  font-weight: 600;
+  color: var(--on-surface-variant);
+}
+.chip-flow.pets-try .control-chip {
+  font-size: calc(12.5 * var(--sp));
+}
+.pets-about {
+  margin-top: 16px;
+  font-size: calc(13 * var(--sp));
+  line-height: calc(18 * var(--sp));
+  color: var(--on-surface);
+}
+.pets-yours {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: calc(13.5 * var(--sp));
+  font-weight: 600;
+  color: var(--primary);
+}
+.pets-page > .filled-btn.wide {
+  margin-top: 12px;
+}
+.pets-field .hint {
+  margin-top: 4px;
+}
+.pets-field .outlined-field {
+  width: 100%;
+}
+.pets-colors {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.pets-color {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 6px 2px;
+  border-radius: 14px;
+  border: 1.5px solid transparent;
+  background: var(--card);
+  color: var(--on-surface);
+  font-size: calc(11.5 * var(--sp));
+  cursor: pointer;
+}
+.pets-color.on {
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  border-color: var(--primary);
+}
+.pets-color span {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

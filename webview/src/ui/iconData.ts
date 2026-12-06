@@ -111,6 +111,7 @@ import i_replay from '@material-design-icons/svg/outlined/replay.svg?raw';
 import i_move_down from '@material-design-icons/svg/outlined/move_down.svg?raw';
 import i_shield from '@material-design-icons/svg/outlined/shield.svg?raw';
 import i_checklist from '@material-design-icons/svg/outlined/checklist.svg?raw';
+import i_pets from '@material-design-icons/svg/outlined/pets.svg?raw';
 import i_palette from '@material-design-icons/svg/outlined/palette.svg?raw';
 import i_dns from '@material-design-icons/svg/outlined/dns.svg?raw';
 import i_hub from '@material-design-icons/svg/outlined/hub.svg?raw';
@@ -165,6 +166,7 @@ const raw = {
   lan: i_lan,
   folder_special: i_folder_special,
   palette: i_palette,
+  pets: i_pets,
   tune: i_tune,
   dns: i_dns,
   hub: i_hub,

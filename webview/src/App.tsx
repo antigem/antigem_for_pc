@@ -33,7 +33,7 @@ import { CrewChatHeader } from './components/Crew';
 import { JarvisCommandStrip } from './components/JarvisCommand';
 import { JarvisOverlay } from './components/JarvisOverlay';
 import { JarvisPanel } from './components/JarvisPanel';
-import { GemmyLayer } from './components/Gemmy';
+import { PetLayer } from './components/Pet';
 import { CheckpointsLayer } from './components/Checkpoints';
 import { host } from './host';
 import { openSettings } from './state/settings';
@@ -163,7 +163,7 @@ export function App() {
       <CheckpointsLayer />
       <JarvisPanel />
       {/* Gemmy, the floating buddy over every screen, and its one-time intro (GemmyOverlay) */}
-      <GemmyLayer />
+      <PetLayer />
       <Show when={firstRun()}>
         <FirstRunAgents onDone={chooseFirstAgents} />
       </Show>

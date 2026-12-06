@@ -14,7 +14,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 4 · Chat: rest of the screen | done | 7bc03c9 (small items), eb62366 (Prompts chip), e504270 (⋮ header), a5b5308 (back from child chat), c733599 (multi-file sites, /playground). Browser-checked in the mock |
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
-| 7 · Pets | not started | |
+| 7 · Pets | in progress | 7a: sim + 8 pets + Settings → Pets (this commit) |
 | 8 · Teams replaces Crew | not started | |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
@@ -98,6 +98,17 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   touched.
 
 ## Log
+
+- 2026-12-06 · Phase 7a: pets. `webview/src/pets/` = PetSim port (sim.ts, same names as Kotlin), a Compose-like
+  DrawScope on Canvas2D (draw.ts), PetArt base (art.ts), shared drawing + the 8 drawers (artDraw.ts, kinds/*, helper,
+  line by line), kinds.ts (PetKind / PetLook / PetPower / PetSettings in the phone's JSON as uiPrefs.petSettings,
+  PetLines), texts.ts generated from the app's en.json (`node scripts/gen-pet-texts.mjs`). Pet.tsx replaces Gemmy.tsx
+  (overlay with the phone's 2×3 menu incl. Settings, size / opacity / tuning live, PetPreview + controller, Meet Gemmy
+  intro kept); Settings → Pets (gallery, size & look, behaviour, battery & smoothness) and each pet's page (Try it,
+  name, colours, option); the Gemmy card left Appearance (as on the phone). Phone-only parts left out: haptics, hide
+  while typing, over other apps. Dev gallery: `http://127.0.0.1:5173/pets-gallery.html` (`?only=`, `mood=`, `do=`,
+  `at=`). Browser-checked in the mock (the automated tab gets no rAF while in the background: patch
+  requestAnimationFrame with setTimeout and toggle a fake visibilitychange to restart the loop).
 
 - 2026-12-06 · Before Phase 7 (user): agent chooser says "Claude" (one line; "Claude Code" wrapped), the Antigravity
   strip checked live on 1254/1255 (Turbo · Thinking · High · Context 25% · Browser · Prompts on a real chat; the

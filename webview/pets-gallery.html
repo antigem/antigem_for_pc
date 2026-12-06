@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pets gallery (dev)</title>
+    <!-- Dev only (not part of the extension): every code-drawn pet × its palettes, served by the Vite dev server at
+         /pets-gallery.html. URL options: see src/pets/dev/gallery.ts. -->
+    <style>
+      body {
+        margin: 8px;
+        background: #17181c;
+        color: #d6d8de;
+        font: 12px system-ui, sans-serif;
+      }
+      #bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+      #bar button,
+      #bar select {
+        font: inherit;
+        padding: 3px 8px;
+        background: #2b2d35;
+        color: inherit;
+        border: 1px solid #444754;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      #grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 18px;
+      }
+      .group .label {
+        margin: 0 0 2px 2px;
+        opacity: 0.8;
+      }
+      .group .cells {
+        display: flex;
+        gap: 4px;
+      }
+      .cell {
+        position: relative;
+      }
+      .cell canvas {
+        display: block;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .cell .say {
+        position: absolute;
+        left: 2px;
+        right: 2px;
+        top: 2px;
+        font-size: 10px;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        opacity: 0.85;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="bar"></div>
+    <div id="grid"></div>
+    <script type="module" src="/src/pets/dev/gallery.ts"></script>
+  </body>
+</html>

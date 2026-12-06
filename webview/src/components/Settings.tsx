@@ -10,6 +10,7 @@ import {
   changeSetting,
   closeSettings,
   LOCAL_APPEARANCE,
+  LOCAL_PETS,
   LOCAL_THEMES,
   popPage,
   pushPage,
@@ -29,7 +30,10 @@ import { hasIcon } from '../ui/iconData';
 import { agentAccent, alpha, stateColor } from '../util/format';
 import { ThemesPage, themeName } from './Themes';
 import { fontScale, groupAgentSteps, groupStepsMin, showMessageStats, showReplyCost } from '../theme';
-import { GemmyPreview, gemmyEnabled, setGemmyEnabled } from './Gemmy';
+import { gemmyEnabled, petSettings } from './Pet';
+import { PetEditPage, petPageKind, PetsPage } from './PetsPage';
+import { petDisplayName } from '../pets/kinds';
+import { T as PET_TEXTS } from '../pets/texts';
 import { renderState } from '../state/render';
 import { DOC_PAGE_PREFIX, DocPage } from './DocPage';
 
@@ -146,6 +150,12 @@ function PageBody(props: { entry: StackEntry }) {
       <Match when={props.entry.id === LOCAL_APPEARANCE}>
         <AppearancePage />
       </Match>
+      <Match when={props.entry.id === LOCAL_PETS}>
+        <PetsPage />
+      </Match>
+      <Match when={petPageKind(props.entry.id)} keyed>
+        {(kind) => <PetEditPage kind={kind} />}
+      </Match>
       {/* a guide the host writes in Markdown (STEM & diagrams, EGM) */}
       <Match when={props.entry.id.startsWith(DOC_PAGE_PREFIX)}>
         <DocPage id={props.entry.id.slice(DOC_PAGE_PREFIX.length)} />
@@ -180,7 +190,15 @@ function HostPage(props: { id: string }) {
               tint: 'var(--accent-alt)',
               title: 'Appearance',
               value: fontScale() !== 1 ? `${Math.round(fontScale() * 100)}%` : undefined,
-              onClick: () => pushPage({ id: LOCAL_APPEARANCE, title: 'Appearance', subtitle: 'Chat text size, agent steps, message stats and Gemmy' }),
+              onClick: () => pushPage({ id: LOCAL_APPEARANCE, title: 'Appearance', subtitle: 'Chat text size, agent steps and message stats' }),
+            },
+            // Settings → Pets (the floating buddy: which one, its look and how it behaves)
+            {
+              icon: 'pets',
+              tint: 'var(--accent-teal)',
+              title: PET_TEXTS.pets.settings.title,
+              value: gemmyEnabled() ? petDisplayName(petSettings()) : 'Off',
+              onClick: () => pushPage({ id: LOCAL_PETS, title: PET_TEXTS.pets.settings.title, subtitle: PET_TEXTS.pets.settings.subtitle }),
             },
             // Settings → STEM & diagrams (host page 'stem', src/core/render), where the app puts it
             {
@@ -1688,7 +1706,7 @@ function FormDialog(props: {
 // ------------------------------------------------------------------------------------------------ appearance (local)
 
 
-/** Settings → Appearance: chat text scaling with presets and a live preview, grouping chats by workspace, and Gemmy. */
+/** Settings → Appearance: chat text scaling with presets and a live preview, grouping chats by workspace. */
 function AppearancePage() {
   const presets: [number, string][] = [
     [0.85, 'Small'],
@@ -1790,20 +1808,6 @@ function AppearancePage() {
           </div>
         </div>
       </Show>
-      {/* Gemmy: the floating cartoon buddy (on by default; first offered by the one-time "Meet Gemmy" dialog) */}
-      <div class="settings-card toggle-card gemmy-card" onClick={() => setGemmyEnabled(!gemmyEnabled())}>
-        <div class="toggle-row">
-          <GemmyPreview zoom={0.85} dim={!gemmyEnabled()} />
-          <div class="item-label">
-            <div class="item-title">Gemmy</div>
-            <div class="hint">
-              A floating cartoon buddy across the app: drag or fling it, tap, double-tap or long-press (or right-click) it. It
-              reacts while the agent works and rests (almost no battery) when left alone.
-            </div>
-          </div>
-          <MSwitch checked={gemmyEnabled()} onChange={setGemmyEnabled} label="Gemmy" />
-        </div>
-      </div>
     </div>
   );
 }

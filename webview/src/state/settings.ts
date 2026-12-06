@@ -9,6 +9,9 @@ import { patchUiPrefs } from '../theme';
 /** Pages the view draws itself (the settings root's Appearance group). */
 export const LOCAL_THEMES = 'local:themes';
 export const LOCAL_APPEARANCE = 'local:appearance';
+/** Settings → Pets (the gallery and how the pet behaves) and one pet's own page (`local:pet:<kind>`). */
+export const LOCAL_PETS = 'local:pets';
+export const LOCAL_PET_PREFIX = 'local:pet:';
 
 export interface StackEntry {
   id: string;

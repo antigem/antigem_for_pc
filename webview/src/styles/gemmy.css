@@ -109,9 +109,10 @@
   overflow-wrap: anywhere;
 }
 
-/* MascotMenu: Dance / Nap / Hide chips */
+/* PetMenu: two rows of three chips (Dance / signature move / Treat, Nap / Settings / Hide) */
 .gemmy-menu {
   display: flex;
+  flex-direction: column;
   gap: 2px;
   padding: 4px;
   border-radius: 18px;
@@ -119,21 +120,25 @@
   border: 1.5px solid #2e2a6b;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
 }
-.gemmy-chip {
+.gemmy-menu-row {
   display: flex;
+  gap: 2px;
+}
+/* MascotMenuChip: 74 × 50dp, the emoji over its label */
+.gemmy-chip {
+  width: 74px;
+  height: 50px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
+  justify-content: center;
+  padding: 4px;
   border: 0;
   border-radius: 14px;
   background: transparent;
   color: #1b1840;
   font-family: var(--font);
-  font-size: calc(13 * var(--sp));
-  line-height: calc(18 * var(--sp));
-  font-weight: 600;
   letter-spacing: 0;
-  white-space: nowrap;
   cursor: pointer;
 }
 .gemmy-chip:hover {
@@ -147,7 +152,17 @@
   outline-offset: -2px;
 }
 .gemmy-chip-emoji {
-  font-size: calc(14 * var(--sp));
+  font-size: calc(16 * var(--sp));
+  line-height: calc(18 * var(--sp));
+}
+.gemmy-chip-label {
+  max-width: 100%;
+  font-size: calc(11.5 * var(--sp));
+  line-height: calc(13 * var(--sp));
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ------------------------------------------------------------------ preview */
@@ -165,6 +180,26 @@
 .gemmy-preview canvas {
   position: absolute;
   pointer-events: none;
+}
+.gemmy-preview.passive {
+  cursor: inherit;
+  pointer-events: none;
+}
+/* the preview's own bubble, above its box (PetPreview: wrapContentSize(unbounded), offset -6dp, max 200dp) */
+.pet-preview-bubble {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  z-index: 1;
+  width: max-content;
+  max-width: 200px;
+  transform: translate(-50%, -6px);
+  pointer-events: none;
+}
+.gemmy-bubble.small {
+  padding: 4px 9px;
+  font-size: calc(11.5 * var(--sp));
+  line-height: calc(15 * var(--sp));
 }
 
 /* Settings → Appearance: Row(padding(start 8, end 16, vertical 8)) { preview(0.85×), text, switch } */
