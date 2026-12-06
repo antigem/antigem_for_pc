@@ -5,11 +5,11 @@
 import { createSignal, For, Show } from 'solid-js';
 import type { AgentKind } from '@shared/model';
 import { defaultFreshCard, type FreshCard } from '@shared/teams';
-import { enabledAgents, state } from '../state/store';
+import { enabledAgents, showToast, state } from '../state/store';
 import { Icon } from '../ui/primitives';
 import { MSwitch } from '../components/Settings';
 import { teams, teamsAct } from './state';
-import { fmt, T } from './texts';
+import { fmt, plural, T } from './texts';
 import { agentName, TeamsTopBar } from './TeamsScreen';
 
 const S = T.settings;
@@ -62,6 +62,7 @@ export function TeamsSettingsContent(props: { onOpenTeams?: () => void }) {
             </span>
             <MSwitch checked={c().showTeamChatsInList} onChange={(v) => void teamsAct({ kind: 'saveCompany', company: { ...c(), showTeamChatsInList: v } })} label={S.showTeamChatsInTheChat} />
           </div>
+          <GrowthSettings />
           <div class="tm-set-title">{S.freshChats}</div>
           <div class="tm-small muted">{S.aiProvidersKeepAChatsStart}</div>
           <For each={agents()}>{(a) => <FreshCardEditor title={agentName(a)} card={c().fresh[a] ?? null} onChange={(card) => save(a, card)} />}</For>
@@ -236,5 +237,44 @@ function NumberField(props: { label: string; value: number; onValue: (v: number)
       <span class="tm-field-label">{props.label}</span>
       <input class="tm-input" inputMode="numeric" value={props.value} onChange={(e) => commit(e.currentTarget)} onKeyDown={(e) => e.key === 'Enter' && commit(e.currentTarget)} />
     </label>
+  );
+}
+
+/** Growth (the app's GrowthSettings): Import from Agent Memory, and what every member knows about the user (Remove). */
+function GrowthSettings() {
+  const [importing, setImporting] = createSignal(false);
+  return (
+    <>
+      <div class="tm-set-title">{S.growth}</div>
+      <div class="tm-small muted">{S.copiesYourGlobalAgentMemoryNotes}</div>
+      <button
+        class="text-btn tm-advanced"
+        disabled={importing()}
+        onClick={() => {
+          setImporting(true);
+          void teamsAct({ kind: 'importAgentMemory' }).then((r) => {
+            setImporting(false);
+            const n = Number(r.text ?? 0);
+            if (!r.ok) showToast(fmt(S.importFailedError, { error: r.error ?? '' }), 'error');
+            else showToast(n > 0 ? plural(S.importedCountNotes, n) : S.nothingNewToImport, 'success');
+          });
+        }}
+      >
+        {S.importFromAgentMemory}
+      </button>
+      <div class="tm-set-sub">{S.whatMembersKnowAboutYou}</div>
+      <Show when={teams.you.length} fallback={<div class="tm-small muted">{S.nothingYetMembersAddLinesWhen}</div>}>
+        <For each={teams.you}>
+          {(line) => (
+            <div class="tm-set-row">
+              <span class="tm-switch-title">{line.replace(/^- /, '')}</span>
+              <button class="text-btn" onClick={() => void teamsAct({ kind: 'removeYouLine', line })}>
+                {S.remove}
+              </button>
+            </div>
+          )}
+        </For>
+      </Show>
+    </>
   );
 }

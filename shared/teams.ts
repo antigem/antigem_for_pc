@@ -655,6 +655,8 @@ export interface MemberHealthView {
 
 export interface MemberView {
   member: Member;
+  /** Saved a lesson or a note about someone since the user last opened its Growth tab (the "new lesson" mark). */
+  grew?: boolean;
   health: MemberHealthView;
   /** What it is doing now ("answering you in a DM"), null when idle. */
   working: string | null;
@@ -706,6 +708,10 @@ export interface TeamsSnapshot {
   tasks: TeamTask[];
   /** Task id → the owner's work chat for it ("Open work"). */
   taskWork: Record<string, { chatId: string; agent: string }>;
+  /** Open Needs-you items (team rule suggestions, lessons waiting, task questions…), oldest first. */
+  needItems: NeedRow[];
+  /** YOU.md: what every member knows about the user, one line each (Settings → Teams → Growth). */
+  you: string[];
 }
 
 /** One chat's transcript for its page (the newest lines, oldest first). */
@@ -722,6 +728,10 @@ export interface MemberDetailView {
   topics: TeamSession[];
   /** Its life log, newest first. */
   life: LifeLine[];
+  /** Every change to its files, newest first (the Growth tab's History with Undo). */
+  history: GrowthRow[];
+  /** Feedback recorded for its next turn. */
+  feedbackWaiting: number;
 }
 
 /** A new member from the editor (the app's TeamCore.NewMember). */
@@ -791,4 +801,22 @@ export type TeamsAction =
   | { kind: 'cancelTask'; id: string }
   | { kind: 'reassignTask'; id: string; to: string }
   /** "Give as task…": the end of a normal chat as text for the task's brief (answered in teamsDone's text). */
-  | { kind: 'chatTail'; conversationId: string };
+  | { kind: 'chatTail'; conversationId: string }
+  // ---- growth (8.4)
+  /** 👍 / 👎 on a member's line (null: remove the reaction). */
+  | { kind: 'react'; seq: number; reaction: 'up' | 'down' | null }
+  /** "Tell Raj what was wrong": a correction for the member's next turn (nothing runs now). */
+  | { kind: 'tellWrong'; seq: number; text: string }
+  | { kind: 'praise'; memberId: string }
+  /** Undo one change of a member's history. */
+  | { kind: 'undoGrowth'; id: number }
+  | { kind: 'resetGrowth'; memberId: string }
+  /** The Growth tab was seen (the "new lesson" mark goes). */
+  | { kind: 'growthSeen'; memberId: string }
+  /** Settings → Teams → Growth: global Agent Memory notes into YOU.md (answered with the count in teamsDone's text). */
+  | { kind: 'importAgentMemory' }
+  | { kind: 'removeYouLine'; line: string }
+  /** A lead's team rule suggestion: Accept (with the user's edit) or No. */
+  | { kind: 'answerRule'; needId: string; accept: boolean; text?: string | null }
+  /** A lesson waiting ("Ask me before keeping a lesson"): Keep (with the user's edit) or Don't keep. */
+  | { kind: 'answerLesson'; needId: string; keep: boolean; text?: string | null };

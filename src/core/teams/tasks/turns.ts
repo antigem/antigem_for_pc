@@ -1,12 +1,13 @@
 // Turns on tasks: port of the app's data/teams/tasks/TaskTurns.kt (docs/teams/04-tasks.md § Flow). The owner works in
 // the task's own hidden session (place task) on its WORK model, opened by the brief card; a reviewer checks it in its
-// own session on its talk model. Evidence comes from the session's tool calls, never from the model.
-// Not here yet: growth feedback in the note (8.4).
+// own session on its talk model. Evidence comes from the session's tool calls, never from the model. The owner's turns
+// hand over the feedback recorded since its last turn (growth, 8.4); reviewer turns don't.
 import { randomBytes, randomUUID } from 'node:crypto';
 import os from 'node:os';
 import type { AgentKind, ChatMessage, ToolCall } from '../../../../shared/model';
 import type { DmHostApi, TeamDms } from '../dms';
 import { effectiveAccess, personaInMessage } from '../engine/setup';
+import { growthOf } from '../growth/growth';
 import { Place, TaskStatus, taskSettled, type Letter, type Member, type MemberHealthView, type TeamSession, type TeamTask } from '../models';
 import { runTurn, type TurnResult } from '../run/runner';
 import { estimateTokens, hiddenBlock, sinceLastHere } from '../run/turnNotes';
@@ -266,6 +267,11 @@ export class TaskTurns {
     if (since) {
       ln();
       ln(since);
+    }
+    const feedback = growthOf(c)?.feedbackFor(m);
+    if (feedback) {
+      ln();
+      ln(feedback);
     }
     ln();
     notes += t.routineId ? ROUTINE_RULES : TASK_RULES;

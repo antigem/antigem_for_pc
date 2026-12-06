@@ -35,6 +35,8 @@ const EMPTY: TeamsSnapshot = {
   held: { count: 0, places: [] },
   tasks: [],
   taskWork: {},
+  needItems: [],
+  you: [],
 };
 
 const [snap, setSnap] = createStore<TeamsSnapshot>(structuredClone(EMPTY));

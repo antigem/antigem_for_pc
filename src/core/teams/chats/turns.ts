@@ -1,13 +1,14 @@
 // A member's turn in a chat (group, team chat, side chat): port of the app's data/teams/chats/ChatTurns.kt. Its own
 // hidden native session there (place chat / side, never listed), the lines it hasn't seen (final words only, labelled
 // by who said them), what it did elsewhere, and why it is woken. Its final words become its line. A colleague's answer
-// for a DM continues in that DM (TeamDms.answerInDm).
-// Not here yet: growth feedback in the note (8.4).
+// for a DM continues in that DM (TeamDms.answerInDm). The feedback recorded since its last turn (growth, 8.4) is handed
+// over in the note.
 import { randomBytes, randomUUID } from 'node:crypto';
 import os from 'node:os';
 import type { AgentKind, ChatMessage, ToolCall } from '../../../../shared/model';
 import type { TeamDms, DmHostApi } from '../dms';
 import { effectiveAccess, personaInMessage } from '../engine/setup';
+import { growthOf } from '../growth/growth';
 import { ChatKind, Place, type ChatLine, type Letter, type Member, type TeamChat, type TeamSession } from '../models';
 import { digestOf, evidenceOf } from '../run/evidence';
 import { runTurn, type TurnResult } from '../run/runner';
@@ -158,6 +159,11 @@ export class ChatTurns {
     const since = sinceLastHere(c.db.lifeSince(m.id, r0.lastLifeSeq, 50, r0.id));
     if (since) {
       ln(since);
+      ln();
+    }
+    const feedback = growthOf(c)?.feedbackFor(m);
+    if (feedback) {
+      ln(feedback);
       ln();
     }
     for (const l of letters.filter((x) => x.kind === 'answer' || x.kind === 'report' || x.kind === 'question')) {

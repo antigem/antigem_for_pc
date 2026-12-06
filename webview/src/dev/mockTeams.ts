@@ -2,7 +2,7 @@
 // src/core/teams/TeamCore.ts for what the page can do in step 8.0 (members, teams, pause, member files).
 // `?teams` starts with three members in a team and some activity; without it the company is empty.
 import type { HostToView, ViewToHost } from '@shared/protocol';
-import { Access, defaultCompany, defaultLook, type ChatLine, type Member, type MemberView, type RoundView, type Team, type TeamChat, type TeamsSnapshot, type TeamTask } from '@shared/teams';
+import { Access, defaultCompany, defaultLook, type ChatLine, type Member, type MemberView, type RoundView, type Team, type TeamChat, type TeamsSnapshot, type TeamTask, type GrowthRow, type NeedRow } from '@shared/teams';
 
 type Post = (m: HostToView) => void;
 
@@ -74,6 +74,15 @@ export function createMockTeams(post: Post, seed: boolean) {
       ]
     : [];
   if (seed) line('c_t_back', 'core', '#1 Fix the login refresh · Raj · waiting\n  #2 Patch auth.ts · Lin · done ✓\n  #3 Test the double refresh · Ava · needs you', 1, { taskRef: 'k1' });
+  // growth (8.4): a lead's rule suggestion, Raj's history, Lin saved a lesson, what members know about the user
+  const needs: NeedRow[] = seed
+    ? [{ id: 'rule-t_back', kind: 'rule', memberId: 'm_raj', taskId: null, chatId: null, payload: JSON.stringify({ item: 't_back', text: 'Every API change gets a review by Ava.', tool: 'rule', why: 'for team Backend' }), level: 1, createdAt: now - 6e5 }]
+    : [];
+  const grew = new Set(seed ? ['m_lin'] : []);
+  const you = seed ? ['- The user likes short answers. (added by Raj, 2026-12-06)'] : [];
+  const history: Record<string, GrowthRow[]> = seed
+    ? { m_raj: [{ id: 2, memberId: 'm_raj', file: 'SELF.md', op: 'add', before: null, after: '- 6 Dec · I agree the reply shape with Lin before coding.', because: 'after a review in task #2', at: now - 4e5, undoneAt: null }, { id: 1, memberId: 'm_raj', file: 'PEOPLE.md#Ava', op: 'add', before: null, after: '- 6 Dec · Reviews auth code strictly; wants tests first.', because: 'in the chat "Backend"', at: now - 8e5, undoneAt: null }] }
+    : {};
   const sendLines = (chatId: string) => post({ type: 'teamsChatLines', view: { chatId, lines: structuredClone(lines.get(chatId) ?? []) } });
   const health = (m: Member): MemberView['health'] =>
     m.agent === 'AGY' ? { ok: false, reason: 'Antigravity is not reachable', fix: 'OPEN_TROUBLESHOOT', model: '', onBackup: false, effort: '' } : { ok: true, reason: '', fix: 'NONE', model: m.talk.model, onBackup: false, effort: m.talk.effort };
@@ -81,7 +90,7 @@ export function createMockTeams(post: Post, seed: boolean) {
     version,
     leader: true,
     company: { ...company },
-    members: members.map((m) => ({ member: structuredClone(m), health: health(m), working: m.id === 'm_lin' ? 'answering you in a DM' : null, paused: m.paused || company.paused || teams.some((t) => t.paused && m.teams.includes(t.id)) })),
+    members: members.map((m) => ({ member: structuredClone(m), grew: grew.has(m.id), health: health(m), working: m.id === 'm_lin' ? 'answering you in a DM' : null, paused: m.paused || company.paused || teams.some((t) => t.paused && m.teams.includes(t.id)) })),
     teams: structuredClone(teams),
     chats: chats.map((chat) => {
       const ls = lines.get(chat.id) ?? [];
@@ -95,6 +104,8 @@ export function createMockTeams(post: Post, seed: boolean) {
     held: { count: seed ? 2 : 0, places: seed ? ['Lin · Backend', 'Raj · a DM'] : [] },
     tasks: structuredClone(tasks),
     taskWork: {},
+    needItems: structuredClone(needs),
+    you: [...you],
   });
   const push = () => {
     version++;
@@ -102,7 +113,7 @@ export function createMockTeams(post: Post, seed: boolean) {
   };
   const detail = (id: string) => {
     const f = files.get(id) ?? {};
-    post({ type: 'teamsMember', detail: { id, files: { 'SOUL.md': f['SOUL.md'] ?? '', 'SELF.md': f['SELF.md'] ?? '', 'PEOPLE.md': f['PEOPLE.md'] ?? '', 'MEMORY.md': f['MEMORY.md'] ?? '' }, topics: [], life: id === 'm_raj' ? [{ seq: 1, memberId: id, at: now - 3e6, place: 'DM', text: 'You asked about the login bug; I found the cause in auth.ts.' }] : [] } });
+    post({ type: 'teamsMember', detail: { id, files: { 'SOUL.md': f['SOUL.md'] ?? '', 'SELF.md': f['SELF.md'] ?? '', 'PEOPLE.md': f['PEOPLE.md'] ?? '', 'MEMORY.md': f['MEMORY.md'] ?? '' }, topics: [], history: structuredClone(history[id] ?? []), feedbackWaiting: id === 'm_raj' ? 2 : 0, life: id === 'm_raj' ? [{ seq: 1, memberId: id, at: now - 3e6, place: 'DM', text: 'You asked about the login bug; I found the cause in auth.ts.' }] : [] } });
   };
   const run = (a: Extract<ViewToHost, { type: 'teamsAction' }>['action']): string | null => {
     switch (a.kind) {
@@ -222,6 +233,33 @@ export function createMockTeams(post: Post, seed: boolean) {
         if (t) Object.assign(t, { status: 'doing', question: null, note: '', updatedAt: Date.now() }, a.kind === 'reassignTask' ? { owner: a.to } : {});
         return null;
       }
+      case 'react': {
+        for (const ls of lines.values()) for (const l of ls) if (l.seq === a.seq) l.reactions = a.reaction;
+        for (const c of chats) sendLines(c.id);
+        return null;
+      }
+      case 'tellWrong':
+      case 'praise':
+        return null;
+      case 'growthSeen':
+        grew.delete(a.memberId);
+        return null;
+      case 'undoGrowth': {
+        for (const rows of Object.values(history)) for (const r of rows) if (r.id === a.id) r.undoneAt = Date.now();
+        return null;
+      }
+      case 'resetGrowth':
+        history[a.memberId] = [{ id: 9, memberId: a.memberId, file: 'SELF.md', op: 'reset', before: null, after: null, because: 'reset by the user', at: Date.now(), undoneAt: null }, ...(history[a.memberId] ?? [])];
+        return null;
+      case 'removeYouLine':
+        you.splice(you.indexOf(a.line), 1);
+        return null;
+      case 'answerRule':
+      case 'answerLesson':
+        needs.splice(needs.findIndex((n) => n.id === a.needId), 1);
+        return null;
+      case 'importAgentMemory':
+        return null;
       case 'cancelTask': {
         const t = tasks.find((x) => x.id === a.id);
         if (t) Object.assign(t, { status: 'cancelled', updatedAt: Date.now() });

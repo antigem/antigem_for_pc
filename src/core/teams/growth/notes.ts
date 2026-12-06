@@ -1,7 +1,7 @@
 // `team_note` (docs/teams/10-storage-and-tools.md § team_mcp): port of the app's data/teams/growth/MemberNotes.kt. A
 // member's memory, lessons, notes about people and the user, and topic notes; same targets, caps and messages as the
 // phone. Every write is journaled in the store's growth table, so the user can Undo it on the Growth tab. A lead's team
-// rule suggestion (about="team") comes in a later step.
+// rule suggestion (about="team") and a lesson the user wants to see first wait as quiet Needs-you items (growth.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Member } from '../models';
@@ -43,7 +43,7 @@ export function call(core: TeamCore, me: Member, sessionId: string | null, args:
     case 'lesson':
       return Growth.saveLesson(core, me, sessionId, text);
     case 'team':
-      return { ok: false, msg: 'Team rule suggestions come in a later step.' };
+      return Growth.suggestRule(core, me, sessionId, text);
     case 'memory': {
       const cur = core.files.readMemberFile(me.id, 'MEMORY.md');
       if (GrowthText.lineCount(cur) >= Growth.MEMORY_MAX_LINES || cur.length > Growth.MEMORY_MAX_CHARS)

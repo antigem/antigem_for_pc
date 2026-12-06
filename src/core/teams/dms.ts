@@ -6,13 +6,16 @@
 // watched until it settles (its team tools answer only then), then the life log gets a line made by code.
 // A topic idle past its fresh-chat rule (Settings → Teams → Fresh chats), or one the user asked to "Start fresh now",
 // continues in a new chat that starts with a summary of the old one (written by a hidden helper turn), its last lines
-// and what the member did elsewhere; the view switches to it. Not yet (later steps): growth feedback in the note (8.4).
+// and what the member did elsewhere; the view switches to it. Growth (8.4): the note hands over the feedback recorded
+// for the member since its last turn, and a message in an existing topic that starts like a correction ("no, …") is
+// recorded first, so it is handed over in this very turn (the app's Growth.onDmMessage / feedbackFor).
 import { randomBytes, randomUUID } from 'node:crypto';
 import os from 'node:os';
 import type { AgentKind, ChatMessage } from '../../../shared/model';
 import { pathToUri } from '../paths';
 import type { AgentBackend, ChatState, SendRequest, ThreadSetup } from '../types';
 import { effectiveAccess, memberSetup, sharedTools } from './engine/setup';
+import { growthOf } from './growth/growth';
 import { Place, type FreshCard, type Member, type MemberHealthView, type TeamSession } from './models';
 import { buildPersona, TOOL_LINES } from './run/persona';
 import { countUsers, finalReply, runTurn } from './run/runner';
@@ -85,6 +88,8 @@ export class TeamDms {
       roster: c.members,
       hasTools: !shared || globalAllowed,
       meToken: shared ? token : null,
+      // "Facts (by the app): worked together 3× · …" next to each colleague (docs/teams/05-growth.md)
+      stats: growthOf(c)?.statsFor(m.id),
       tools: [TOOL_LINES.team_info, TOOL_LINES.team_message, TOOL_LINES.team_task, TOOL_LINES.team_note],
     });
     return memberSetup(m, sessionId, persona, token, effectiveAccess(m, c.company.raiseTo), {
@@ -122,6 +127,8 @@ export class TeamDms {
     const c = this.core;
     let row = c.db.sessionByNative(req.conversationId);
     let m: Member | null = row ? c.member(row.memberId) : null;
+    // a message in a topic that already exists (not the first message of a new DM) may be a correction
+    const existing = !!row;
     let carry: string | null = null;
     let switchTo: string | null = null;
     if (row && m && row.place === Place.DM && !req.isNew) {
@@ -193,12 +200,17 @@ export class TeamDms {
     }
     if (!m) return null;
     const setup = this.setupFor(m, row.id);
+    const growth = growthOf(c);
+    // "no, that's wrong…": recorded, and handed over with the nudge in this very turn (docs/teams/05-growth.md)
+    if (existing) growth?.onDmMessage(m, collapseHidden(text));
     const notes: string[] = [];
     if (carry) notes.push(carry);
     else {
       const since = sinceLastHere(c.db.lifeSince(m.id, row.lastLifeSeq, 50, row.id));
       if (since) notes.push(since);
     }
+    const feedback = growth?.feedbackFor(m);
+    if (feedback) notes.push(feedback);
     notes.push('The user writes to you in your DM.');
     const out: SendRequest = { ...req, text: hiddenBlock(notes.join('\n\n')) + text, setup };
     if (req.isNew) {
@@ -387,6 +399,8 @@ export class TeamDms {
     const notes: string[] = [];
     const since = sinceLastHere(c.db.lifeSince(m.id, row.lastLifeSeq, 50, row.id));
     if (since) notes.push(since);
+    const feedback = growthOf(c)?.feedbackFor(m);
+    if (feedback) notes.push(feedback);
     notes.push(`${answers}\nContinue where you left off with the user.`);
     // its history loads first, so the agent resumes it
     let state: ChatState | null = null;

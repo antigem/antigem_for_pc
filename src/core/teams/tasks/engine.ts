@@ -2,11 +2,12 @@
 // Creates them (with the guards), starts them when their owner is free and what they need is done, takes results and
 // reviews, and sends whoever asked ONE report when everything it handed out from the same place has settled. Every
 // change updates the task's card in place (one core line per top task in its chat, children folded under it).
-// Runs in the window that runs members (attachChats sets it as core.tasks). Not here yet: growth signals from reviews
-// (8.4, the onReview hook), routines (8.7, onRoutineSettled), notifications (VS Code has none).
+// Runs in the window that runs members (attachChats sets it as core.tasks). A reviewer's verdict is a growth signal for
+// the owner (8.4, core.growth). Not here yet: routines (8.7, onRoutineSettled), notifications (VS Code has none).
 import { randomBytes } from 'node:crypto';
 import { ChatKind, Place, TaskStatus, taskSettled, type Letter, type TeamTask } from '../models';
 import type { TeamCore, TeamTasksApi } from '../TeamCore';
+import { growthOf } from '../growth/growth';
 
 export const MAX_DEPTH = 3;
 export const MAX_TASKS_PER_ROOT = 12;
@@ -96,7 +97,7 @@ export class TaskEngine implements TeamTasksApi {
   stopTurn: (memberId: string, taskId: string) => void = () => undefined;
   /** A routine's run settled: its words go to the routine's chat, no report (routines come in 8.7). */
   onRoutineSettled: ((t: TeamTask) => void) | null = null;
-  /** A reviewer's verdict (growth signals come in 8.4). */
+  /** A reviewer's verdict (also told to core.growth: review signals for the owner and the stats line). */
   onReview: ((t: TeamTask, reviewer: string, pass: boolean, text: string) => void) | null = null;
 
   constructor(private readonly core: TeamCore) {}
@@ -254,7 +255,10 @@ export class TaskEngine implements TeamTasksApi {
   reviewVerdict(t: TeamTask, reviewer: string, text: string) {
     if (taskSettled(t)) return;
     const pass = text.trim().replace(/^[*# ]+/, '').toUpperCase().startsWith('PASS');
-    if (!text.startsWith('PASS (the reviewer could not check')) this.onReview?.(t, reviewer, pass, text);
+    if (!text.startsWith('PASS (the reviewer could not check')) {
+      growthOf(this.core)?.onReview(t, reviewer, pass, text);
+      this.onReview?.(t, reviewer, pass, text);
+    }
     if (pass) {
       this.update({ ...t, status: TaskStatus.DONE, note: `reviewed by ${this.nameOf(reviewer)}: pass`, doneAt: Date.now() });
       this.settle(this.core.db.task(t.id)!);

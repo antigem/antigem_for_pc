@@ -29,6 +29,8 @@ import { OpenCodeBackend } from './core/opencode/OpenCodeBackend';
 import { PreviewServer } from './core/preview/server';
 import { checkpoints } from './core/checkpoints';
 import { TeamCore } from './core/teams/TeamCore';
+import { MemoryClient } from './core/memory/client';
+import { createGrowth } from './core/teams/growth/growth';
 import { TeamDms } from './core/teams/dms';
 import { teamMcp } from './core/teams/mcp';
 import { attachChats, forwardToLeader, type TeamChats } from './core/teams/chats';
@@ -510,8 +512,16 @@ export function activate(context: vscode.ExtensionContext) {
   mcp.register(pets.mcp());
   // Teams (~/.antigem/teams, the phone's Teams): members, teams, their chats; members run only in the window that
   // serves the MCP port (setLeader below). Its status bar item replaces a notification (the user hears nothing else).
-  const teams = new TeamCore({ log, health: (m, work) => host!.memberHealth(m, work) });
+  const teams = new TeamCore({
+    log,
+    health: (m, work) => host!.memberHealth(m, work),
+    // Settings → Teams → Growth → Import from Agent Memory: the user's global memories
+    agentMemories: async () =>
+      (await new MemoryClient(bridge).list()).memories.filter((x) => x.scope !== 'project').map((x) => ({ name: x.file.replace(/\.md$/, ''), description: x.description, text: x.text })),
+  });
   teams.start();
+  // growth: feedback for members' next turns, lessons, the journal with Undo (every window)
+  teams.growth = createGrowth(teams);
   // members' DMs: normal chats sent with the member's setup and hidden note (src/core/teams/dms.ts)
   const teamDms = new TeamDms(teams, { backend: (a) => host!.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
   host.attachTeams(teams, teamDms, (a) => forwardToLeader((p) => mcp.url(p), mcp.headers(), a));

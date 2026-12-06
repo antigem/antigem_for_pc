@@ -15,7 +15,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
-| 8 · Teams replaces Crew | 8.0–8.3 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 8.3 tasks (this commit). 8.4–8.7 next |
+| 8 · Teams replaces Crew | 8.0–8.4 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 8.4 growth (this commit). 8.5–8.7 next |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
@@ -25,14 +25,14 @@ Phases 0–7 done (7a pets 5905ff4, 7b attention c504609, 7c picture pets 0009a5
 build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.vsix` (their VS Code still runs the
 2026-11-22 build).
 
-**Phase 8.0–8.3 done and committed.** 8.0 = 86359e9 (Crew removal; the 14 kept files moved into
+**Phase 8.0–8.4 done and committed.** 8.0 = 86359e9 (Crew removal; the 14 kept files moved into
 `src/core/teams/{engine,run,safety,store}/`, `locks.ts`, `usage.ts`) + d1cd8e9 (Teams core, JSON store, Teams page
 shell). 8.1 = 1a7bc58 (members' DMs + team_mcp), 8.1b = 6d2c3e2 (fresh chats + Settings → Teams), 5f00b2a (live DM
-test), 8.2 = 9c4f92a (groups, team chats, side chats, the mailbox scheduler), 8.3 = tasks (see the log). Nothing
-uncommitted.
+test), 8.2 = 9c4f92a (groups, team chats, side chats, the mailbox scheduler), 8.3 = 1fffb41 (tasks), 8.4 = growth
+(see the log). Nothing uncommitted.
 
 Teams checks (each: `npx esbuild dev/<t>.ts --bundle --platform=node --target=node20 --format=esm
---outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, `test-teams-tasks` 22, all pass.
+--outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, `test-teams-tasks` 22, `test-teams-growth` 16, all pass.
 **Live** (`dev/test-teams-live.ts`, cjs build, env `ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255
 ANTIGEM_MCP_PORT=1256`; temp Teams folder, test bridge + test MCP host, chat deleted, bridge stopped,
 launched-binary.json restored): a talk-only Claude member on haiku answered "[Zed] Colleague: Linnea (Reviewer). Saved:
@@ -47,6 +47,11 @@ directly (the app's router), so a chain test must not name with "@" in the user 
 done ✓" updates in place, ONE level-2 report line ("Report on #1 … Zed's own words (not checked): "READY"") reaches the
 team chat, the life log has it. All checks pass (~6 s of haiku). A member may finish with `team_task finish` during
 its turn: the life line comes when the turn returns.
+**Live growth** (`dev/test-teams-growth-live.ts`, same env/build), the app's phone test: a DM, then "no, wrong style:
+function names are always snake_case…" → the feedback block with the nudge reached Lin in that same turn, she answered
+in snake_case and saved ONE lesson ("Function names at this company are always snake_case (e.g. list_users, not
+listUsers).") in SELF.md, journaled, the "new lesson" mark on, the feedback handed over once. All checks pass (~15 s of
+haiku). Browser: not looked at for 8.4 (the AntiGem Chrome extension was not connected).
 Mock UI: `?mock&empty&teams=page` (`&member=m_raj` opens a member's page; `?teams` alone seeds members without opening
 the page). Browser-checked in a tab of my own (the user's tab is theirs: open a new tab, close it after; the
 automated tab is hidden, so patch requestAnimationFrame with setTimeout and click the intros away by script): home with
@@ -65,12 +70,13 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. Phase 8.4 growth: the app's `growth/{Growth,GrowthText,MemberNotes}.kt` (the parts not ported yet: signals,
-   reactions 👍 / 👎 + "Tell … what was wrong" on member lines, DM / chat-reply corrections, praise, review results →
-   feedback block in the member's next turn with a nudge to save a lesson, the journal with Undo, Reset growth, the
-   "grew" dot, stats line in team_info / persona, Import from Agent Memory), `ui/teams/MemberPage.kt` Growth tab (the
-   VS Code page's "Notes" tab becomes Growth), the Growth section of `TeamsSettings.kt`. Hooks left by the helpers:
-   TaskEngine `onReview`, the `askBeforeSelf` refusal in growth/notes.ts. Then 8.5–8.7, then 9–10.
+1. A browser look at the 8.4 screens in the mock when the AntiGem Chrome extension is connected again (Growth tab,
+   👍 / 👎 / Tell … on chat lines, Settings → Teams → Growth, rule suggestion on the team page's Notes).
+2. Phase 8.5 needs-you + safety: the app's `safety/{Policy,Broker,Needs}.kt`, `ui/teams/NeedsUi.kt` (Needs strip +
+   sheet with every kind; `webview/src/teams/Needs.tsx` already has the row for rule / lesson / question), the approval
+   broker by access level (outward actions always ask, Allow always), the daily budget, pause, the AGY / dsh global
+   tools question (`setup` item), the status bar count, the pet as quiet messenger (attention / glance). Then 8.6–8.7,
+   then 9–10.
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
    Teams texts: `node scripts/gen-team-texts.mjs`.
 
@@ -129,6 +135,17 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   `src/core/types.ts:46` cites the deleted docs/crew/PLAN.md; ARCHITECTURE.md still describes Crew.
 
 ## Log
+
+- 2026-12-06 · Phase 8.4: growth (one helper did the core). `growth/growth.ts` (TeamGrowth: signals for 👍 / 👎,
+  Tell … what was wrong, DM corrections, chat-reply corrections, praise, review PASS / ISSUES, rule / lesson answers;
+  the app's feedback block handed over once in the next DM / chat-seat / task-owner turn; journal + Undo; Reset growth;
+  "grew" mark; stats line by code in team_info and the persona roster; Import from Agent Memory; YOU lines; team rule
+  suggestions (≤ 1 open per team) and ask-first lessons as quiet Needs items with Accept / Edit / No), hooks in dms /
+  chats / tasks, `team_note` full wording. Mine: the `TeamGrowthApi` contract + page actions, Import via the bridge's
+  memory list (global only), webview: member Growth tab (switches, feedback waiting, lessons waiting, editable
+  Lessons / About people / Memory, History with Undo), ⋮ Praise / Reset growth, "new lesson" mark, 👍 / 👎 / Tell …
+  on member lines (reaction shown under the line), Settings → Teams → Growth, rule suggestions on the team page,
+  `teams/Needs.tsx` (row for rule / lesson / question). Not browser-checked (Chrome extension not connected).
 
 - 2026-12-06 · Phase 8.3: tasks (one helper did the engine). `src/core/teams/tasks/`: `engine.ts` (TaskEngine: create
   with the guards — not yourself, depth ≤ 3, not back up the chain, ≤ 12 per request, same brief → the existing task —,

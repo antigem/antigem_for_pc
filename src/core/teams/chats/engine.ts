@@ -5,12 +5,14 @@
 // Runs in the window that runs members. Rounds live in memory; each chat's {speaking, queued} is mirrored into the
 // store (rounds.json) on every change, so every window's Teams page shows "Raj is answering…" and the queue strip.
 // `/task @Name|@Team …` gives the user's task (tasks/engine.ts) with its card in the chat.
-// Not here yet: growth hooks (8.4); VS Code has no notifications.
+// A user reply to a member's line that starts like a correction is growth feedback for that member (8.4). VS Code has
+// no notifications.
 import { randomBytes } from 'node:crypto';
 import { ChatKind, Place, type ChatLine, type Letter, type Member, type RoundView, type TeamChat } from '../models';
 import type { TeamChatsApi, TeamCore } from '../TeamCore';
 import type { Scheduler } from '../mail/scheduler';
 import type { TaskEngine } from '../tasks/engine';
+import { growthOf } from '../growth/growth';
 import * as Router from './router';
 
 export const MAX_HOPS = 3;
@@ -135,6 +137,8 @@ export class ChatEngine implements TeamChatsApi {
     c.db.putChat({ ...chat, lastReadSeq: seq, updatedAt: Date.now() });
     const replied = replyTo != null ? c.db.line(replyTo) : null;
     const replySpeaker = replied && replied.chatId === chat.id ? replied.speaker : null;
+    // a reply that starts like a correction is feedback for that member (docs/teams/05-growth.md)
+    if (replied && replySpeaker && c.members.some((x) => x.id === replySpeaker)) growthOf(c)?.onChatReply(chat, replied, text);
     const pick = Router.pick(chat, text, replySpeaker, c.members, c.teams, (id) => this.unavailable(id));
     for (const n of pick.notes) this.note(chat.id, n, seq);
     const round = new Round(chat.id, seq, pick.everyone, new Set(pick.responders));

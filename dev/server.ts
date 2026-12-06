@@ -28,6 +28,8 @@ import type { KeyValueStore } from '../src/core/types';
 import { PreviewServer } from '../src/core/preview/server';
 import { checkpoints } from '../src/core/checkpoints';
 import { TeamCore } from '../src/core/teams/TeamCore';
+import { MemoryClient } from '../src/core/memory/client';
+import { createGrowth } from '../src/core/teams/growth/growth';
 import { TeamDms } from '../src/core/teams/dms';
 import { teamMcp } from '../src/core/teams/mcp';
 import { attachChats, forwardToLeader, type TeamChats } from '../src/core/teams/chats';
@@ -194,8 +196,16 @@ const pets = new Pets();
 host.attachPets(pets);
 mcp.register(pets.mcp());
 // Teams: ~/.antigem/teams unless ANTIGEM_TEAMS_DIR points elsewhere
-const teams = new TeamCore({ log, health: (m, work) => host.memberHealth(m, work) });
+const teams = new TeamCore({
+  log,
+  health: (m, work) => host.memberHealth(m, work),
+  // Settings → Teams → Growth → Import from Agent Memory: the user's global memories
+  agentMemories: async () =>
+    (await new MemoryClient(bridge).list()).memories.filter((x) => x.scope !== 'project').map((x) => ({ name: x.file.replace(/\.md$/, ''), description: x.description, text: x.text })),
+});
 teams.start();
+// growth: feedback for members' next turns, lessons, the journal with Undo (every window)
+teams.growth = createGrowth(teams);
 // members' DMs: normal chats sent with the member's setup and hidden note (src/core/teams/dms.ts)
 const teamDms = new TeamDms(teams, { backend: (a) => host.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
 host.attachTeams(teams, teamDms, (a) => forwardToLeader((p) => mcp.url(p), mcp.headers(), a));

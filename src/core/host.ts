@@ -1418,6 +1418,13 @@ export class AppHost {
             v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null });
             return;
           }
+          if (a.kind === 'importAgentMemory') {
+            // Settings → Teams → Growth: global Agent Memory notes into what members know about the user
+            if (!t.growth || !t.deps.agentMemories) throw new Error('Agent memory is not available here');
+            const n = t.growth.importMemories(await t.deps.agentMemories());
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null, text: String(n) });
+            return;
+          }
           if (a.kind === 'chatTail') {
             // "Give as task…": the end of a normal chat for the task's brief
             const agent = this.agentOf(a.conversationId);

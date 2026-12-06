@@ -1059,3 +1059,49 @@ button.tm-row:hover {
 .tm-task-card:hover {
   background: color-mix(in srgb, var(--on-surface) 12%, transparent);
 }
+
+/* ------------------------------------------------------------------ growth, needs */
+
+.tm-grew {
+  margin-left: 8px;
+  font-size: calc(11 * var(--sp));
+  font-weight: 500;
+  color: var(--primary);
+}
+.tm-primary {
+  color: var(--primary);
+  padding: 4px 0;
+}
+.tm-history-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 0;
+}
+.tm-history-row > .tm-row-text > span {
+  white-space: normal;
+}
+.tm-need {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card, color-mix(in srgb, var(--on-surface) 6%, transparent));
+}
+.tm-need-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tm-need-title {
+  font-size: calc(14 * var(--sp));
+  font-weight: 600;
+}
+.tm-need-text {
+  padding: 6px 0;
+}
+.tm-outline-btn.tm-inline {
+  margin: 0;
+}
+.tm-line-act.on {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+}

@@ -375,7 +375,13 @@ function PersonRow(props: { v: MemberView; badge: string | null }) {
     <button class="tm-row" onClick={() => pushTeams({ kind: 'member', id: m().id })}>
       <MemberFace look={m().look} name={m().name} size={42} state={faceStateOf(props.v.paused, !!props.v.working, props.v.health.ok)} />
       <span class="tm-row-text">
-        <span class="tm-row-title">{m().name + (props.badge ? ` · ${props.badge}` : '')}</span>
+        <span class="tm-row-title">
+          {m().name + (props.badge ? ` · ${props.badge}` : '')}
+          {/* saved a lesson or a note about someone since the user last opened its Growth tab */}
+          <Show when={props.v.grew}>
+            <span class="tm-grew">{T.homeLists.newLesson}</span>
+          </Show>
+        </span>
         <span class="tm-row-sub">{memberLine(props.v)}</span>
       </span>
     </button>

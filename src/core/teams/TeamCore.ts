@@ -21,6 +21,7 @@ import {
   type Team,
   type TeamChat,
   type TeamsAction,
+  type GrowthRow,
   type TeamSession,
   type TeamsSnapshot,
 } from './models';
@@ -71,10 +72,32 @@ export interface TeamTasksApi {
   reassign(taskId: string, to: string): void;
 }
 
+/** Growth (src/core/teams/growth): feedback, lessons, the journal with Undo (any window; files and the store). */
+export interface TeamGrowthApi {
+  react(seq: number, reaction: 'up' | 'down' | null): void;
+  tellWrong(seq: number, text: string): void;
+  praise(memberId: string): void;
+  undo(growthId: number): void;
+  resetGrowth(memberId: string): void;
+  markSeen(memberId: string): void;
+  grew(memberId: string): boolean;
+  history(memberId: string): GrowthRow[];
+  /** Feedback recorded for the member's next turn (not handed over yet). */
+  pendingFeedback(memberId: string): number;
+  /** Global Agent Memory notes into YOU.md, each once; returns how many were added. */
+  importMemories(list: { name: string; description: string; text: string }[]): number;
+  youLines(): string[];
+  removeYouLine(line: string): void;
+  answerRule(needId: string, accept: boolean, text?: string | null): void;
+  answerLesson(needId: string, keep: boolean, text?: string | null): void;
+}
+
 export interface TeamCoreDeps {
   log(msg: string): void;
   /** Can this member work now? (the agents' own states; until 8.1 every member is fine). */
   health?(m: Member, work?: boolean): MemberHealthView;
+  /** The user's global Agent Memory notes (Import from Agent Memory). */
+  agentMemories?(): Promise<{ name: string; description: string; text: string }[]>;
 }
 
 const newId = (prefix: string, n: number) => `${prefix}_${randomBytes(Math.ceil(n / 2)).toString('hex').slice(0, n)}`;
@@ -109,6 +132,8 @@ export class TeamCore {
   chats: TeamChatsApi | null = null;
   /** The task engine of this window (set only where members run: the leader). */
   tasks: TeamTasksApi | null = null;
+  /** Growth (every window). */
+  growth: TeamGrowthApi | null = null;
   /** Member id → why it can't work for a while (no credits, signed out, model gone) and until when. */
   private blocked = new Map<string, { why: string; until: number }>();
   private listeners = new Set<() => void>();
@@ -121,7 +146,7 @@ export class TeamCore {
   private disposed = false;
 
   constructor(
-    private readonly deps: TeamCoreDeps,
+    readonly deps: TeamCoreDeps,
     root = teamsRoot(),
   ) {
     this.files = new TeamFiles(root);
@@ -595,7 +620,7 @@ export class TeamCore {
       version: this.version,
       leader: this.leader,
       company: this.company,
-      members: this.members.map((m) => ({ member: m, health: this.health(m), working: this.working.get(m.id) ?? null, paused: this.isPaused(m) })),
+      members: this.members.map((m) => ({ member: m, grew: this.growth?.grew(m.id) ?? false, health: this.health(m), working: this.working.get(m.id) ?? null, paused: this.isPaused(m) })),
       teams: this.teams,
       chats: this.db.chats().map((chat) => {
         const last = this.db.lines(chat.id, 0, 1)[0];
@@ -611,6 +636,8 @@ export class TeamCore {
       held: this.db.held(),
       tasks: this.db.tasks(undefined, 300),
       taskWork: this.taskWork(),
+      needItems: this.db.openNeeds(),
+      you: this.growth?.youLines() ?? [],
     };
   }
 
@@ -628,6 +655,8 @@ export class TeamCore {
       files: { 'SOUL.md': f('SOUL.md'), 'SELF.md': f('SELF.md'), 'PEOPLE.md': f('PEOPLE.md'), 'MEMORY.md': f('MEMORY.md') },
       topics: this.dmTopics(id),
       life: this.lifeOf(id),
+      history: this.growth?.history(id) ?? this.db.growthOf(id),
+      feedbackWaiting: this.growth?.pendingFeedback(id) ?? 0,
     };
   }
 
@@ -708,8 +737,31 @@ export class TeamCore {
         return {};
       }
       case 'chatTail':
-        // (the host runs it: it needs the chat)
+      case 'importAgentMemory':
+        // (the host runs them: they need the chat / Agent Memory)
         throw new Error('Not here');
+      case 'react':
+      case 'tellWrong':
+      case 'praise':
+      case 'undoGrowth':
+      case 'resetGrowth':
+      case 'growthSeen':
+      case 'removeYouLine':
+      case 'answerRule':
+      case 'answerLesson': {
+        const g = this.growth;
+        if (!g) throw new Error('Growth is not ready yet');
+        if (a.kind === 'react') g.react(a.seq, a.reaction);
+        else if (a.kind === 'tellWrong') g.tellWrong(a.seq, a.text);
+        else if (a.kind === 'praise') g.praise(a.memberId);
+        else if (a.kind === 'undoGrowth') g.undo(a.id);
+        else if (a.kind === 'resetGrowth') g.resetGrowth(a.memberId);
+        else if (a.kind === 'growthSeen') g.markSeen(a.memberId);
+        else if (a.kind === 'removeYouLine') g.removeYouLine(a.line);
+        else if (a.kind === 'answerRule') g.answerRule(a.needId, a.accept, a.text ?? null);
+        else g.answerLesson(a.needId, a.keep, a.text ?? null);
+        return {};
+      }
       case 'postLine':
       case 'dropQueued':
       case 'stopChat':

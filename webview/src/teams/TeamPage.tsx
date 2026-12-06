@@ -10,6 +10,7 @@ import { faceStateOf, MemberFace } from './MemberFace';
 import { closeWhenGone, pushTeams, teams, teamsAct, teamsOpen } from './state';
 import { TeamChatContent } from './TeamChat';
 import { TasksList } from './Tasks';
+import { NeedRowView, openNeeds } from './Needs';
 import { fmt, T } from './texts';
 import { agentName, swipeTabs, TeamsTabs, TeamsTopBar } from './TeamsScreen';
 
@@ -159,6 +160,8 @@ function TeamNotes(props: { teamId: string }) {
   );
   return (
     <div class="tm-notes">
+      {/* the lead's rule suggestions for this team (Accept puts them in the notes, docs/teams/05-growth.md) */}
+      <For each={openNeeds((i) => i.kind === 'rule' && i.itemId === props.teamId)}>{(i) => <NeedRowView item={i} />}</For>
       <div class="tm-small muted">{TM.teamNotesHowThisTeamWorks}</div>
       <textarea class="tm-input tm-area" rows={8} placeholder={TM.forExampleEveryApiChangeGets} value={text()} disabled={!loaded()} onInput={(e) => (setText(e.currentTarget.value), setDirty(true))} />
       <Show when={dirty()}>

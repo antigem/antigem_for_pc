@@ -1,13 +1,13 @@
 // A group, team chat or side chat: port of the app's ui/teams/TeamChatScreen.kt (docs/teams/08-ui.md § Team chat
 // screen). The lines with faces (members' words in Markdown, the "what it did" digest, replies), the speaker row with
 // Stop, the user's queued messages (✕ drops one), @ suggestions, reply, and the members sheet with holds. A mouse
-// instead of long-press: each line shows Reply / Copy on hover; a task card opens its task. 👍 / 👎 and "Tell … what was
-// wrong" come with growth (8.4).
+// instead of long-press: each line shows 👍 / 👎 / Tell … what was wrong / Reply / Copy on hover (the reaction stays
+// under the line); a task card opens its task.
 import { createEffect, createMemo, createSignal, For, on, onMount, Show } from 'solid-js';
 import type { ChatLine } from '@shared/teams';
 import { MarkdownContent } from '../components/Markdown';
 import { MSwitch } from '../components/Settings';
-import { copyText } from '../state/store';
+import { copyText, showToast } from '../state/store';
 import { Dialog, DropdownMenu, Icon, IconButton } from '../ui/primitives';
 import { faceStateOf, MemberFace } from './MemberFace';
 import { closeWhenGone, linesOf, memberView, pushTeams, requestChat, teams, teamsAct, teamsOpen } from './state';
@@ -232,8 +232,24 @@ export function TeamChatContent(props: { chatId: string; visible?: () => boolean
 
 function LineRow(props: { line: ChatLine; replied?: ChatLine; onReply: () => void }) {
   const l = () => props.line;
+  const [tellWrong, setTellWrong] = createSignal(false);
+  const [wrong, setWrong] = createSignal('');
+  const isMember = () => !!memberView(l().speaker);
+  const react = (r: 'up' | 'down') => void teamsAct({ kind: 'react', seq: l().seq, reaction: l().reactions === r ? null : r });
   const actions = (
     <span class="tm-line-actions">
+      {/* 👍 / 👎 and "Tell … what was wrong": quiet feedback for the member's next turn (docs/teams/05-growth.md) */}
+      <Show when={isMember()}>
+        <button class="tm-line-act" classList={{ on: l().reactions === 'up' }} onClick={() => react('up')} title={l().reactions === 'up' ? C.removeReaction : C.good}>
+          👍
+        </button>
+        <button class="tm-line-act" classList={{ on: l().reactions === 'down' }} onClick={() => react('down')} title={l().reactions === 'down' ? C.removeReaction : C.notGood}>
+          👎
+        </button>
+        <button class="tm-line-act" onClick={() => (setWrong(''), setTellWrong(true))} title={fmt(C.tellNameWhatWasWrong, { name: speakerName(l()) })}>
+          <Icon name="edit_note" size={15} />
+        </button>
+      </Show>
       <Show when={l().speaker !== 'user'}>
         <button class="tm-line-act" onClick={props.onReply} title={C.reply}>
           <Icon name="reply" size={15} />
@@ -289,6 +305,35 @@ function LineRow(props: { line: ChatLine; replied?: ChatLine; onReply: () => voi
                 <Show when={l().digest}>
                   <div class="tm-digest">{l().digest}</div>
                 </Show>
+                {/* the user's reaction (quiet feedback for the member's next turn) */}
+                <Show when={l().reactions}>
+                  <div class="tm-digest">{l().reactions === 'up' ? C.good : C.notGood}</div>
+                </Show>
+                <Dialog
+                  open={tellWrong()}
+                  onClose={() => setTellWrong(false)}
+                  title={fmt(C.tellNameWhatWasWrong, { name: speakerName(l()) })}
+                  actions={
+                    <>
+                      <button class="text-btn" onClick={() => setTellWrong(false)}>
+                        {C.cancel}
+                      </button>
+                      <button
+                        class="filled-btn"
+                        disabled={!wrong().trim()}
+                        onClick={() => {
+                          setTellWrong(false);
+                          void teamsAct({ kind: 'tellWrong', seq: l().seq, text: wrong().trim() }).then((r) => r.ok && showToast(fmt(C.nameGetsThisInTheNext, { name: speakerName(l()) }), 'info'));
+                        }}
+                      >
+                        {C.send}
+                      </button>
+                    </>
+                  }
+                >
+                  <div class="tm-small muted">{fmt(C.nameGetsThisInTheNext, { name: speakerName(l()) })}</div>
+                  <textarea class="tm-input tm-area" rows={3} placeholder={C.whatWasWrongInALine} value={wrong()} onInput={(e) => setWrong(e.currentTarget.value)} />
+                </Dialog>
               </div>
             </div>
           );

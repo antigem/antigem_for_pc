@@ -341,12 +341,15 @@ await test('team_note lesson: SELF.md, journal, activity; duplicate, soul, full,
   core.files.writeMemberFile(ola.id, 'SELF.md', `- ${'y'.repeat(2_990)}\n`);
   assert.match(err(await callAs('s_ola', 'team_note', { about: 'lesson', text: 'one more lesson' })), /^Your lessons are full/);
   core.files.writeMemberFile(ola.id, 'SELF.md', '');
-  // "ask me before changing Self": refused for now, nothing written
+  // "ask me before changing Self": a quiet Needs-you item, nothing written yet (test-teams-growth.ts answers it)
   core.updateMember({ ...core.member(ola.id)!, askBeforeSelf: true });
   const before = core.db.growthOf(ola.id).length;
-  assert.equal(err(await callAs('s_ola', 'team_note', { about: 'lesson', text: 'a lesson' })), "Lessons wait for the user's OK; that comes in a later step.");
+  assert.equal(ok(await callAs('s_ola', 'team_note', { about: 'lesson', text: 'a lesson' })), 'Saved for the user to approve (they see your lessons first).');
   assert.equal(memberFile(ola.id, 'SELF.md'), '');
   assert.equal(core.db.growthOf(ola.id).length, before);
+  const waiting = core.db.openNeeds().find((n) => n.kind === 'lesson' && n.memberId === ola.id)!;
+  assert.deepEqual([waiting.level, JSON.parse(waiting.payload).text], [1, 'a lesson']);
+  core.db.resolveNeed(waiting.id);
   core.updateMember({ ...core.member(ola.id)!, askBeforeSelf: false });
 });
 
@@ -424,8 +427,13 @@ await test('team_note topic words: notes/<topic>.md with a heading; names can ne
   assert.equal(core.db.growthOf(raj.id)[0].file, 'notes/deploysteps.md');
 });
 
-await test('team_note about=team: rule suggestions later; team rules are the user\'s', async () => {
-  assert.equal(err(await note({ about: 'team', text: 'always add tests' })), 'Team rule suggestions come in a later step.');
+await test('team_note about=team: a lead suggests (one open per team), others are told who leads; team rules are the user\'s', async () => {
+  assert.equal(ok(await note({ about: 'team', text: 'always add tests' })), "Suggested to the user. It goes into Core's team notes if they accept.");
+  assert.equal(err(await note({ about: 'team', text: 'and docs' })), 'Your earlier suggestion for Core still waits for the user.');
+  assert.equal(err(await callAs('s_tess', 'team_note', { about: 'team', text: 'mine' })), "Only a team's lead can suggest team rules. Suggest it to Raj with team_message.");
+  assert.equal(err(await callAs('s_ava', 'team_note', { about: 'team', text: 'mine' })), "Only a team's lead can suggest team rules.");
+  assert.equal(core.files.readTeamNotes(team.id), '', 'nothing written before the user accepts');
+  for (const n of core.db.openNeeds()) if (n.kind === 'rule') core.db.resolveNeed(n.id);
   assert.equal(err(await note({ action: 'forget', about: 'TEAM', text: 'tests' })), 'Team rules are changed by the user on the team page.');
 });
 

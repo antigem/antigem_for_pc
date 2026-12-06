@@ -12,6 +12,7 @@ import type { Member, TeamsAction } from './models';
 import { taskSettled } from './models';
 import { agentName, type TeamCore } from './TeamCore';
 import type { ChatEngine } from './chats/engine';
+import { growthOf } from './growth/growth';
 import * as MemberNotes from './growth/notes';
 import { peopleNotes } from './run/persona';
 import { statusWord } from './tasks/engine';
@@ -202,6 +203,8 @@ function info(core: TeamCore, memberId: string, about: string): string {
   const teams = core.teams;
   const me = members.find((m) => m.id === memberId)!;
   const notes = peopleNotes(core.files.readMemberFile(memberId, 'PEOPLE.md'));
+  // "worked together 3× · last 5 Dec · …" by code (docs/teams/05-growth.md)
+  const stats = (other: string) => growthOf(core)?.statsLine(memberId, other) ?? null;
   const out: string[] = [];
   const line = (s = '') => out.push(s);
   if (about) {
@@ -219,6 +222,8 @@ function info(core: TeamCore, memberId: string, about: string): string {
       if (ts.trim()) line(`Teams: ${ts}`);
       const n = notes.get(c.name.toLowerCase());
       if (n !== undefined) line(`Your notes: ${n}`);
+      const st = stats(c.id);
+      if (st) line(`Facts (by the app): ${st}`);
       return out.join('\n').trim();
     }
     const t = teams.find((x) => x.name.toLowerCase() === k);
@@ -253,6 +258,8 @@ function info(core: TeamCore, memberId: string, about: string): string {
       line(`- ${c.name}${roleOf(c)} · ${core.stateLine(c.id)}`);
       const n = notes.get(c.name.toLowerCase());
       if (n !== undefined) line(`  Your notes: ${n}`);
+      const st = stats(c.id);
+      if (st) line(`  Facts (by the app): ${st}`);
     }
   }
   const chats = core.db.chats().filter((c) => c.memberIds.includes(memberId));
