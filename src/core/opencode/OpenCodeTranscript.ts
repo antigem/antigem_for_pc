@@ -5,11 +5,34 @@
 //
 // Unchanged messages keep their ChatMessage object between renders (each Msg carries a revision), so the host never
 // re-sends them to the views.
-import type { ChatAttachment, ChatMessage, ChoiceOption, ChoiceQuestion, ChoiceQuestionnaire, TokenUsage, ToolActionView, ToolCall, ToolType } from '../../../shared/model';
+import type { ApiCallUsage, ChatAttachment, ChatMessage, ChoiceOption, ChoiceQuestion, ChoiceQuestionnaire, TokenUsage, ToolActionView, ToolCall, ToolType } from '../../../shared/model';
+import { NumberedLines } from '../numberedLines';
 import { displayUserText } from '../text';
 import { arr, bool, modelRef, num, obj, str, type Json } from './common';
 
 type PartKind = 'TEXT' | 'REASONING' | 'TOOL';
+
+/**
+ * A tool's metadata, as far as the card shows it: the signal that killed a shell, the id of a shell left running in the
+ * background, a code-mode run (execute) that failed although its status says completed, a cut output (and where the
+ * whole of it is), the calls a code-mode run made, an edit's diff (metadata.files[].patch), a subagent's child chat.
+ */
+export interface ToolMeta {
+  signal: string | null;
+  backgroundShell: string | null;
+  failed: boolean;
+  truncated: boolean;
+  truncatedPath: string | null;
+  innerCalls: string[];
+  diff: string | null;
+  /** A subagent call's child session (metadata.sessionID). */
+  childSession: string | null;
+}
+
+/** The tool name of the system cards made from OpenCode's own messages (see noticeMsg). */
+export const SYSTEM_TOOL = 'system_notice';
+const SUBAGENT_TOOLS = new Set(['subagent', 'task', 'agent']);
+const READ_TOOLS = new Set(['read', 'view']);
 
 class Part {
   text = '';
@@ -31,6 +54,20 @@ class Part {
   shellID: string | null = null;
   /** Stopped from its card: its failure shows as stopped. */
   stopped = false;
+  /** How long the call waited before it ran (stored chats: time.ran − time.created). */
+  waitedMs: number | null = null;
+  /** What the tool's metadata tells beyond its text (stored and live alike). */
+  toolMeta: ToolMeta | null = null;
+  /** Pictures in the result (an image read). */
+  toolImages: ChatAttachment[] = [];
+  /** A notice about another chat (a subagent's result): its card links there. */
+  linkedSession: string | null = null;
+  /**
+   * A read whose toolOutput had its line numbers taken off when it arrived (keepReadLines): the number of its first
+   * line, and how many lines it has.
+   */
+  readFirstLine: number | null = null;
+  readLineCount = 0;
   constructor(
     readonly key: string,
     readonly kind: PartKind,
@@ -66,7 +103,8 @@ class Msg {
   local = false;
   constructor(
     readonly id: string,
-    readonly role: 'user' | 'assistant' | 'summary',
+    /** notice: only a system card (a background result, a model / agent switch), shown with the replies around it */
+    readonly role: 'user' | 'assistant' | 'summary' | 'notice',
     public created: number,
   ) {}
 }
@@ -108,6 +146,12 @@ export class OpenCodeTranscript {
   /** Tool parts (by key) stopped from their card. */
   private stoppedKeys = new Set<string>();
   private cache = new Map<string, { key: string; msg: ChatMessage }>();
+  /** A background shell's result (by shell id), shown on the card of the command that started it too. */
+  private shellResults = new Map<string, string>();
+  /** A background subagent's result (by its child session), shown on the subagent card too. */
+  private subagentResults = new Map<string, string>();
+  /** Ids of the live notices (the reloaded history replaces them with the stored ones). */
+  private liveNotices = 0;
 
   /** A turn is running (OpenCode's execution.started … succeeded / failed / interrupted). */
   isTurnActive = false;
@@ -132,6 +176,8 @@ export class OpenCodeTranscript {
   reset(id: string) {
     this.sessionId = id;
     this.messages.clear();
+    this.shellResults.clear();
+    this.subagentResults.clear();
     this.pendingPermissions.clear();
     this.pendingForms.clear();
     this.formsRev++;
@@ -155,6 +201,8 @@ export class OpenCodeTranscript {
     const storedIds = new Set(items.map((m) => str(m, 'id')).filter(Boolean));
     const keep = [...this.messages.values()].filter((m) => (m.local || m.pending) && !storedIds.has(m.id));
     this.messages.clear();
+    this.shellResults.clear();
+    this.subagentResults.clear();
     const sorted = [...items].sort((a, b) => (num(obj(a, 'time'), 'created') ?? 0) - (num(obj(b, 'time'), 'created') ?? 0) || (str(a, 'id') ?? '').localeCompare(str(b, 'id') ?? ''));
     for (const m of sorted) this.applyStored(m);
     if (keep.length) {
@@ -209,6 +257,9 @@ export class OpenCodeTranscript {
         this.applyTokens(msg, obj(m, 'tokens'), num(m, 'cost'));
         const err = obj(m, 'error');
         if (err) this.setError(msg, err);
+        // the provider failed and OpenCode tried again: say so (live it was only a passing notice)
+        const retry = obj(m, 'retry');
+        if (retry) msg.parts.push(noticePart(`retry:${id}`, `Retried (attempt ${Math.trunc(num(retry, 'attempt') ?? 2)})`, str(obj(retry, 'error'), 'message') ?? '', 'SUCCESS'));
         let textN = 0;
         let reasoningN = 0;
         for (const co of arr(m, 'content')) {
@@ -240,12 +291,20 @@ export class OpenCodeTranscript {
                 p.toolError = str(e, 'message') ?? null;
                 if (p.toolStatus === 'RUNNING') p.toolStatus = 'FAILED';
               }
-              p.toolAnswers = answersOf(obj(state, 'metadata'));
-              p.shellID = str(obj(state, 'metadata'), 'shellID') ?? null;
-              const exit = num(obj(state, 'metadata'), 'exit');
+              const md = obj(state, 'metadata');
+              p.toolAnswers = answersOf(md);
+              p.shellID = str(md, 'shellID') ?? null;
+              const exit = num(md, 'exit');
               if (exit != null) p.exitCode = Math.trunc(exit);
-              p.startedAt = num(obj(co, 'time'), 'ran') ?? num(obj(co, 'time'), 'created') ?? null;
-              p.endedAt = num(obj(co, 'time'), 'completed') ?? null;
+              p.toolMeta = toolMetaOf(md);
+              p.toolImages = contentImages(arr(state, 'content'), p.key);
+              keepReadLines(p);
+              const time = obj(co, 'time');
+              const ran = num(time, 'ran');
+              const made = num(time, 'created');
+              p.startedAt = ran ?? made ?? null;
+              p.waitedMs = ran != null && made != null && ran - made > 0 ? ran - made : null;
+              p.endedAt = num(time, 'completed') ?? null;
               msg.parts.push(p);
               break;
             }
@@ -263,6 +322,20 @@ export class OpenCodeTranscript {
         }
         break;
       }
+      // background results, subagent results, model / agent switches: a system card each
+      case 'synthetic':
+        this.messages.set(id, this.syntheticNotice(id, created, m));
+        break;
+      case 'system':
+        // instruction updates ("Today's date is…", AGENTS.md changed) come with every prompt: not shown
+        if (str(obj(m, 'metadata'), 'notice') !== 'instructions') this.messages.set(id, noticeMsg(id, created, str(m, 'description') ?? 'System note', str(m, 'text') ?? ''));
+        break;
+      case 'model-switched':
+        this.messages.set(id, switchNotice(id, created, 'Model', modelRef(obj(m, 'previous')), modelRef(obj(m, 'model'))));
+        break;
+      case 'agent-switched':
+        this.messages.set(id, switchNotice(id, created, 'Agent', str(m, 'previous') ?? null, str(m, 'agent') ?? null));
+        break;
       case 'compaction':
       case 'summary': {
         const msg = new Msg(id, 'summary', created);
@@ -491,9 +564,14 @@ export class OpenCodeTranscript {
             part.toolStatus = 'SUCCESS';
             part.awaitingPermission = false;
             part.toolOutput = contentText(arr(d, 'content')) || part.toolOutput;
-            part.toolAnswers = answersOf(obj(d, 'metadata')) ?? part.toolAnswers;
-            const exit = num(obj(d, 'metadata'), 'exit');
+            const md = obj(d, 'metadata');
+            part.toolAnswers = answersOf(md) ?? part.toolAnswers;
+            const exit = num(md, 'exit');
             if (exit != null) part.exitCode = Math.trunc(exit);
+            part.toolMeta = toolMetaOf(md) ?? part.toolMeta;
+            const images = contentImages(arr(d, 'content'), part.key);
+            if (images.length) part.toolImages = images;
+            keepReadLines(part);
             part.endedAt = Date.now();
             break;
           }
@@ -502,6 +580,7 @@ export class OpenCodeTranscript {
             part.awaitingPermission = false;
             part.toolError = str(obj(d, 'error'), 'message') ?? null;
             part.toolOutput = contentText(arr(d, 'content')) || part.toolOutput;
+            part.toolMeta = toolMetaOf(obj(d, 'metadata')) ?? part.toolMeta;
             part.endedAt = Date.now();
             break;
         }
@@ -559,9 +638,72 @@ export class OpenCodeTranscript {
       case 'form.cancelled':
         this.removeForm(str(d, 'formID') ?? str(d, 'id') ?? str(obj(d, 'form'), 'id') ?? '');
         return true;
+      // the same notices as the stored ones (the reloaded history replaces them)
+      case 'session.synthetic': {
+        const id = `live_syn_${++this.liveNotices}`;
+        this.messages.set(id, this.syntheticNotice(id, Date.now(), d));
+        return true;
+      }
+      case 'session.model.selected': {
+        const to = modelRef(obj(d, 'model'));
+        if (!to) return false;
+        const id = `live_model_${++this.liveNotices}`;
+        this.messages.set(id, switchNotice(id, Date.now(), 'Model', modelRef(obj(d, 'previous')), to));
+        return true;
+      }
+      case 'session.agent.selected': {
+        const to = str(d, 'agent');
+        if (!to) return false;
+        const id = `live_agent_${++this.liveNotices}`;
+        this.messages.set(id, switchNotice(id, Date.now(), 'Agent', str(d, 'previous') ?? null, to));
+        return true;
+      }
       default:
         return false;
     }
+  }
+
+  /**
+   * A synthetic message: a background shell's or image job's result, a subagent's result (linked to its chat), or a
+   * note OpenCode put into the chat (plan-mode reminders, a fork notice). A shell's or subagent's result also goes on
+   * the card of the call that started it.
+   */
+  private syntheticNotice(id: string, created: number, m: Json): Msg {
+    const md = obj(m, 'metadata');
+    const description = str(m, 'description')?.trim() || null;
+    const body = (str(m, 'text') ?? '').replace(BACKGROUND_RESULT_TAG, '').trim();
+    const state = str(md, 'state');
+    const signal = str(md, 'signal') ?? null;
+    const exitRaw = num(md, 'exit');
+    const exit = exitRaw != null ? Math.trunc(exitRaw) : null;
+    const status = state === 'error' || (exit != null && exit !== 0) ? 'FAILED' : state === 'cancelled' || signal != null ? 'TERMINATED' : 'SUCCESS';
+    const source = str(md, 'source');
+    const title =
+      source === 'shell'
+        ? `Background shell · ${description ?? str(md, 'shellID') ?? ''}`
+        : source === 'subagent'
+          ? `Subagent result · ${str(md, 'agent') ?? description ?? 'subagent'}`
+          : source === 'generate_image'
+            ? 'Image generation result'
+            : (description ?? 'System note');
+    const note = signal ? `Ended by ${signal}\n\n` : '';
+    const child = str(md, 'childID')?.trim() || null;
+    if (source === 'subagent' && body && child) {
+      this.subagentResults.set(child, body);
+      this.touchHolder((meta) => meta.childSession === child);
+    }
+    const shell = source === 'shell' ? str(md, 'shellID')?.trim() || null : null;
+    if (shell) {
+      const end = [exit != null ? `Exit code ${exit}` : null, signal ? `Ended by ${signal}` : null].filter((x): x is string => x != null);
+      this.shellResults.set(shell, [...end, ...(body ? [body] : [])].join('\n'));
+      this.touchHolder((meta) => meta.backgroundShell === shell);
+    }
+    return noticeMsg(id, created, title, note + body, status, child, exit);
+  }
+
+  /** A result came for a call shown earlier: its message is made anew (its card shows the result). */
+  private touchHolder(match: (meta: ToolMeta) => boolean) {
+    for (const msg of this.messages.values()) if (msg.parts.some((p) => p.toolMeta && match(p.toolMeta))) this.touch(msg);
   }
 
   addPermission(p: Permission) {
@@ -783,8 +925,11 @@ export class OpenCodeTranscript {
     let output = 0;
     let cached = 0;
     let cacheWrite = 0;
+    let reasoning = 0;
     let cost = 0;
     let model: string | null = null;
+    const calls: ApiCallUsage[] = [];
+    const results = { shell: this.shellResults, subagent: this.subagentResults };
     for (const step of steps) {
       model = step.model ?? model;
       for (const p of step.parts) {
@@ -799,7 +944,7 @@ export class OpenCodeTranscript {
           const t = p.text.trim();
           if (t) content.push(t);
         } else {
-          const call = toolCall(p);
+          const call = toolCall(p, results);
           if (!tools.some((t) => t.id === call.id)) {
             tools.push(call);
             content.push(`<!-- tool_call:${call.id} -->`);
@@ -820,7 +965,11 @@ export class OpenCodeTranscript {
       output += step.outputTokens + step.reasoningTokens;
       cached += step.cacheRead;
       cacheWrite += step.cacheWrite;
+      reasoning += step.reasoningTokens;
       cost += step.cost;
+      // each step with tokens is one API call of the reply
+      if (step.inputTokens + step.outputTokens + step.cacheRead > 0)
+        calls.push({ input: step.inputTokens, output: step.outputTokens + step.reasoningTokens, cacheRead: step.cacheRead, cacheWrite: step.cacheWrite, cost: step.cost > 0 ? step.cost : null });
     }
     // a question (form) is shown as a choice card at the end of the reply
     for (const f of forms) {
@@ -831,9 +980,13 @@ export class OpenCodeTranscript {
       content.push(`<!-- tool_call:${id} -->`);
     }
     const first = steps[0];
-    const last = steps[steps.length - 1];
     const started = first.created;
-    const ended = last.completed;
+    // the reply's time is its own steps': a notice in it (a background result, a model switch) can come long after
+    const own = steps.filter((s) => s.role !== 'notice');
+    const timed = own.length ? own : steps;
+    const timedFrom = timed[0].created;
+    const ends = timed.map((s) => s.completed).filter((c): c is number => c != null);
+    const ended = ends.length ? Math.max(...ends) : null;
     const total = prompt + output + cached + cacheWrite;
     const usage: TokenUsage | null =
       active || total === 0
@@ -844,10 +997,12 @@ export class OpenCodeTranscript {
             cachedTokens: cached,
             cacheCreationTokens: cacheWrite,
             totalTokens: total,
-            durationMs: ended != null && ended > started ? ended - started : 0,
+            durationMs: ended != null && ended > timedFrom ? ended - timedFrom : 0,
             isEstimated: false,
             costUsd: cost > 0 ? cost : null,
             model,
+            reasoningTokens: reasoning,
+            ...(calls.length > 1 ? { apiCalls: calls } : {}),
           };
     const thought = thoughts.join('\n\n').trim();
     return {
@@ -947,6 +1102,10 @@ export function toolTypeFor(name: string): ToolType {
       return 'READ_URL';
     case 'question':
       return 'ASK_CHOICE';
+    case 'generate_image':
+      return 'GENERATE_IMAGE';
+    case SYSTEM_TOOL:
+      return 'SYSTEM_NOTIFICATION';
     default:
       return name.includes('_') && !name.startsWith('todo') ? 'MCP' : 'UNKNOWN';
   }
@@ -1016,6 +1175,9 @@ export function describeTool(name: string, input: Json): string {
     case 'skill':
       out = s('name', 'id');
       break;
+    case SYSTEM_TOOL:
+      out = s('description');
+      break;
     default: {
       const first = Object.values(input ?? {}).find((v) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean');
       out = first != null ? String(first).slice(0, 80) : '';
@@ -1072,28 +1234,249 @@ const SHELL_ACTIONS: ToolActionView[] = [
 /** A command OpenCode has not named yet: only stopping the whole reply ends it (the stop button). */
 const NO_ACTIONS: ToolActionView[] = [];
 
-function toolCall(p: Part): ToolCall {
-  const status = p.awaitingPermission && p.toolStatus === 'RUNNING' ? 'PENDING_APPROVAL' : p.stopped && p.toolStatus === 'FAILED' ? 'TERMINATED' : p.toolStatus;
+/** Results of background work, by shell id / child session: shown on the card that started it. */
+interface Results {
+  shell: Map<string, string>;
+  subagent: Map<string, string>;
+}
+
+function toolCall(p: Part, results: Results): ToolCall {
+  const name = p.toolName.toLowerCase();
+  const base = p.awaitingPermission && p.toolStatus === 'RUNNING' ? 'PENDING_APPROVAL' : p.toolStatus;
+  const meta = p.toolMeta;
+  const done = base === 'SUCCESS' || base === 'FAILED';
+  // the metadata knows better than "completed": a shell killed by a signal (or stopped from its card) stopped, a
+  // code-mode run that threw failed
+  const status = (done && meta?.signal) || (p.stopped && base === 'FAILED') ? 'TERMINATED' : base === 'SUCCESS' && meta?.failed ? 'FAILED' : base;
   const actions = status === 'RUNNING' && toolTypeFor(p.toolName) === 'BASH' ? (p.shellID ? SHELL_ACTIONS : NO_ACTIONS) : null;
-  let output = p.toolOutput;
-  if (p.toolError && !p.toolOutput.includes(p.toolError)) output += (output ? '\n' : '') + p.toolError;
-  if (!output && p.toolName.toLowerCase() === 'todowrite') output = todoChecklist(p.toolInput);
+  // a new file (OpenCode's write says "Created file…"): its contents as added lines
+  const created = name === 'write' && base === 'SUCCESS' && p.toolOutput.startsWith('Created file');
+  const content = str(p.toolInput, 'content');
+  const body =
+    meta?.diff ??
+    (created
+      ? content
+        ? content
+            .replace(/\n+$/, '')
+            .split(/\r?\n|\r/)
+            .map((l) => `+${l}`)
+            .join('\n')
+        : p.toolOutput
+      : toolText(name, p.toolOutput, meta));
+  // a read: its output is the text without line numbers already (keepReadLines), the first line number kept
+  const readFirst = base === 'SUCCESS' ? p.readFirstLine : null;
+  const partialRead = p.toolInput?.offset !== undefined || p.toolInput?.limit !== undefined;
+  const notes: string[] = [];
+  // it waited (for an approval, or for the calls before it) before it ran (not above a diff: a note line there would
+  // be read as a line of the file)
+  if (p.waitedMs != null && p.waitedMs >= 3000 && meta?.diff == null && !created) notes.push(`Waited ${formatWait(p.waitedMs)} before it ran`);
+  if (meta?.signal) notes.push(`Ended by ${meta.signal}`);
+  if (base === 'SUCCESS' && meta?.backgroundShell) {
+    const shell = meta.backgroundShell;
+    notes.push(results.shell.has(shell) ? `Ran in the background (shell ${shell})` : `Still running in the background (shell ${shell})`);
+  }
+  if (meta?.truncated) notes.push(meta.truncatedPath ? `Output truncated (full output: ${meta.truncatedPath})` : 'Output truncated');
+  if (meta?.innerCalls.length) notes.push(`Tool calls made (${meta.innerCalls.length}):\n${meta.innerCalls.join('\n')}`);
+  // notes first: they say how the call really ended, before its (possibly long) output
+  let output = notes.join('\n');
+  if (body) output += (output ? '\n\n' : '') + body;
+  if (p.toolError?.trim() && !body.includes(p.toolError)) output += (output ? '\n' : '') + p.toolError;
+  if (!output && name === 'todowrite') output = todoChecklist(p.toolInput);
+  // a background subagent's result, and a background shell's, when they came
+  const child = meta?.childSession && SUBAGENT_TOOLS.has(name) ? meta.childSession : null;
+  const subResult = child ? results.subagent.get(child) : undefined;
+  if (subResult) output += `${output ? '\n\n' : ''}── The subagent's result ──\n${subResult}`;
+  const shellResult = meta?.backgroundShell ? results.shell.get(meta.backgroundShell) : undefined;
+  if (shellResult) output += `${output ? '\n\n' : ''}── Result when the shell ended ──\n${shellResult}`;
   // an answered (or dismissed) question: the questions with their answers; a pending one is the form's card
-  const asked = p.toolName.toLowerCase() === 'question' && p.toolStatus !== 'RUNNING' ? answeredQuestion(p) : null;
+  const asked = name === 'question' && p.toolStatus !== 'RUNNING' ? answeredQuestion(p) : null;
   if (asked) output = asked.output;
+  // a subagent call (and a subagent's result notice) opens the child chat
+  const link = p.linkedSession ?? child;
+  const filePath = toolPath(name, p.toolInput);
   return {
     ...(asked ? { questionnaire: asked.questionnaire } : {}),
     id: safeId(p.key.replace(/^tool:/, '')),
     name: p.toolName || 'tool',
     toolType: toolTypeFor(p.toolName),
-    command: describeTool(p.toolName, p.toolInput),
+    command: describeTool(p.toolName, p.toolInput) + (readFirst != null && partialRead ? NumberedLines.range(readFirst, p.readLineCount) : ''),
     status,
     output,
     exitCode: p.exitCode,
     durationMs: p.startedAt != null && p.endedAt != null ? Math.max(0, p.endedAt - p.startedAt) : null,
     interactionType: 'opencode',
     ...(actions ? { actions } : {}),
+    ...(p.toolImages.length ? { images: p.toolImages } : {}),
+    ...(created ? { createdFile: true } : {}),
+    ...(link ? { subagentConversationId: link } : {}),
+    ...(filePath ? { filePath } : {}),
+    // line numbers only when the text starts the output (no note lines before it)
+    ...(readFirst != null && !notes.length ? { firstLine: readFirst } : {}),
   };
+}
+
+// ------------------------------------------------------------------ notices
+
+/** A system card part: [title] on the card, [body] when it is opened. */
+function noticePart(key: string, title: string, body: string, status: string, linked: string | null = null, exit: number | null = null): Part {
+  const p = new Part(key, 'TOOL');
+  p.toolName = SYSTEM_TOOL;
+  p.toolStatus = status;
+  p.toolInput = { description: title };
+  p.toolOutput = body;
+  p.linkedSession = linked;
+  p.exitCode = exit;
+  return p;
+}
+
+/** A message that is only a system card (role notice: shown with the replies around it). */
+function noticeMsg(id: string, created: number, title: string, body: string, status = 'SUCCESS', linked: string | null = null, exit: number | null = null): Msg {
+  const m = new Msg(id, 'notice', created);
+  m.completed = created;
+  m.parts.push(noticePart(`tool:${id}`, title, body, status, linked, exit));
+  return m;
+}
+
+function switchNotice(id: string, created: number, title: string, from: string | null | undefined, to: string | null | undefined): Msg {
+  const change = [from, to].filter((x): x is string => !!x).join(' → ');
+  return noticeMsg(id, created, `${title}: ${change}`, change);
+}
+
+/** The wrapper OpenCode puts around a background result: `<background-result kind=… state=…>` … `</background-result>`. */
+const BACKGROUND_RESULT_TAG = /<\/?background-result[^>]*>/g;
+
+// ------------------------------------------------------------------ tool metadata, text, pictures
+
+/** What the card shows of a tool's metadata (see ToolMeta); null when there is nothing. */
+export function toolMetaOf(md: Json | null | undefined): ToolMeta | null {
+  if (!md) return null;
+  const signal = str(md, 'signal')?.trim() || null;
+  // a shell sent to the background: its call completed while the shell itself keeps running
+  const shellID = str(md, 'shellID')?.trim() || null;
+  const backgroundShell = shellID && str(md, 'status') === 'running' ? shellID : null;
+  const failed = bool(md, 'error') === true;
+  const truncated = bool(md, 'truncated') === true;
+  const innerCalls = arr(md, 'toolCalls')
+    .filter((c) => c && typeof c === 'object')
+    .map((c) => `↳ ${str(c, 'tool') ?? str(c, 'name') ?? '?'} (${str(c, 'status') ?? '?'})`);
+  const diff = diffOfFiles(arr(md, 'files'));
+  const childSession = str(md, 'sessionID')?.trim() || null;
+  if (!signal && !backgroundShell && !failed && !truncated && !innerCalls.length && diff == null && !childSession) return null;
+  return { signal, backgroundShell, failed, truncated, truncatedPath: truncated ? str(md, 'outputPath') || null : null, innerCalls, diff, childSession };
+}
+
+/**
+ * An edit's diff from metadata.files[]: each file's patch from its first hunk on (the "Index:", "====", "---" and "+++"
+ * header lines dropped), with the file's name above it when several files changed.
+ */
+export function diffOfFiles(files: Json[]): string | null {
+  const list = files.filter((f) => f && typeof f === 'object' && str(f, 'patch')?.trim());
+  if (!list.length) return null;
+  const parts: string[] = [];
+  for (const f of list) {
+    const lines = (str(f, 'patch') ?? '').replace(/\n+$/, '').split('\n');
+    const firstHunk = lines.findIndex((l) => l.startsWith('@@'));
+    if (firstHunk < 0) continue;
+    const body = lines.slice(firstHunk).join('\n');
+    parts.push(list.length > 1 ? `▸ ${str(f, 'file') ?? ''}\n${body}` : body);
+  }
+  return parts.length ? parts.join('\n') : null;
+}
+
+/** The pictures of a tool result: its `file` items with an image type (a data uri, or a file / web address). */
+export function contentImages(content: Json[], idBase: string): ChatAttachment[] {
+  const out: ChatAttachment[] = [];
+  content.forEach((c, i) => {
+    if (!c || typeof c !== 'object' || str(c, 'type') !== 'file') return;
+    const uri = str(c, 'uri') ?? '';
+    const mime = str(c, 'mime') ?? uri.replace(/^data:/, '').split(';')[0];
+    if (!mime.startsWith('image/')) return;
+    const named = (str(c, 'name') ?? '').split('/').pop()?.trim();
+    const base = { id: safeId(`${idBase}_img_${i}`), name: named || `image_${i + 1}`, isImage: true, isAudio: false, mimeType: mime, kind: 'image' as const };
+    if (uri.startsWith('data:') && uri.includes(';base64,')) {
+      const data = uri.slice(uri.indexOf(';base64,') + 8);
+      out.push({ ...base, path: '', size: Math.floor((data.length * 3) / 4), base64: data });
+    } else if (uri.startsWith('http://') || uri.startsWith('https://')) out.push({ ...base, path: '', size: 0, url: uri });
+    else if (uri.startsWith('file://')) out.push({ ...base, path: decodeURIComponent(uri.slice(7)), size: 0 });
+    else if (uri.startsWith('/')) out.push({ ...base, path: uri, size: 0 });
+  });
+  return out;
+}
+
+const READ_HEADER = /^Read file [^\n]*\n/;
+/** "[Output truncated. Continue reading with offset: 61]" after a part of a file. */
+const READ_FOOTER = /\n\[[^\n\]]*]\s*$/;
+
+/** A read's numbered text as [first line number, text]; null when it is not numbered lines. */
+export function readLines(output: string): [number, string] | null {
+  return NumberedLines.strip(output.replace(READ_HEADER, '').replace(READ_FOOTER, ''));
+}
+
+/**
+ * A finished read's output ("Read file …, lines 1-23" then numbered lines) as the text alone, its first line number
+ * kept: once, when the output arrives, so making the newest reply again on each streaming update parses nothing.
+ */
+function keepReadLines(p: Part) {
+  if (p.toolStatus !== 'SUCCESS' || p.toolImages.length || p.readFirstLine != null || !READ_TOOLS.has(p.toolName.toLowerCase())) return;
+  const r = readLines(p.toolOutput);
+  if (!r) return;
+  p.toolOutput = r[1];
+  p.readFirstLine = r[0];
+  p.readLineCount = r[1].split('\n').length;
+}
+
+const SKILL_TAG = /^\s*<skill_content[^>]*>\s*([\s\S]*?)\s*(?:<\/skill_content>\s*)?$/;
+const BACKGROUND_SUBAGENT = /^The subagent is working in the background \(sessionID: ([^)\s]+)\)/;
+
+/**
+ * A tool's text as the card shows it: a skill's instructions without their `<skill_content>` wrapper; a shell or a
+ * subagent sent to the background says so (instead of OpenCode's instructions to the model about it).
+ */
+export function toolText(name: string, output: string, meta: ToolMeta | null): string {
+  if (name === 'skill') {
+    const m = SKILL_TAG.exec(output);
+    if (m) return m[1];
+  }
+  // a shell sent to the background: the card's own note says so; OpenCode's lines to the model are left out
+  if (meta?.backgroundShell && output.startsWith('Command moved to the background')) return '';
+  if (SUBAGENT_TOOLS.has(name)) {
+    const m = BACKGROUND_SUBAGENT.exec(output);
+    if (m) return `Running in the background (${meta?.childSession ?? m[1]}). Its result comes as its own card when it is done.`;
+  }
+  return output;
+}
+
+function formatWait(ms: number): string {
+  return ms >= 60_000 ? `${Math.floor(ms / 60_000)}m ${Math.floor((ms % 60_000) / 1000)}s` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+/** The file or folder a file tool worked on (a read, an edit, the folder a search or listing ran in). */
+export function toolPath(name: string, input: Json): string | null {
+  const s = (...keys: string[]) => {
+    for (const k of keys) {
+      const v = str(input, k);
+      if (v && v.trim()) return v;
+    }
+    return null;
+  };
+  switch (name.toLowerCase()) {
+    case 'read':
+    case 'view':
+    case 'edit':
+    case 'write':
+    case 'patch':
+    case 'multiedit':
+      return s('filePath', 'path', 'file_path');
+    case 'glob':
+    case 'find':
+    case 'grep':
+    case 'search':
+    case 'list':
+    case 'ls':
+      return s('path');
+    default:
+      return null;
+  }
 }
 
 /** A form's fields as choice questions (question id = the field key). */

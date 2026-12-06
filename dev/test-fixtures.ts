@@ -289,10 +289,111 @@ function agyChecks(all: Loaded[]) {
   check(!names.includes('ephemeral_message') && !/EPHEMERAL/i.test(JSON.stringify(p3t)), 'agy p3: the ephemeral step is hidden');
 }
 
+// OpenCode: the app's OpenCodeNoticesTest / OpenCodeP4Test / OpenCodeToolMetaTest (extra/opencode-*) and its fixtures
+function opencodeChecks(all: Loaded[]) {
+  const byId = (l: Loaded | undefined) => new Map((l ? tools(l) : []).map((c) => [c.id, c]));
+  const replies = (l: Loaded | undefined) => (l ? l.messages.filter((m) => m.role === 'ASSISTANT') : []);
+
+  const n = byName(all, 'extra/opencode-notices');
+  const nt = n ? tools(n) : [];
+  const notices = nt.filter((c) => c.toolType === 'SYSTEM_NOTIFICATION');
+  check(nt.find((c) => c.name === 'subagent')?.subagentConversationId === 'ses_child', 'opencode: a subagent call links to its chat');
+  const bg = notices.find((c) => c.output.includes('ready'));
+  check(bg?.status === 'TERMINATED' && !bg.output.includes('background-result'), 'opencode: a background shell killed by a signal is a stopped notice, its wrapper tag gone', JSON.stringify(bg));
+  check(notices.find((c) => c.output.includes('report'))?.subagentConversationId === 'ses_child', "opencode: the subagent's result notice links to its chat");
+  check(!notices.some((c) => c.output === 'date'), 'opencode: instruction updates stay hidden');
+  check(notices.some((c) => c.command.includes('build → plan')), 'opencode: the agent switch is a notice');
+  check(notices.some((c) => c.output.includes('Connection lost')), 'opencode: a stored retry is a notice');
+  const u = replies(n)[0]?.tokenUsage;
+  check(u?.reasoningTokens === 7, 'opencode: thinking tokens are counted apart', JSON.stringify(u));
+  check(u?.durationMs === 699, "opencode: notices after the reply don't stretch its time (2001 → 2700)", String(u?.durationMs));
+
+  const b = byName(all, 'extra/opencode-background');
+  const bt = b ? tools(b) : [];
+  const shell = bt.find((c) => c.name === 'shell');
+  const so = shell?.output ?? '';
+  check(so.includes('Ran in the background (shell sh_7)') && !so.includes('Still running'), 'opencode: a background shell that ended says it ran in the background', so);
+  check(so.endsWith('── Result when the shell ended ──\nExit code 0\ndone-bg'), "opencode: the background shell's result is on its card", so);
+  check(so.startsWith('Waited 3.5s before it ran') && !so.includes('PID'), 'opencode: the wait before running is noted, the lines meant for the model are not', so);
+  check(bt.find((c) => c.name === 'skill')?.output === '# Skill: image-forensics\nUse it.', 'opencode: a skill shows without its <skill_content> wrapper');
+  const sub = bt.find((c) => c.name === 'subagent')?.output ?? '';
+  check(sub.startsWith('Running in the background (ses_child1)') && !sub.includes('DO NOT'), 'opencode: a background subagent says so', sub);
+
+  const r = byName(all, 'extra/opencode-read');
+  const read = r ? tools(r).find((c) => c.name === 'read') : undefined;
+  check(read?.output === 'x = 1\ny = 2' && read.firstLine === 5 && read.command === 'a.py (lines 5-6)', 'opencode: a read loses its header, footer and line numbers, the range goes on the command', JSON.stringify(read));
+  check(read?.filePath === '/p/a.py', 'opencode: a read has its full path');
+  check((r ? tools(r).find((c) => c.name === 'subagent')?.output : '')?.endsWith("── The subagent's result ──\nnotes.py: 30") === true, "opencode: the subagent's result is on its card");
+
+  const m = byId(byName(all, 'extra/opencode-meta'));
+  const s1 = m.get('s1');
+  check(s1?.status === 'TERMINATED' && s1.output.startsWith('Ended by SIGTERM') && s1.output.includes('Exit code: 143'), 'opencode: a killed shell is stopped and says why', JSON.stringify(s1));
+  check(m.get('s2')?.status === 'SUCCESS' && !!m.get('s2')?.output.includes('Still running in the background (shell sh_abc)'), 'opencode: a background shell says it is still running', JSON.stringify(m.get('s2')));
+  const x1 = m.get('x1');
+  check(x1?.status === 'FAILED' && ['↳ read (completed)', '↳ jarvis.update (error)', 'Error: boom'].every((s) => x1.output.includes(s)), 'opencode: a failed code run is failed and lists its calls', JSON.stringify(x1));
+  check(!!m.get('r1')?.output.includes('Output truncated (full output: /data/tool-output/tool_1)'), 'opencode: a cut output says where the rest is');
+  check(m.get('e1')?.output === '@@ -1,2 +1,2 @@\n keep\n-x = 1\n+x = 2' && !m.get('e1')?.createdFile, "opencode: an edit shows its diff from metadata.files", clip(m.get('e1')?.output));
+  check(!!m.get('e2')?.output.includes('▸ a.py\n@@') && !!m.get('e2')?.output.includes('▸ b.py\n@@ -1 +1 @@\n-b\n+c'), 'opencode: a patch of several files names each file', clip(m.get('e2')?.output));
+  check(m.get('w1')?.createdFile === true && m.get('w1')?.output === '+# S\n+line', 'opencode: a new file shows its lines as added', JSON.stringify(m.get('w1')));
+  const r2 = m.get('r2');
+  check(r2?.images?.length === 1 && r2.images[0].name === 'a.png' && !!r2.images[0].base64 && r2.output === 'Image read successfully', 'opencode: a read picture is on the card', JSON.stringify(r2)?.slice(0, 300));
+
+  const two = replies(byName(all, 'extra/opencode-two-calls'))[0]?.tokenUsage;
+  check(two?.apiCalls?.length === 2 && two.apiCalls[0].cost === 0.01 && two.apiCalls[1].output === 9 && Math.abs((two.costUsd ?? 0) - 0.03) < 1e-9, 'opencode: each step with tokens is one API call of the reply, with its cost', JSON.stringify(two));
+
+  // fixtures
+  const p1 = byId(byName(all, 'opencode/p1-history.json'));
+  check(p1.get('c6')?.toolType === 'GENERATE_IMAGE', 'opencode p1: generate_image is an image card');
+  const p3 = byName(all, 'opencode/p3-history.json');
+  const p3n = p3 ? tools(p3).filter((c) => c.toolType === 'SYSTEM_NOTIFICATION').map((c) => c.command) : [];
+  for (const want of ['Model: sail/ds-v4.1-flash → nano-gpt/deepseek-v4.1-flash', 'Background shell · npm run dev', 'Subagent result · Explore', 'Image generation result', 'Agent: build → plan', 'Retried (attempt 2)'])
+    check(p3n.includes(want), `opencode p3: notice "${want}"`, p3n.join(' | '));
+  check(!p3n.some((c) => c.startsWith('Instructions updated')), 'opencode p3: the instructions notice stays hidden');
+
+  // live events
+  const ev = (t: OpenCodeTranscript, type: string, d: any) => t.apply(type, { sessionID: ID, ...d });
+  {
+    const t = new OpenCodeTranscript(ID);
+    ev(t, 'session.execution.started', {});
+    ev(t, 'session.step.started', { assistantMessageID: 'msg_a' });
+    ev(t, 'session.tool.called', { assistantMessageID: 'msg_a', id: 'r1', name: 'read', input: { path: '/p/a.py', offset: 5, limit: 2 } });
+    ev(t, 'session.tool.success', { assistantMessageID: 'msg_a', id: 'r1', name: 'read', content: [{ type: 'text', text: 'Read file /p/a.py, lines 5-6\n5: x = 1\n6: y = 2' }] });
+    const first = t.toChatMessages(ID).flatMap((x) => x.toolCalls)[0];
+    ev(t, 'session.text.delta', { assistantMessageID: 'msg_a', delta: 'Done' });
+    const again = t.toChatMessages(ID).flatMap((x) => x.toolCalls)[0];
+    check([first, again].every((c) => c?.output === 'x = 1\ny = 2' && c.firstLine === 5 && c.command === 'a.py (lines 5-6)'), 'opencode live: a read loses its line numbers once and stays so while the reply streams', JSON.stringify([first, again]));
+  }
+  {
+    const t = new OpenCodeTranscript(ID);
+    ev(t, 'session.synthetic', { text: '<background-result kind="image">\nfailed\n</background-result>', metadata: { source: 'generate_image', state: 'error' } });
+    ev(t, 'session.model.selected', { model: { id: 'b', providerID: 'p' }, previous: { id: 'a', providerID: 'p' } });
+    const calls = t.toChatMessages(ID).flatMap((x) => x.toolCalls);
+    check(calls.find((c) => c.output.includes('failed'))?.status === 'FAILED', 'opencode live: a failed image job is a failed notice');
+    check(calls.some((c) => c.command.includes('p/a → p/b')), 'opencode live: a model switch is a notice');
+  }
+  {
+    // the result of a shell sent to the background lands on its card, also when a new prompt came in between
+    const t = new OpenCodeTranscript(ID);
+    ev(t, 'session.execution.started', {});
+    ev(t, 'session.step.started', { assistantMessageID: 'msg_a' });
+    ev(t, 'session.tool.called', { assistantMessageID: 'msg_a', id: 'b1', name: 'shell', input: { command: 'sleep 5 && echo hi' } });
+    ev(t, 'session.tool.success', { assistantMessageID: 'msg_a', id: 'b1', name: 'shell', content: [{ type: 'text', text: 'Command moved to the background (shell ID: sh_9)' }], metadata: { shellID: 'sh_9', status: 'running' } });
+    ev(t, 'session.execution.succeeded', {});
+    t.addLocalPrompt('u2', 'next', []);
+    // made (and cached) as an older reply before the result comes
+    const before = t.toChatMessages(ID).flatMap((x) => x.toolCalls).find((c) => c.name === 'shell');
+    ev(t, 'session.synthetic', { description: 'sleep 5', text: '<background-result kind="shell">\nhi\n</background-result>', metadata: { source: 'shell', shellID: 'sh_9', state: 'completed', exit: 0 } });
+    const after = t.toChatMessages(ID).flatMap((x) => x.toolCalls).find((c) => c.name === 'shell');
+    check(!!before?.output.includes('Still running in the background (shell sh_9)'), 'opencode live: a shell sent to the background says it still runs', before?.output);
+    check(!!after?.output.includes('Ran in the background (shell sh_9)') && !!after?.output.endsWith('── Result when the shell ended ──\nExit code 0\nhi'), 'opencode live: its result reaches its card after a new prompt (the cached reply is made anew)', after?.output);
+  }
+}
+
 function runChecks(all: Loaded[]) {
   console.log('\n── checks');
   claudeChecks(all);
   agyChecks(all);
+  opencodeChecks(all);
   for (const l of all) {
     // a saved (finished) chat has nothing running: interrupted / invalid / failed steps end, they do not spin
     if (l.note.includes('live stream')) continue;
@@ -444,6 +545,101 @@ const extraClaude: { name: string; lines: any[] }[] = [
 ];
 for (const x of extraClaude) {
   const l = loadClaude(x.name, x.lines.map((o) => JSON.stringify(o)).join('\n'));
+  loaded.push(l);
+  print(l);
+}
+// OpenCode cases from the app's unit tests (stored messages)
+const oUser = (id: string, created: number, text = 'go') => ({ id, type: 'user', time: { created }, text });
+const oTool = (id: string, name: string, status: string, input: any, content: any[], metadata: any, time: any = { created: 1000, ran: 1010, completed: 1500 }) => ({
+  type: 'tool',
+  id,
+  name,
+  state: { status, input, content, metadata },
+  time,
+});
+const oText = (text: string) => ({ type: 'text', text });
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const PATCH = 'Index: a.py\n===\n--- a.py\n+++ a.py\n@@ -1,2 +1,2 @@\n keep\n-x = 1\n+x = 2\n';
+const extraOpenCode: { name: string; items: any[] }[] = [
+  {
+    name: 'extra/opencode-notices',
+    items: [
+      oUser('msg_u1', 2000),
+      { id: 'msg_a1', type: 'assistant', time: { created: 2001, completed: 2700 }, tokens: { input: 10, output: 4, reasoning: 7, cache: { read: 0, write: 0 } }, content: [oTool('sa1', 'subagent', 'completed', { description: 'Explore' }, [], { sessionID: 'ses_child', status: 'running' })] },
+      { id: 'msg_syn1', type: 'synthetic', time: { created: 3000 }, description: 'npm run dev', metadata: { source: 'shell', shellID: 'sh_1', state: 'completed', signal: 'SIGTERM' }, text: '<background-result kind="shell" id="sh_1" state="completed">\nready\n</background-result>' },
+      { id: 'msg_syn2', type: 'synthetic', time: { created: 3100 }, metadata: { source: 'subagent', childID: 'ses_child', agent: 'Explore', state: 'completed' }, text: '<background-result kind="subagent">\nreport\n</background-result>' },
+      { id: 'msg_sys', type: 'system', time: { created: 3200 }, metadata: { notice: 'instructions' }, text: 'date', description: 'Instructions updated' },
+      { id: 'msg_as', type: 'agent-switched', time: { created: 3300 }, agent: 'plan', previous: 'build' },
+      oUser('msg_u2', 4000, 'again'),
+      { id: 'msg_a2', type: 'assistant', time: { created: 4001, completed: 4500 }, retry: { attempt: 2, error: { message: 'Connection lost' } }, content: [oText('ok')] },
+    ],
+  },
+  {
+    name: 'extra/opencode-background',
+    items: [
+      oUser('msg_u1', 2000),
+      {
+        id: 'msg_a1',
+        type: 'assistant',
+        time: { created: 2001, completed: 9000 },
+        content: [
+          oTool('b1', 'shell', 'completed', { command: 'sleep 20 && echo done-bg' }, [oText('Command moved to the background (shell ID: sh_7)\nPID: 1\nYou will be notified automatically when the command finishes.')], { shellID: 'sh_7', status: 'running' }, { created: 2100, ran: 5600, completed: 5700 }),
+          oTool('sk1', 'skill', 'completed', { id: 'image-forensics' }, [oText('<skill_content name="image-forensics">\n# Skill: image-forensics\nUse it.\n</skill_content>')], undefined, {}),
+          oTool('sa1', 'subagent', 'completed', { description: 'Count lines' }, [oText('The subagent is working in the background (sessionID: ses_child1). You will receive a message.\nDO NOT sleep, poll, proactively check on its progress.')], { sessionID: 'ses_child1', status: 'running' }, {}),
+        ],
+      },
+      { id: 'msg_syn1', type: 'synthetic', time: { created: 30000 }, description: 'sleep 20', metadata: { source: 'shell', shellID: 'sh_7', state: 'completed', exit: 0 }, text: '<background-result kind="shell" id="sh_7" state="completed">\ndone-bg\n</background-result>' },
+    ],
+  },
+  {
+    name: 'extra/opencode-read',
+    items: [
+      oUser('msg_u1', 2000),
+      {
+        id: 'msg_a1',
+        type: 'assistant',
+        time: { created: 2001, completed: 9000 },
+        tokens: { input: 10, output: 4, reasoning: 0, cache: { read: 0, write: 0 } },
+        content: [
+          oTool('r1', 'read', 'completed', { path: '/p/a.py', offset: 5, limit: 2 }, [oText('Read file /p/a.py, lines 5-6\n5: x = 1\n6: y = 2\n[Output truncated. Continue reading with offset: 7]')], undefined, {}),
+          oTool('sa1', 'subagent', 'completed', { description: 'Count' }, [], { sessionID: 'ses_c', status: 'running' }, {}),
+        ],
+      },
+      { id: 'msg_syn', type: 'synthetic', time: { created: 9500 }, metadata: { source: 'subagent', childID: 'ses_c', agent: 'Explore', state: 'completed' }, text: '<background-result kind="subagent">\nnotes.py: 30\n</background-result>' },
+    ],
+  },
+  {
+    name: 'extra/opencode-meta',
+    items: [
+      oUser('msg_u1', 1000),
+      {
+        id: 'msg_a1',
+        type: 'assistant',
+        time: { created: 1001, completed: 2000 },
+        content: [
+          oTool('s1', 'shell', 'completed', { command: 'sleep 9' }, [oText('Exit code: 143 (SIGTERM)')], { status: 'completed', signal: 'SIGTERM' }),
+          oTool('s2', 'shell', 'completed', { command: 'serve' }, [], { status: 'running', shellID: 'sh_abc', truncated: false }),
+          oTool('x1', 'execute', 'completed', { code: 'x' }, [oText('Error: boom')], { toolCalls: [{ tool: 'read', status: 'completed' }, { tool: 'jarvis.update', status: 'error' }], error: true }),
+          oTool('r1', 'read', 'completed', { filePath: '/tmp/a.html' }, [oText('1: <html>')], { truncated: true, outputPath: '/data/tool-output/tool_1' }),
+          oTool('e1', 'edit', 'completed', { path: '/tmp/a.py' }, [oText('Edited a.py (1 replacement)')], { files: [{ file: 'a.py', patch: PATCH }] }),
+          oTool('e2', 'apply_patch', 'completed', { patchText: 'x' }, [oText('ok')], { files: [{ file: 'a.py', patch: PATCH }, { file: 'b.py', patch: '@@ -1 +1 @@\n-b\n+c\n' }] }),
+          oTool('w1', 'write', 'completed', { path: '/tmp/S.md', content: '# S\nline\n' }, [oText('Created file successfully: S.md')], {}),
+          oTool('r2', 'read', 'completed', { filePath: '/tmp/a.png' }, [oText('Image read successfully'), { type: 'file', uri: `data:image/png;base64,${PNG}`, mime: 'image/png', name: '/tmp/a.png' }], { truncated: false }),
+        ],
+      },
+    ],
+  },
+  {
+    name: 'extra/opencode-two-calls',
+    items: [
+      oUser('msg_u1', 1000),
+      { id: 'msg_a1', type: 'assistant', time: { created: 1001, completed: 1400 }, tokens: { input: 100, output: 5, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0.01, content: [oTool('l1', 'list', 'completed', { path: '/p' }, [oText('a.py')], undefined, {})] },
+      { id: 'msg_a2', type: 'assistant', time: { created: 1401, completed: 2000 }, tokens: { input: 20, output: 6, reasoning: 3, cache: { read: 100, write: 0 } }, cost: 0.02, content: [oText('Done.')] },
+    ],
+  },
+];
+for (const x of extraOpenCode) {
+  const l = loadOpenCode(x.name, x.items);
   loaded.push(l);
   print(l);
 }
