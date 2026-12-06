@@ -11,8 +11,9 @@ import { createEffect, createMemo, createRoot, createSignal, on, onCleanup, onMo
 import { Portal } from 'solid-js/web';
 import { host } from '../host';
 import { uiPrefs } from '../theme';
-import { LOCAL_PETS, openSettings, setUiPref } from '../state/settings';
-import { awaitingReply, firstRun, state } from '../state/store';
+import { closeSettings, LOCAL_PETS, openSettings, setUiPref } from '../state/settings';
+import { awaitingReply, firstRun, openConversation, state } from '../state/store';
+import { bestChatToOpen, glanceChats, PetGlanceCard, titledChats } from './PetGlance';
 import { MAX_PARTICLES, PetLoop, PetSim, type PetTuning } from '../pets/sim';
 import type { PetArt } from '../pets/art';
 import { drawPet } from '../pets/artDraw';
@@ -34,7 +35,7 @@ import {
   type PetLook,
   type PetSettings,
 } from '../pets/kinds';
-import { T } from '../pets/texts';
+import { fmt, T } from '../pets/texts';
 import { nextFrame } from '../ui/primitives';
 import { MSwitch } from './Settings';
 import '../styles/gemmy.css';
@@ -259,9 +260,16 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
   const PAD = 6;
   const anchor = (el: HTMLElement, w: number, h: number) => {
     const px = Math.round(Math.min(Math.max(sim.x - w / 2, PAD), Math.max(PAD, sim.boundsW - w - PAD)));
+    let px2 = px;
     let py = Math.round(sim.y - sim.r * 1.8 - h);
     if (py < PAD) py = Math.round(sim.y + sim.r * 1.45);
-    el.style.transform = `translate(${px}px, ${py}px)`;
+    if (py + h > sim.boundsH - PAD) {
+      // the glance is taller than the room above or below the pet: beside it (the side with more room), in the view
+      py = Math.round(Math.max(PAD, Math.min(sim.y - h / 2, sim.boundsH - h - PAD)));
+      const gap = sim.r * 1.6;
+      px2 = Math.round(sim.x > sim.boundsW / 2 ? Math.max(PAD, sim.x - gap - w) : Math.min(sim.boundsW - w - PAD, sim.x + gap));
+    }
+    el.style.transform = `translate(${px2}px, ${py}px)`;
   };
 
   const draw = () => {
@@ -292,12 +300,12 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
       bubbleH = bubbleBox.offsetHeight;
     }
     setSpeechOn(sim.speechVisible);
-    if (sim.menuOpen && !menuOn()) {
-      setMenuEver(true);
+    if (sim.menuOpen && !menuOn()) setMenuEver(true);
+    setMenuOn(sim.menuOpen);
+    if (sim.menuOpen) {
       menuW = menuBox.offsetWidth;
       menuH = menuBox.offsetHeight;
     }
-    setMenuOn(sim.menuOpen);
     anchor(bubbleBox, bubbleW, bubbleH);
     anchor(menuBox, menuW, menuH);
     if (sim.hideRequested && hideTimer === undefined)
@@ -331,6 +339,52 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
   // the chat on screen started or stopped (switching to another chat is not a finished turn: no cheering)
   createEffect(on([props.working, () => state.chat.conversationId], ([w, id], prev) => sim.setAgentWorking(w, !prev || prev[1] === id)));
 
+  // ---- other chats (PetAttentionEffects + AgentNotifier's pet cues): a badge while some wait for the user, a
+  // reaction when one (not the one on screen) needs them, finishes or fails; the glance on long-press
+  const glance = createMemo(() => glanceChats(titledChats()));
+  createEffect(() => {
+    settingsNow().agentReact; // the badge goes when the pet stops reacting to the agent
+    sim.setWaiting(titledChats().filter((g) => g.chat.waiting.length).length);
+  });
+  const startedAt = Date.now();
+  const announced = new Set<string>();
+  const endSeen = new Map<string, number>();
+  const onScreen = (id: string) => !document.hidden && state.chat.conversationId === id;
+  const shortTitle = (t: string) => (t.length <= 26 ? t : `${t.slice(0, 25).trimEnd()}…`);
+  createEffect(
+    on(titledChats, (list) => {
+      const live = new Set<string>();
+      for (const { chat: c, title } of list) {
+        const fresh = c.waiting.filter((w) => {
+          const k = `${c.id}\0${w.id}`;
+          live.add(k);
+          if (announced.has(k)) return false;
+          announced.add(k);
+          return true;
+        });
+        if (fresh.length && fresh[0].since >= startedAt && !onScreen(c.id)) {
+          const t = shortTitle(title);
+          sim.onChatNeedsYou(sim.lines.waiting(t, fmt(T.attention.pet.needsYouValue, { value: t })));
+        }
+        if ((c.state === 'done' || c.state === 'error') && c.ended >= startedAt && endSeen.get(c.id) !== c.ended) {
+          endSeen.set(c.id, c.ended);
+          if (!onScreen(c.id)) {
+            if (c.state === 'error') sim.onChatFailed(sim.lines.failed(T.attention.pet.chatFailed));
+            else sim.onChatDone();
+          }
+        }
+      }
+      for (const k of [...announced]) if (!live.has(k)) announced.delete(k);
+      for (const id of [...endSeen.keys()]) if (!list.some((g) => g.chat.id === id)) endSeen.delete(id);
+    }),
+  );
+  /** Opens a chat from the pet (a little hop first, the settings screen out of the way). */
+  const openFromPet = (id: string) => {
+    sim.onOpenChat();
+    closeSettings();
+    openConversation(id);
+  };
+
   // fling velocity: the positions of the last 100 ms (the app adds the clamped sim position to a VelocityTracker)
   const samples: { t: number; x: number; y: number }[] = [];
 
@@ -358,8 +412,14 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
     const unbind = bindGestures(body, {
       onPress: (x) => sim.onPress(x < body.getBoundingClientRect().left + body.offsetWidth / 2 ? -1 : 1),
       onTap: () => sim.onTap(),
-      onDoubleTap: () => sim.onDoubleTap(),
-      onLongPress: () => sim.onLongPress(),
+      // a chat waits for the user: it opens (the longest waiting); else a spin
+      onDoubleTap: () => {
+        const best = bestChatToOpen(titledChats());
+        if (best && best.chat.id !== state.chat.conversationId) openFromPet(best.chat.id);
+        else sim.onDoubleTap();
+      },
+      // the glance has more to read: open longer (the app's GLANCE_S)
+      onLongPress: () => sim.onLongPress(glance().length ? 12 : 6),
       onDragStart: () => {
         samples.length = 0;
         body.classList.add('held');
@@ -423,12 +483,29 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
           {speech()}
         </div>
       </div>
-      <div class="gemmy-anchor" ref={menuBox}>
+      <div class="gemmy-anchor pet-menu-anchor" ref={menuBox}>
         <div
-          class="gemmy-pop gemmy-menu"
+          class="gemmy-pop pet-menu-stack"
           classList={{ in: menuOn(), out: !menuOn() && menuEver() }}
-          onPointerMove={() => menuOn() && sim.keepMenuOpen(4)}
+          onPointerMove={() => menuOn() && sim.keepMenuOpen(glance().length ? 8 : 4)}
         >
+          {/* the chats that wait or work (PetGlancePanel), above the pet's own menu */}
+          <Show when={menuOn() && glance().length > 0}>
+            <PetGlanceCard
+              list={glance()}
+              onTouch={() => sim.keepMenuOpen(12)}
+              onAnswer={(c, item, action, answer) => {
+                sim.keepMenuOpen(12);
+                host.send({ type: 'attentionAnswer', agent: c.agent, chatId: c.id, itemId: item.id, action, answer });
+              }}
+              onOpen={(c) => openFromPet(c.id)}
+              onStop={(c) => {
+                sim.keepMenuOpen(12);
+                host.send({ type: 'attentionStop', agent: c.agent, chatId: c.id });
+              }}
+            />
+          </Show>
+          <div class="gemmy-menu">
           <div class="gemmy-menu-row">
             <MenuChip on={menuOn()} emoji="💃" label={T.floatingMascot.dance} onClick={menuPick(() => sim.dance())} />
             <MenuChip on={menuOn()} emoji={menuLabels().specialEmoji} label={menuLabels().specialLabel} onClick={menuPick(() => sim.special())} />
@@ -446,6 +523,7 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
               })}
             />
             <MenuChip on={menuOn()} emoji="👋" label="Hide" onClick={menuPick(() => sim.hide())} />
+          </div>
           </div>
         </div>
       </div>

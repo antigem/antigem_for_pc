@@ -29,6 +29,7 @@ import type {
   SlashCommandView,
   ViewToHost,
   WorkspaceFolder,
+  AttentionChatView,
 } from '@shared/protocol';
 import { host } from '../host';
 import { patchUiPrefs, setThemeSurface, setUiPrefsSignal, uiPrefs } from '../theme';
@@ -179,6 +180,9 @@ export const [incomingAttachments, setIncomingAttachments] = createSignal<{ list
 export const [focusTick, setFocusTick] = createSignal(0);
 /** The last chip details card from the host (the controls strip shows it anchored to its chip). */
 export const [chipDetails, setChipDetails] = createSignal<ChipDetailsView | null>(null, { equals: false });
+
+/** What every chat needs the user for (the host's attention feed): the pet's badge, reactions and glance. */
+export const [attentionChats, setAttentionChats] = createSignal<AttentionChatView[]>([]);
 
 export const send = (msg: ViewToHost) => host.send(msg);
 
@@ -379,6 +383,9 @@ function onHostMessage(msg: HostToView) {
       break;
     case 'chipDetails':
       setChipDetails(msg.details);
+      break;
+    case 'attention':
+      setAttentionChats(msg.chats);
       break;
   }
 }

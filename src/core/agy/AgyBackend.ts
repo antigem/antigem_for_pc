@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AiModel, ChatAttachment, ChatMessage, Conversation, QueuedMessage, ToolCall } from '../../../shared/model';
-import type { AgentStatus, ApprovalChoiceView, ApprovalView, ChipDetailsView, ControlChipView, DetailTone, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
+import type { AgentStatus, ApprovalChoiceView, ApprovalView, AttentionChatView, AttentionItemView, ChipDetailsView, ControlChipView, DetailTone, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
 import { compactTokens, usageTone } from '../claude/protocol';
 import type { AgentBackend, BackendChange, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
 import { AGY_CREW_SERVER, softPreamble } from '../crew/engines/agy';
@@ -535,6 +535,56 @@ const SCOPES: Record<string, string> = {
   global: 'PERMISSION_SCOPE_GLOBAL',
 };
 
+/** The HandleCascadeUserInteraction answer to waiting step [step] (its interaction kind decides the shape). */
+function interactionFor(step: any, stepIndex: number, trajectoryId: string, allow: boolean, scope: string, denyText: string): Record<string, unknown> {
+  const type = interactionTypeOf(step);
+  const ri = step?.requested_interaction ?? {};
+  const interaction: Record<string, unknown> = { trajectory_id: trajectoryId, step_index: stepIndex };
+  switch (type) {
+    case 'permission':
+      interaction.permission = { allow, scope, user_deny_instruction: allow ? '' : denyText };
+      break;
+    case 'file_permission':
+      interaction.file_permission = { allow, scope, absolute_path_uri: ri.file_permission?.absolute_path_uri ?? '' };
+      break;
+    case 'deploy':
+      interaction.deploy = { cancel: !allow };
+      break;
+    case 'elicitation':
+      interaction.elicitation = { action: allow ? 'accept' : 'decline', content_json: '' };
+      break;
+    case 'run_command': {
+      const cmd = step?.run_command?.proposed_command_line || step?.run_command?.command_line || '';
+      interaction.run_command = { confirm: allow, proposed_command_line: cmd, submitted_command_line: cmd };
+      break;
+    }
+    default:
+      // mcp, read_url_content, browser_action, approval_interaction and the other confirm-only kinds
+      interaction[type] = { confirm: allow };
+  }
+  return interaction;
+}
+
+/** A waiting step of the summaries stream as the pet's glance shows it (the app's AttentionHub.agyItem). */
+function agyAttentionItem(step: any, index: number): AttentionItemView {
+  const meta = step?.metadata;
+  const name: string = meta?.tool_call?.name ?? '';
+  const run = step?.run_command;
+  const question = !!step?.ask_question || !!step?.requested_interaction?.ask_question;
+  const mcp = !!step?.mcp_tool || name.startsWith('mcp_') || name === 'call_mcp_tool';
+  const text: string = run?.command_line?.trim() || run?.proposed_command_line?.trim() || meta?.tool_summary?.trim() || name;
+  return {
+    id: String(index),
+    kind: question ? 'question' : 'approval',
+    tool: mcp ? 'mcp' : run ? 'run_command' : name,
+    text: (text.split('\n')[0] ?? '').slice(0, 300),
+    detail: '',
+    options: [],
+    since: Date.now(),
+    answerable: !question,
+  };
+}
+
 const ALWAYS_CHOICES: ApprovalChoiceView[] = [
   { id: 'conversation', label: 'For this conversation', description: "Don't ask again in this chat" },
   { id: 'project', label: 'In this workspace', description: "Don't ask again in this project" },
@@ -664,6 +714,13 @@ export class AgyBackend implements AgentBackend {
   private rawAnnotations = new Map<string, Uint8Array>();
   /** Per chat, from the summaries: the hub's summary text and background work. */
   private summaryInfo = new Map<string, { summary: string; backgroundTasks: number; subagents: boolean }>();
+  /** The pet's attention feed for Antigravity chats (the app's AttentionHub.onAgySummary): working / waiting / done. */
+  private attn = new Map<string, AttentionChatView>();
+  /** Each waiting step as the summaries stream sent it, to answer it without opening the chat; and its trajectory. */
+  private attnSteps = new Map<string, { trajectoryId: string; steps: Map<string, any> }>();
+  private attnEnd = new Map<string, NodeJS.Timeout>();
+  /** The host's AttentionFeed listens here. */
+  attentionChanged: (() => void) | null = null;
   /** Text of chats opened in this run (drawer deep search), newest last. */
   private textIndex = new Map<string, string>();
 
@@ -1096,6 +1153,7 @@ export class AgyBackend implements AgentBackend {
       this.convs.delete(id);
       this.rawAnnotations.delete(id);
       this.summaryInfo.delete(id);
+      this.forgetAttention(id);
     }
     for (const [cid, s] of Object.entries<any>(resp.updates ?? {})) {
       const annTitle = s.annotations?.title?.trim() ? s.annotations.title : null;
@@ -1134,6 +1192,7 @@ export class AgyBackend implements AgentBackend {
         archived: s.annotations?.archived === true,
         cloudProjectId: s.cloud ? (meta?.project_id ?? '') : null,
       });
+      this.onAttentionSummary(cid, s);
       const sess = this.sessions.get(cid);
       if (sess) {
         sess.knownOnHub = true;
@@ -2113,6 +2172,91 @@ export class AgyBackend implements AgentBackend {
     return [steps[0], index > 0 ? steps[index] : undefined].filter((x) => x != null);
   }
 
+  // ---------- attention (the pet's badge and glance; the app's AttentionHub, Antigravity part) ----------
+
+  /** Every Antigravity chat that works, waits or finished while followed. */
+  attentionChats(): AttentionChatView[] {
+    return [...this.attn.values()];
+  }
+
+  private forgetAttention(id: string) {
+    clearTimeout(this.attnEnd.get(id));
+    this.attnEnd.delete(id);
+    this.attnSteps.delete(id);
+    if (this.attn.delete(id)) this.attentionChanged?.();
+  }
+
+  /** One chat of the summaries stream. Idle chats nobody waits on cost one map read. */
+  private onAttentionSummary(cid: string, s: any) {
+    const running = s.status === 'CASCADE_RUN_STATUS_RUNNING' || s.not_fully_idle === true;
+    const waitingSteps: any[] = (s.waiting_steps ?? []).filter((w: any) => w?.step);
+    const cur = this.attn.get(cid);
+    if (!running && !waitingSteps.length && !cur) return;
+    const now = Date.now();
+    const found = waitingSteps.map((w) => agyAttentionItem(w.step, Number(w.step_index ?? 0)));
+    // an item keeps the time it started waiting (the stream repeats it with every update)
+    const waiting = found.map((w) => ({ ...w, since: cur?.waiting.find((x) => x.id === w.id)?.since ?? now }));
+    const boundary = s.latest_task_boundary_step?.step?.task_boundary;
+    const stepText = (boundary?.task_status?.trim() || boundary?.task_name || '').trim();
+    if (running || waiting.length) {
+      clearTimeout(this.attnEnd.get(cid));
+      this.attnEnd.delete(cid);
+      this.attnSteps.set(cid, { trajectoryId: s.trajectory_id ?? '', steps: new Map(waitingSteps.map((w) => [String(Number(w.step_index ?? 0)), w.step])) });
+      const working = cur?.state === 'working';
+      const next: AttentionChatView = {
+        agent: 'AGY',
+        id: cid,
+        state: 'working',
+        step: stepText ? { kind: 'plan', text: stepText } : working ? (cur?.step ?? null) : null,
+        waiting,
+        started: working ? cur!.started : now,
+        ended: 0,
+        final: '',
+        error: '',
+      };
+      if (JSON.stringify(next) !== JSON.stringify(cur)) {
+        this.attn.set(cid, next);
+        this.attentionChanged?.();
+      }
+    } else if (cur && (cur.state === 'working' || cur.waiting.length) && !this.attnEnd.has(cid)) {
+      // the running flag can blink off between steps: finished only when it stays off
+      this.attnEnd.set(
+        cid,
+        setTimeout(() => {
+          this.attnEnd.delete(cid);
+          const c = this.attn.get(cid);
+          if (!c) return;
+          this.attnSteps.delete(cid);
+          this.attn.set(cid, { ...c, state: 'done', step: null, waiting: [], ended: Date.now() });
+          this.attentionChanged?.();
+        }, 1500),
+      );
+    }
+  }
+
+  /**
+   * Approves or denies a waiting step from the pet's glance, the chat open or not (the app's AttentionHub.answer for
+   * Antigravity). An open chat answers through its own card, so it updates at once.
+   */
+  async answerWaiting(cid: string, itemId: string, allow: boolean): Promise<void> {
+    const item = this.attn.get(cid)?.waiting.find((w) => w.id === itemId);
+    const raw = this.attnSteps.get(cid);
+    const step = raw?.steps.get(itemId);
+    if (!item || !raw || !step) throw new Error('This request is no longer waiting.');
+    if (item.kind !== 'approval') throw new Error('Open the chat to answer this question.');
+    const s = this.sessions.get(cid);
+    if (s?.engine.activeStep(Number(itemId))) return this.approval(cid, itemId, undefined, !allow);
+    const stepIndex = Number(itemId);
+    const interaction = interactionFor(step, stepIndex, raw.trajectoryId, allow, SCOPES.once, 'User rejected this command.');
+    await this.call('HandleCascadeUserInteraction', { cascade_id: cid, interaction });
+    // shown as answered at once (the stream says the same a moment later)
+    const c = this.attn.get(cid);
+    if (c) {
+      this.attn.set(cid, { ...c, waiting: c.waiting.filter((w) => w.id !== itemId) });
+      this.attentionChanged?.();
+    }
+  }
+
   // ---------- approvals & questions ----------
 
   async approval(conversationId: string, key: string, choiceId: string | undefined, deny: boolean, feedback?: string) {
@@ -2120,8 +2264,6 @@ export class AgyBackend implements AgentBackend {
     const stepIndex = Number(key);
     if (!Number.isFinite(stepIndex)) return;
     const step = s.engine.activeStep(stepIndex);
-    const type = interactionTypeOf(step);
-    const ri = step?.requested_interaction ?? {};
     const trajectoryId = s.engine.trajectoryId;
     const allow = !deny;
     const denyText = feedback?.trim() || 'User rejected this command.';
@@ -2129,29 +2271,7 @@ export class AgyBackend implements AgentBackend {
     s.engine.markStepResponded(stepIndex);
     s.engine.optimisticUpdateStepStatus(stepIndex, allow ? 'RUNNING' : 'CANCELED', allow ? undefined : denyText);
     s.scheduleEmit();
-    const interaction: Record<string, unknown> = { trajectory_id: trajectoryId, step_index: stepIndex };
-    switch (type) {
-      case 'permission':
-        interaction.permission = { allow, scope, user_deny_instruction: allow ? '' : denyText };
-        break;
-      case 'file_permission':
-        interaction.file_permission = { allow, scope, absolute_path_uri: ri.file_permission?.absolute_path_uri ?? '' };
-        break;
-      case 'deploy':
-        interaction.deploy = { cancel: !allow };
-        break;
-      case 'elicitation':
-        interaction.elicitation = { action: allow ? 'accept' : 'decline', content_json: '' };
-        break;
-      case 'run_command': {
-        const cmd = step?.run_command?.proposed_command_line || step?.run_command?.command_line || '';
-        interaction.run_command = { confirm: allow, proposed_command_line: cmd, submitted_command_line: cmd };
-        break;
-      }
-      default:
-        // mcp, read_url_content, browser_action, approval_interaction and the other confirm-only kinds
-        interaction[type] = { confirm: allow };
-    }
+    const interaction = interactionFor(step, stepIndex, trajectoryId, allow, scope, denyText);
     try {
       await this.call('HandleCascadeUserInteraction', { cascade_id: conversationId, interaction });
     } catch (e) {

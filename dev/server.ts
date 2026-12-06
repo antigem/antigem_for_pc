@@ -163,6 +163,7 @@ const host = new AppHost(
   log,
   kv,
 );
+host.attachAttention(bridge);
 // Interactive Apps, local videos and YouTube embeds (the browser tab has no CSP: any port works)
 const preview = new PreviewServer(log);
 void preview.start().then(() => (host.preview = preview));

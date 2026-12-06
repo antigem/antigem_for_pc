@@ -1271,12 +1271,56 @@ export type HostToView =
   | { type: 'crewDm'; agent: AgentKind; tag: CrewChatTag; modelId: string | null }
   // ---- chip details
   /** Answer to setControl {value: 'details'} when the agent describes the chip (see ChipDetailsView). */
-  | { type: 'chipDetails'; details: ChipDetailsView };
+  | { type: 'chipDetails'; details: ChipDetailsView }
+  // ---- attention (the pet's badge, reactions and glance; never a notification)
+  /** Every chat that works, waits for the user or finished lately (the app's AttentionHub), again on each change. */
+  | { type: 'attention'; chats: AttentionChatView[] };
+
+/**
+ * One thing a chat waits for (the app's AttentionHub.Item): an approval, a question or a plan review. `options`: a
+ * simple question's answers (empty: answered in the chat).
+ */
+export interface AttentionItemView {
+  id: string;
+  kind: 'approval' | 'question' | 'plan';
+  tool: string;
+  /** The command, file, address or question. */
+  text: string;
+  detail: string;
+  options: string[];
+  /** When it started waiting (ms). */
+  since: number;
+  /** It can be answered from the glance (approve / deny, or a simple question's option); else "Answer it in the chat". */
+  answerable: boolean;
+}
+
+/**
+ * What a chat needs the user for without opening it (the app's AttentionHub.ChatState): working, waiting, finished or
+ * failed, the step it is on. Claude / Codex / OpenCode come from the bridge's attention feed, Antigravity from its
+ * chat-list stream. The view takes the title from its chat list (a chat not in it, e.g. Jarvis', is ignored).
+ */
+export interface AttentionChatView {
+  agent: AgentKind;
+  id: string;
+  state: 'working' | 'done' | 'error' | 'stopped';
+  /** What it does now; kind: run, read, edit, search, web, agent, plan, tool. */
+  step: { kind: string; text: string } | null;
+  waiting: AttentionItemView[];
+  started: number;
+  ended: number;
+  /** The start of the last answer (finished chats). */
+  final: string;
+  error: string;
+}
 
 export type ConversationAction = 'delete' | 'fork' | 'rename' | 'archive' | 'unarchive' | 'copyId' | 'openInEditor';
 
 export type ViewToHost =
   | { type: 'ready' }
+  /** The pet's glance: approve / deny a waiting item, or pick a simple question's answer. */
+  | { type: 'attentionAnswer'; agent: AgentKind; chatId: string; itemId: string; action: 'approve' | 'deny' | 'answer'; answer?: string }
+  /** The pet's glance: stop a working chat (open or not). */
+  | { type: 'attentionStop'; agent: AgentKind; chatId: string }
   /** This view now shows conversation `id` (null = an empty new-chat screen for `agent`). */
   | { type: 'openConversation'; id: string | null; agent?: AgentKind }
   | {

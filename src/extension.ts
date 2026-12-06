@@ -495,6 +495,8 @@ export function activate(context: vscode.ExtensionContext) {
     log,
     kv,
   );
+  // the pet's badge, reactions and glance (the bridge's attention feed + Antigravity's chat list)
+  host.attachAttention(bridge);
   void previewReady.then(() => {
     if (host && preview.port) host.preview = preview;
   });

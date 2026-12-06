@@ -4,7 +4,7 @@
 // output, a diff) → a pending approval → a question → a queued message → final reply with token usage.
 // URL options: ?mock&view=panel (editor tab layout) · &empty (start on a new chat) · &theme=light|dark · &fast
 import type { AgentKind, AiModel, ArtifactSnapshot, ChatAttachment, ChatMessage, Conversation, QueuedMessage, ToolCall } from '@shared/model';
-import type { AgentStatus, ApprovalView, ChatPatch, ChipDetailsView, ControlChipView, HostToView, JarvisState, ModelsState, NoteView, QuestionView, SlashCommandView, ViewToHost } from '@shared/protocol';
+import type { AgentStatus, ApprovalView, AttentionChatView, ChatPatch, ChipDetailsView, ControlChipView, HostToView, JarvisState, ModelsState, NoteView, QuestionView, SlashCommandView, ViewToHost } from '@shared/protocol';
 import { createMockSettings } from './mockSettings';
 import { createMockGroups } from './mockGroups';
 import { createMockCrew } from './mockCrew';
@@ -108,6 +108,8 @@ const ARTIFACTS: ArtifactSnapshot[] = [
 // ---------------------------------------------------------------- controls strips (per chat, and per agent for new chats)
 
 type Ctl = Record<string, string>;
+/** ?attention: the attention feed the mock sends (the pet's badge and glance). */
+let mockAttention: AttentionChatView[] = [];
 const CTL_DEFAULTS: Record<AgentKind, Ctl> = {
   CLAUDE: { mode: 'auto', effort: '', thinking: 'on' },
   CODEX: { plan: 'off', reasoning: 'medium', approvals: 'auto' },
@@ -1036,6 +1038,25 @@ export function startMock(post: Post): (m: ViewToHost) => void {
           defaultAgent: 'CLAUDE',
           firstRun: params.has('firstrun'),
         });
+        // ?attention: other chats that wait, work and finished (the pet's badge, glance and reactions)
+        if (params.has('attention')) {
+          const t = Date.now();
+          mockAttention = [
+            { agent: 'CODEX', id: 'codex-ci', state: 'working', step: null, waiting: [{ id: 'w1', kind: 'approval', tool: 'execCommandApproval', text: 'git push --force-with-lease origin fix/arm64', detail: 'Codex wants to update the remote branch', options: [], since: t - 95_000, answerable: true }], started: t - 6 * MIN, ended: 0, final: '', error: '' },
+            { agent: 'CLAUDE', id: 'claude-zsh', state: 'working', step: null, waiting: [{ id: 'q1', kind: 'question', tool: 'AskUserQuestion', text: 'Lazy-load nvm or drop it?', detail: '', options: ['Lazy-load', 'Drop it'], since: t - 30_000, answerable: true }], started: t - 2 * MIN, ended: 0, final: '', error: '' },
+            { agent: 'CLAUDE', id: 'claude-css', state: 'working', step: { kind: 'edit', text: 'src/styles/card.css' }, waiting: [], started: t - 4 * MIN, ended: 0, final: '', error: '' },
+            { agent: 'CODEX', id: 'codex-sql', state: 'done', step: null, waiting: [], started: t - 20 * MIN, ended: t - 8 * MIN, final: 'The orders query now uses the (customer_id, created_at) index: 1.8 s → 40 ms.', error: '' },
+          ];
+          setTimeout(() => post({ type: 'attention', chats: mockAttention }), 300);
+          // a minute later one more needs the user (the pet perks up and says which)
+          setTimeout(() => {
+            mockAttention = [
+              { agent: 'CLAUDE', id: 'claude-regex', state: 'working', step: null, waiting: [{ id: 'p1', kind: 'approval', tool: 'Bash', text: 'npm test -- semver', detail: '', options: [], since: Date.now(), answerable: true }], started: Date.now() - MIN, ended: 0, final: '', error: '' },
+              ...mockAttention,
+            ];
+            post({ type: 'attention', chats: mockAttention });
+          }, 8000 * SPEED);
+        }
         // ?missing=AGENT: that agent's CLI is not installed (the setup card, the Install banner)
         if (params.has('missing')) {
           const k = (params.get('missing') || 'CODEX').toUpperCase();
@@ -1125,6 +1146,17 @@ export function startMock(post: Post): (m: ViewToHost) => void {
           c.queued = [...c.queued, { id: id('q'), text: m.text, attachmentCount: m.attachments.length, canSendNow: true, canDelete: true, isPending: false }];
           patch(m.conversationId, { queued: c.queued });
         } else void reply(m.conversationId, m.text, m.attachments);
+        break;
+      }
+      case 'attentionAnswer': {
+        mockAttention = mockAttention.map((c) => (c.id === m.chatId ? { ...c, waiting: c.waiting.filter((w) => w.id !== m.itemId), step: { kind: 'run', text: 'npm test' } } : c));
+        post({ type: 'toast', level: 'info', message: `${m.action === 'answer' ? `Answered "${m.answer}"` : m.action === 'approve' ? 'Approved' : 'Denied'}` });
+        setTimeout(() => post({ type: 'attention', chats: mockAttention }), 200);
+        break;
+      }
+      case 'attentionStop': {
+        mockAttention = mockAttention.map((c) => (c.id === m.chatId ? { ...c, state: 'stopped', ended: Date.now(), waiting: [], step: null } : c));
+        setTimeout(() => post({ type: 'attention', chats: mockAttention }), 200);
         break;
       }
       case 'stop': {

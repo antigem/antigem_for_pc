@@ -16,7 +16,9 @@ import type { BrowserHooks } from './browser/settings';
 import type { PluginHooks } from './plugins/types';
 import type { MemoryHooks } from './memory/types';
 import { selectionBlock } from './text';
-import { defaultCliPaths } from './bridge/BridgeManager';
+import { defaultCliPaths, type BridgeManager } from './bridge/BridgeManager';
+import { AttentionFeed } from './attention';
+import type { AgyBackend } from './agy/AgyBackend';
 import type { PreviewServer } from './preview/server';
 import type { PhoneAccess } from './phone';
 import type { AgentBackend, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest } from './types';
@@ -238,6 +240,48 @@ export class AppHost {
     if (!(this.platform.windowFocused?.() ?? true)) return false;
     for (const v of this.views.values()) if (v.conversationId === conversationId && (v.port.isVisible?.() ?? true)) return true;
     return false;
+  }
+
+  // ------------------------------------------------------------------ the pet's attention feed
+
+  private attention: AttentionFeed | null = null;
+  private attentionTimer: NodeJS.Timeout | null = null;
+
+  /** Follows what every chat needs the user for (the pet's badge, reactions and glance); never a notification. */
+  attachAttention(bridge: BridgeManager) {
+    if (this.attention) return;
+    this.attention = new AttentionFeed({
+      bridge,
+      agy: () => this.backends.AGY as AgyBackend | undefined,
+      onChange: () => {
+        // a burst of steps is one message
+        if (this.attentionTimer) return;
+        this.attentionTimer = setTimeout(() => {
+          this.attentionTimer = null;
+          this.broadcast({ type: 'attention', chats: this.attention?.chats() ?? [] });
+        }, 250);
+      },
+      log: this.log,
+    });
+    this.attention.start();
+  }
+
+  /** Stops a chat that may not be open anywhere: it is followed for a moment so its own stop works (Jarvis' driver). */
+  private async stopAnywhere(agent: AgentKind, id: string) {
+    const b = this.backendFor(agent);
+    if (!b) return;
+    let unsub: () => void = () => undefined;
+    const loaded = new Promise<void>((res) => {
+      unsub = b.subscribe(id, (st) => {
+        if (!st.isLoading) res();
+      });
+    });
+    await Promise.race([loaded, new Promise((r) => setTimeout(r, 3000))]);
+    try {
+      await b.stop(id);
+    } finally {
+      setTimeout(unsub, 30_000);
+    }
   }
 
   /** Window focus or a view's visibility changed: chats now on screen are read. */
@@ -1079,6 +1123,7 @@ export class AppHost {
     switch (msg.type) {
       case 'ready': {
         this.sendInit(v);
+        if (this.attention) v.port.post({ type: 'attention', chats: this.attention.chats() });
         // a reloaded webview (hidden editor tab shown again) gets back what it showed
         const target = v.conversationId ?? v.port.initialConversationId ?? null;
         if (target) this.show(v, target, v.conversationId ? v.agent : (this.agentOf(target) ?? v.agent));
@@ -1138,6 +1183,21 @@ export class AppHost {
         await (this.memory && jarvisText == null ? this.memory.send(req, msg.agent, msg.text, (r) => backend.send(r), placement) : backend.send(req));
         return;
       }
+      case 'attentionAnswer':
+        try {
+          await this.attention?.answer(msg.agent, msg.chatId, msg.itemId, msg.action, msg.answer);
+        } catch (e) {
+          this.toast(v, 'error', e instanceof Error ? e.message : String(e));
+        }
+        return;
+      case 'attentionStop':
+        this.notifier.stopped(msg.chatId);
+        try {
+          await this.stopAnywhere(msg.agent, msg.chatId);
+        } catch (e) {
+          this.toast(v, 'error', `Could not stop: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        return;
       case 'stop':
         this.notifier.stopped(msg.conversationId);
         await this.backendFor(this.agentOf(msg.conversationId) ?? v.agent)?.stop(msg.conversationId);
@@ -1644,6 +1704,8 @@ export class AppHost {
   }
 
   dispose() {
+    this.attention?.dispose();
+    if (this.attentionTimer) clearTimeout(this.attentionTimer);
     this.notifier.dispose();
     this.phone?.dispose();
     for (const v of this.views.values()) v.unsubscribe?.();

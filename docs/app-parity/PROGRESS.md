@@ -14,7 +14,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 4 · Chat: rest of the screen | done | 7bc03c9 (small items), eb62366 (Prompts chip), e504270 (⋮ header), a5b5308 (back from child chat), c733599 (multi-file sites, /playground). Browser-checked in the mock |
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
-| 7 · Pets | in progress | 7a: sim + 8 pets + Settings → Pets (this commit) |
+| 7 · Pets | in progress | 5905ff4 (7a: sim + 8 pets + Settings → Pets), 7b attention + glance (mock-checked) |
 | 8 · Teams replaces Crew | not started | |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
@@ -98,6 +98,16 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   touched.
 
 ## Log
+
+- 2026-12-06 · Phase 7b: the pet follows every chat (no notifications). Host `src/core/attention.ts`: the bridge's
+  attention feed (GET /api/attention + `attention` on its /ws) for Claude / Codex / OpenCode, Antigravity from its
+  summaries stream (`waiting_steps`, `not_fully_idle`, task boundary; AgyBackend.answerWaiting answers a waiting step
+  without opening the chat, `interactionFor` shared with approval()). Host → view `attention`, view → host
+  `attentionAnswer` / `attentionStop` (a closed chat is followed for a moment so its own stop works). Pet: badge =
+  waiting chats, reactions when another chat needs you / finishes / fails, long-press = glance above the menu
+  (PetGlance.tsx: chips, status, step, Approve / Deny / options, Open chat, Stop; beside the pet when it fits neither
+  above nor below), double-click opens the longest-waiting chat (else spin). Mock: `?mock&empty&attention`. Not
+  live-tested against a real waiting chat (the test bridge has none of the user's running chats).
 
 - 2026-12-06 · Phase 7a: pets. `webview/src/pets/` = PetSim port (sim.ts, same names as Kotlin), a Compose-like
   DrawScope on Canvas2D (draw.ts), PetArt base (art.ts), shared drawing + the 8 drawers (artDraw.ts, kinds/*, helper,
