@@ -12,7 +12,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 2 · Chat: Claude | done | webview 0f01efe, mapper 919c366, bridge-restart fix 534a897; live checks pass |
 | 3 · Chat: OpenCode + Antigravity | done | Antigravity 2e2a23d + adc0361 + a82a452 + 4f6c7df + 69cd728; OpenCode 964f52e. Live `/compact` passed |
 | 4 · Chat: rest of the screen | done | 7bc03c9 (small items), eb62366 (Prompts chip), e504270 (⋮ header), a5b5308 (back from child chat), c733599 (multi-file sites, /playground). Browser-checked in the mock |
-| 5 · Themes, wallpapers, agent chooser | not started | default theme unchanged |
+| 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | not started | |
 | 7 · Pets | not started | |
 | 8 · Teams replaces Crew | not started | |
@@ -21,7 +21,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 ## Resume here (next chat) — state at 2026-12-06
 
-Overall ≈ 32% of the plan (by phase size). 16 commits on branch `app-parity` of antigem-vscode, 1 on `standalone` of
+Overall ≈ 50% of the plan (by phase size). 16 commits on branch `app-parity` of antigem-vscode, 1 on `standalone` of
 the app repo (cb45a5a1); nothing pushed; no VSIX installed by the user (built ones:
 `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase0.vsix`, `…-phase1.vsix` in the repo folder).
 Nothing uncommitted.
@@ -42,7 +42,8 @@ killed seconds after deleting a chat leaves the chat's row in `~/.gemini/antigra
 model use): `dev/test-agy-step-detail.ts`, `dev/test-agy-compact.ts` (same env).
 
 **Next steps, in order:**
-1. Phase 5 (themes, wallpapers, agent chooser: 05-pets-themes-home.md B, C), then phases 6–10 per 06-phases.md.
+1. Phase 6 (per-agent features, 03-agents.md B), then phases 7–10 per 06-phases.md.
+   When the app's themes change: `node scripts/gen-app-themes.mjs` (writes webview/src/themes.app.ts).
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
 `http://127.0.0.1:5173/?mock&cards` (every kind of tool card) or `?mock&empty&signedout=CLAUDE|AGY` (sign-in flow).
@@ -98,6 +99,11 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
 
 ## Log
 
+- 2026-12-06 · Phase 5 done: theme list generated from the app's AppTheme.kt (31 old themes identical; + Discord + 18
+  wallpaper themes), the 18 scenes ported to Canvas2D by a helper (java.util.Random bit-identical, checked against
+  Java 21), one shared wallpaper behind the chat / sidebar / Notes, Chat wallpaper card (own picture, fade with its
+  readability minimum, soften), theme card scenes + badges, the one-time intro, theme_mcp wallpaper tools, agent
+  badges pinned at the bottom (draft carries over between agents). Browser-checked in the mock; theme_mcp from node.
 - 2026-12-06 · Phase 4 done: Prompts chip + arrows, ⋮ chat header menu, back from a child chat restores open cards
   and scroll, multi-file html_app sites (preview server `site` entry) + /playground; browser-checked in the mock UI
   (the automated Chrome tab draws no frames while hidden: scroll / rAF behaviour checked with synthetic scroll events).
