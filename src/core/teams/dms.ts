@@ -90,7 +90,7 @@ export class TeamDms {
       meToken: shared ? token : null,
       // "Facts (by the app): worked together 3× · …" next to each colleague (docs/teams/05-growth.md)
       stats: growthOf(c)?.statsFor(m.id),
-      tools: [TOOL_LINES.team_info, TOOL_LINES.team_message, TOOL_LINES.team_task, TOOL_LINES.team_note],
+      tools: [TOOL_LINES.team_info, TOOL_LINES.team_message, TOOL_LINES.team_task, TOOL_LINES.team_note, TOOL_LINES.team_later],
     });
     return memberSetup(m, sessionId, persona, token, effectiveAccess(m, c.company.raiseTo), {
       mcpUrl: (p) => this.api.mcpUrl(p),

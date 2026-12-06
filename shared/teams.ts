@@ -717,6 +717,8 @@ export interface TeamsSnapshot {
   usedToday: { all: number; free: number };
   /** Every "Always for <member>" rule: [member id, key], oldest first (Settings → Teams → Always allowed). */
   allowRules: [string, string][];
+  /** Every routine, oldest first (Teams ⋮ → Routines). */
+  routines: Routine[];
 }
 
 /** One chat's transcript for its page (the newest lines, oldest first). */
@@ -831,4 +833,21 @@ export type TeamsAction =
    */
   | { kind: 'answerNeed'; needId: string; action: string; text?: string | null }
   /** Settings → Teams → Always allowed: Remove. */
-  | { kind: 'removeAllow'; memberId: string; key: string };
+  | { kind: 'removeAllow'; memberId: string; key: string }
+  /** Teams ⋮ → Routines (docs/teams/04-tasks.md § Recurring): only the user makes routines. */
+  | { kind: 'createRoutine'; draft: RoutineDraftView }
+  | { kind: 'updateRoutine'; routine: Routine }
+  | { kind: 'setRoutinePaused'; id: string; paused: boolean }
+  | { kind: 'deleteRoutine'; id: string }
+  /** Run now (where members run: the host forwards it there). */
+  | { kind: 'runRoutine'; id: string };
+
+/** The New routine dialog's fields. */
+export interface RoutineDraftView {
+  memberId: string;
+  title: string;
+  schedule: string;
+  instructions: string;
+  postTo?: string | null;
+  notify?: boolean;
+}

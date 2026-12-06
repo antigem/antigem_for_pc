@@ -9,6 +9,7 @@ import { Dialog, DropdownMenu, Icon, IconButton } from '../ui/primitives';
 import { faceStateOf, MemberFace } from './MemberFace';
 import { MemberEditor } from './MemberEditor';
 import { MemberPage } from './MemberPage';
+import { RoutinesPage } from './Routines';
 import { TeamsSettingsPage } from './TeamsSettings';
 import { GroupDialog, TeamDialog, TeamPage } from './TeamPage';
 import { TeamChatPage } from './TeamChat';
@@ -158,6 +159,9 @@ export function TeamsScreen() {
                 <Match when={r.kind === 'settings'}>
                   <TeamsSettingsPage onBack={() => popTeams(r)} />
                 </Match>
+                <Match when={r.kind === 'routines'}>
+                  <RoutinesPage onBack={() => popTeams(r)} />
+                </Match>
                 <Match when={r.kind === 'team' && r}>
                   {(tr) => <TeamPage teamId={(tr() as { id: string }).id} onBack={() => popTeams(r)} />}
                 </Match>
@@ -217,6 +221,7 @@ function TeamsHome() {
               onClose={() => setMenu(false)}
               align="end"
               items={[
+                { label: T.screen.routines, icon: 'schedule', onClick: () => (setMenu(false), pushTeams({ kind: 'routines' })) },
                 { label: T.screen.settings, icon: 'settings', onClick: () => (setMenu(false), pushTeams({ kind: 'settings' })) },
                 {
                   label: teams.company?.paused ? T.screen.resumeEveryone : T.screen.pauseEveryone,

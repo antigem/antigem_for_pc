@@ -1,6 +1,6 @@
-// Groups, team chats, side chats (8.2), tasks (8.3) and the approval broker (8.5) in the window that runs members: the
-// chat engine, the task engine, the mailbox scheduler, the broker and members' chat and task turns wired together and
-// set as `core.chats` / `core.tasks` / `core.broker`.
+// Groups, team chats, side chats (8.2), tasks (8.3), the approval broker (8.5) and the routines clock (8.6) in the
+// window that runs members: the chat engine, the task engine, the mailbox scheduler, the broker and members' chat and
+// task turns wired together and set as `core.chats` / `core.tasks` / `core.broker`.
 // Other VS Code windows forward their chat and task actions to this window with forwardToLeader (the hidden
 // `_teams_forward` tool of the team server, which only the leader serves).
 import { Place, type Letter, type TeamsAction } from '../models';
@@ -13,6 +13,7 @@ import { ChatEngine } from './engine';
 import { ChatTurns, type ChatTurnsOptions } from './turns';
 import { TEAMS_FORWARD_TOOL } from '../mcp';
 import { TeamBroker } from '../safety/broker';
+import { onRunSettled, RoutineClock } from '../timers/routines';
 
 export { ChatEngine } from './engine';
 export { Scheduler } from '../mail/scheduler';
@@ -79,6 +80,9 @@ export function attachChats(core: TeamCore, dms: TeamDms, api: DmHostApi, opts: 
   engine.tasks = tasks;
   tasks.kick = () => scheduler.kick();
   tasks.stopTurn = (memberId, taskId) => taskTurns.stop(memberId, taskId);
+  // routines the user set: a run's words go to its chat; the clock runs them while this window runs members (8.6)
+  tasks.onRoutineSettled = (t) => onRunSettled(core, t);
+  const clock = new RoutineClock(core, (l) => api.log(l));
   core.chats = engine;
   core.tasks = tasks;
   scheduler.start();
@@ -93,6 +97,8 @@ export function attachChats(core: TeamCore, dms: TeamDms, api: DmHostApi, opts: 
       if (detached) return;
       detached = true;
       offPause();
+      clock.dispose();
+      tasks.onRoutineSettled = null;
       scheduler.dispose();
       engine.dispose();
       tasks.kick = () => undefined;

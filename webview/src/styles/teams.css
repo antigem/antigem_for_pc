@@ -282,6 +282,10 @@ button.tm-row:hover {
 .tm-fab:active {
   transform: scale(0.97);
 }
+.tm-fab:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+}
 
 /* ------------------------------------------------------------------ faces */
 
@@ -422,6 +426,20 @@ button.tm-row:hover {
   flex-direction: column;
   gap: 4px;
   margin-top: 10px;
+}
+/* date + time side by side (New routine) */
+.tm-field-pair {
+  display: flex;
+  gap: 8px;
+}
+.tm-field-pair > .tm-field {
+  flex: 1;
+  min-width: 0;
+}
+.tm-divider {
+  height: 1px;
+  margin: 8px 16px;
+  background: color-mix(in srgb, var(--on-surface) 12%, transparent);
 }
 .tm-field-label {
   font-size: calc(12 * var(--sp));

@@ -5,6 +5,7 @@
 // where it came from. No notifications (the user's rule for VS Code): the Teams page's strip, the drawer's dot, the
 // status bar count and the pet show them.
 import type { TeamCore } from '../TeamCore';
+import { answerSuggestion } from '../timers/routines';
 import { today } from './budget';
 
 /** The one budget item of a day ("budget-2026-12-06"): after "Wait until tomorrow" it does not come back that day. */
@@ -37,7 +38,7 @@ export function addBudgetNeed(core: TeamCore) {
 
 /**
  * The user's answer: approval → approve / always / deny (text: why not); question → the answer (text, or an option);
- * setup → allow / decline; budget → raise / wait; rule, lesson → accept / no (text: the user's edit).
+ * setup → allow / decline; budget → raise / wait; rule, lesson → accept / no (text: the user's edit); routine → accept / no.
  */
 export function answerNeed(core: TeamCore, needId: string, action: string, text?: string | null) {
   const row = core.db.openNeeds().find((n) => n.id === needId);
@@ -82,6 +83,10 @@ export function answerNeed(core: TeamCore, needId: string, action: string, text?
         core.db.addActivity('budget', 'You lifted the daily budget for today');
         core.kick?.();
       }
+      break;
+    case 'routine':
+      // a member's suggestion: only the user's Accept creates it (docs/teams/04-tasks.md § Recurring)
+      answerSuggestion(core, row, action === 'accept');
       break;
     case 'rule':
     case 'lesson': {

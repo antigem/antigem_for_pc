@@ -1981,7 +1981,7 @@ export class AppHost {
 }
 
 /** Teams actions the chat engine runs (only where members run; other windows forward them). */
-const TEAM_CHAT_ACTIONS = new Set<string>(['postLine', 'dropQueued', 'stopChat', 'hold', 'continueHeld', 'dropHeld', 'createTask', 'answerTask', 'retryTask', 'cancelTask', 'reassignTask']);
+const TEAM_CHAT_ACTIONS = new Set<string>(['postLine', 'dropQueued', 'stopChat', 'hold', 'continueHeld', 'dropHeld', 'createTask', 'answerTask', 'retryTask', 'cancelTask', 'reassignTask', 'runRoutine']);
 
 /** A command at the start of a message: "/name" followed by a space or the end. */
 const LEADING_COMMAND = /^\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/;

@@ -13,6 +13,7 @@ export type TeamsRoute =
   | { kind: 'member'; id: string }
   | { kind: 'edit'; id: string | null }
   | { kind: 'settings' }
+  | { kind: 'routines' }
   | { kind: 'team'; id: string }
   | { kind: 'chat'; id: string }
   | { kind: 'task'; id: string };
@@ -39,6 +40,7 @@ const EMPTY: TeamsSnapshot = {
   you: [],
   usedToday: { all: 0, free: 0 },
   allowRules: [],
+  routines: [],
 };
 
 const [snap, setSnap] = createStore<TeamsSnapshot>(structuredClone(EMPTY));

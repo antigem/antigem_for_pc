@@ -2,7 +2,8 @@
 // src/core/teams/TeamCore.ts for what the page can do in step 8.0 (members, teams, pause, member files).
 // `?teams` starts with three members in a team and some activity; without it the company is empty.
 import type { HostToView, ViewToHost } from '@shared/protocol';
-import { Access, defaultCompany, defaultLook, type ChatLine, type Member, type MemberView, type RoundView, type Team, type TeamChat, type TeamsSnapshot, type TeamTask, type GrowthRow, type NeedRow } from '@shared/teams';
+import { Access, defaultCompany, defaultLook, type ChatLine, type Member, type MemberView, type RoundView, type Team, type TeamChat, type TeamsSnapshot, type TeamTask, type GrowthRow, type NeedRow, type Routine } from '@shared/teams';
+import * as RS from '@shared/routineSchedule';
 
 type Post = (m: HostToView) => void;
 
@@ -95,6 +96,53 @@ export function createMockTeams(post: Post, seed: boolean) {
       ]
     : [];
   const allow: [string, string][] = seed ? [['m_raj', 'Bash(npm publish)']] : [];
+  // routines (8.6): one the user made, one paused; Raj's suggestion waits in Needs you
+  const routineChat = (m: Member): string => {
+    const have = chats.find((c) => c.memberIds.length === 1 && c.memberIds[0] === m.id && c.title.startsWith('⏰'));
+    if (have) return have.id;
+    const c: TeamChat = { id: `c_r_${m.id}`, kind: 'group', title: `⏰ ${m.name} · Routines`, memberIds: [m.id], hostId: m.id, teamId: null, mutedUntil: 0, notifyMode: 'default', lastReadSeq: 0, holds: [], createdAt: Date.now(), updatedAt: Date.now() };
+    chats.push(c);
+    return c.id;
+  };
+  const routine = (id: string, memberId: string, title: string, schedule: string, instructions: string, over: Partial<Routine> = {}): Routine => ({
+    id,
+    memberId,
+    title,
+    schedule,
+    instructions,
+    postTo: routineChat(members.find((m) => m.id === memberId)!),
+    notify: false,
+    alsoAtNight: false,
+    paused: false,
+    lastRunAt: 0,
+    nextRunAt: RS.next(RS.parse(schedule)!, Date.now()) ?? 0,
+    stats: '{}',
+    createdAt: now - 4e6,
+    ...over,
+  });
+  const routines: Routine[] = seed
+    ? [
+        routine('r_prs', 'm_raj', 'Open pull requests', 'weekdays 09:00', 'List the open pull requests and who should review each. NOTHING NEW if nothing changed.', { lastRunAt: now - 8e7, stats: JSON.stringify({ runs: 4, last: 'posted' }) }),
+        routine('r_deps', 'm_lin', 'Dependency check', 'weekly mon,thu 10:30', 'Check for outdated dependencies with known security issues.', { paused: true, stats: JSON.stringify({ runs: 1, last: 'nothing new' }) }),
+      ]
+    : [];
+  if (seed)
+    needs.push({
+      id: 'routine-ava',
+      kind: 'routine',
+      memberId: 'm_ava',
+      taskId: null,
+      chatId: 'c_t_back',
+      payload: JSON.stringify({
+        item: JSON.stringify({ schedule: 'daily 17:00', title: 'Review digest', instructions: 'Sum up the reviews of the day in 3 lines.', postTo: 'c_t_back', notify: false }),
+        text: '"Review digest" · every day at 17:00\nSum up the reviews of the day in 3 lines.',
+        tool: 'routine',
+        why: 'a routine for Ava',
+        options: [],
+      }),
+      level: 1,
+      createdAt: now - 1e5,
+    });
   const grew = new Set(seed ? ['m_lin'] : []);
   const you = seed ? ['- The user likes short answers. (added by Raj, 2026-12-06)'] : [];
   const history: Record<string, GrowthRow[]> = seed
@@ -129,6 +177,7 @@ export function createMockTeams(post: Post, seed: boolean) {
     you: [...you],
     usedToday: { all: seed ? 42 : 0, free: seed ? 17 : 0 },
     allowRules: structuredClone(allow),
+    routines: structuredClone(routines),
   });
   const push = () => {
     version++;
@@ -281,8 +330,56 @@ export function createMockTeams(post: Post, seed: boolean) {
       case 'answerLesson':
       case 'answerNeed': {
         const i = needs.findIndex((n) => n.id === a.needId);
+        // a routine suggestion accepted: the routine as suggested
+        if (a.kind === 'answerNeed' && i >= 0 && needs[i].kind === 'routine' && a.action === 'accept') {
+          const d = JSON.parse((JSON.parse(needs[i].payload) as { item: string }).item) as { schedule: string; title: string; instructions: string; postTo: string | null };
+          const r = routine(`r_${Date.now()}`, needs[i].memberId!, d.title, d.schedule, d.instructions);
+          if (d.postTo) r.postTo = d.postTo;
+          routines.push(r);
+        }
         if (i >= 0) needs.splice(i, 1);
         if (a.kind === 'answerNeed' && a.action === 'always') allow.push(['m_lin', 'Bash(git push)']);
+        return null;
+      }
+      case 'createRoutine': {
+        const d = a.draft;
+        const spec = RS.parse(d.schedule);
+        if (!spec) throw new Error('When should it run?');
+        if (!d.instructions.trim()) throw new Error('Say what to do');
+        const r = routine(`r_${Date.now()}`, d.memberId, d.title.trim() || d.instructions.trim().split(/[.\n]/)[0].slice(0, 60), RS.format(spec), d.instructions.trim(), { notify: !!d.notify, createdAt: Date.now() });
+        if (d.postTo) r.postTo = d.postTo;
+        routines.push(r);
+        activity.unshift({ at: Date.now(), kind: 'routine', text: `Routine added: "${r.title}"` });
+        return r.id;
+      }
+      case 'updateRoutine': {
+        const i = routines.findIndex((x) => x.id === a.routine.id);
+        const spec = RS.parse(a.routine.schedule);
+        if (i < 0 || !spec) throw new Error('When should it run?');
+        const m = members.find((x) => x.id === a.routine.memberId)!;
+        routines[i] = { ...a.routine, schedule: RS.format(spec), postTo: a.routine.postTo ?? routineChat(m), nextRunAt: RS.next(spec, Date.now()) ?? 0 };
+        return null;
+      }
+      case 'setRoutinePaused': {
+        const r = routines.find((x) => x.id === a.id);
+        if (r) Object.assign(r, { paused: a.paused, nextRunAt: a.paused ? r.nextRunAt : (RS.next(RS.parse(r.schedule)!, Date.now()) ?? 0) });
+        return null;
+      }
+      case 'deleteRoutine': {
+        const i = routines.findIndex((x) => x.id === a.id);
+        if (i >= 0) routines.splice(i, 1);
+        return null;
+      }
+      case 'runRoutine': {
+        const r = routines.find((x) => x.id === a.id);
+        if (!r) throw new Error('No routine');
+        if (members.find((m) => m.id === r.memberId)?.agent === 'AGY') throw new Error("Dee can't work: Antigravity is not reachable");
+        setTimeout(() => {
+          line(r.postTo!, r.memberId, `⏰ ${r.title}\n\nNo open pull requests changed since yesterday except #7 (needs Ava).`, r.notify ? 2 : 1);
+          r.stats = JSON.stringify({ ...JSON.parse(r.stats || '{}'), last: 'posted' });
+          r.lastRunAt = Date.now();
+          push();
+        }, 1_500);
         return null;
       }
       case 'removeAllow': {

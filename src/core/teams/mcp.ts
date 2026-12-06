@@ -1,7 +1,7 @@
 // `team_mcp`: the tools a team member has (docs/teams/10-storage-and-tools.md § team_mcp). Port of the app's
-// data/teams/mcp/TeamMcp.kt + TeamTools.kt: same tool names, descriptions, refusals and texts. So far team_info,
-// team_message (8.2), team_task (8.3, tasks/tool.ts) and team_note; team_later comes with its step (the list stays the
-// same for every member, byte for byte, so prompt caches stay warm; refusals come at call time).
+// data/teams/mcp/TeamMcp.kt + TeamTools.kt: same tool names, descriptions, refusals and texts: team_info, team_message
+// (8.2), team_task (8.3, tasks/tool.ts), team_note and team_later (8.6, timers/routines.ts) (the list stays the same for
+// every member, byte for byte, so prompt caches stay warm; refusals come at call time).
 // One hidden tool, `_teams_forward` (never listed): another VS Code window runs a Teams chat action here, in the window
 // that runs members (chats/index.ts forwardToLeader).
 //
@@ -17,6 +17,7 @@ import * as MemberNotes from './growth/notes';
 import { peopleNotes } from './run/persona';
 import { statusWord } from './tasks/engine';
 import * as TaskTool from './tasks/tool';
+import * as Routines from './timers/routines';
 import { errorResult, text, type McpResult, type McpServerDef, type McpTool } from '../mcp/server';
 
 export const INSTRUCTIONS =
@@ -106,6 +107,21 @@ export function tools(): McpTool[] {
       },
       ['text'],
     ),
+    tool(
+      'team_later',
+      'Suggest a routine to the user: work you would do at set times (for example when the user asks for something every ' +
+        'morning). Nothing is scheduled unless the user accepts it in the app, so never promise it will run. when: "every ' +
+        'weekday 9:00", "every day 18:30", "every monday 9:00", "every 3 hours", "tomorrow 9:00", "in 2 hours". ' +
+        'instructions: what to do on each run, complete on its own (if nothing is new, the run answers NOTHING NEW).',
+      {
+        when: { type: 'string' },
+        title: { type: 'string', description: 'A short name' },
+        instructions: { type: 'string' },
+        post_to: { type: 'string', description: 'A chat you are in for the results (optional)' },
+        notify_me: { type: 'boolean', description: 'The user gets a notification for each result' },
+      },
+      ['when', 'instructions'],
+    ),
   ];
 }
 
@@ -189,6 +205,11 @@ export function call(core: TeamCore, sessionId: string, name: string, args: Reco
     }
     case 'team_task':
       return TaskTool.call(core, me, sessionId, args);
+    case 'team_later': {
+      const str = (k: string) => (typeof args[k] === 'string' ? (args[k] as string) : '');
+      const r = Routines.suggest(core, me, sessionId, { when: str('when'), title: str('title'), instructions: str('instructions'), postTo: str('post_to').trim() || null, notify: args.notify_me === true });
+      return r.ok ? text(r.msg) : refuse(r.msg);
+    }
     default:
       return refuse(`Unknown tool ${name}.`);
   }

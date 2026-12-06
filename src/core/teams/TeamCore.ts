@@ -32,6 +32,7 @@ import { writeAtomic } from './store/fsx';
 import type { TeamBroker } from './safety/broker';
 import { usedToday } from './safety/budget';
 import { answerNeed, SETUP_NEED } from './safety/needs';
+import * as Routines from './timers/routines';
 import { sharedTools } from './engine/setup';
 
 /** Agents a member can run on in VS Code (DeepSeek Harness joins in Phase 9). */
@@ -74,6 +75,8 @@ export interface TeamTasksApi {
   retry(taskId: string): void;
   cancel(taskId: string): void;
   reassign(taskId: string, to: string): void;
+  /** A run of a routine the user set (timers/routines.ts): a task for the member, no card, its words go to the routine's chat. */
+  startRoutineRun(n: { memberId: string; title: string; brief: string; userWords: string; routineId: string }): string;
 }
 
 /** Growth (src/core/teams/growth): feedback, lessons, the journal with Undo (any window; files and the store). */
@@ -654,7 +657,8 @@ export class TeamCore {
     this.db.deleteChat(chatId);
   }
 
-  private newChat(kind: string, title: string, memberIds: string[], hostId: string | null, teamId: string | null): TeamChat {
+  /** A new chat row (not stored yet). */
+  newChat(kind: string, title: string, memberIds: string[], hostId: string | null, teamId: string | null): TeamChat {
     const now = Date.now();
     return { id: newId('c', 10), kind, title, memberIds, hostId, teamId, mutedUntil: 0, notifyMode: 'default', lastReadSeq: 0, holds: [], createdAt: now, updatedAt: now };
   }
@@ -690,6 +694,7 @@ export class TeamCore {
       you: this.growth?.youLines() ?? [],
       usedToday: usedToday(this),
       allowRules: this.db.allowRules(),
+      routines: this.db.routines(),
     };
   }
 
@@ -798,6 +803,21 @@ export class TeamCore {
       case 'removeAllow':
         this.db.removeAllow(a.memberId, a.key);
         this.bump();
+        return {};
+      // routines: only the user makes them; Run now needs the task engine (the host forwards it to that window)
+      case 'createRoutine':
+        return { id: Routines.create(this, a.draft).id };
+      case 'updateRoutine':
+        Routines.update(this, a.routine);
+        return {};
+      case 'setRoutinePaused':
+        Routines.setPaused(this, a.id, a.paused);
+        return {};
+      case 'deleteRoutine':
+        Routines.remove(this, a.id);
+        return {};
+      case 'runRoutine':
+        Routines.runNow(this, a.id);
         return {};
       case 'react':
       case 'tellWrong':

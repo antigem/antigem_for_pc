@@ -156,7 +156,7 @@ const memberFile = (id: string, f: string) => core.files.readMemberFile(id, f);
 
 // ------------------------------------------------------------------ the server
 
-await test('the server: /team, team_mcp, the app instructions, team_info, team_message, team_task and team_note (each with `me`)', async () => {
+await test('the server: /team, team_mcp, the app instructions, team_info, team_message, team_task, team_note and team_later (each with `me`)', async () => {
   assert.equal(def.path, '/team');
   assert.equal(def.name, 'team_mcp');
   assert.equal(def.instructions, INSTRUCTIONS);
@@ -164,7 +164,7 @@ await test('the server: /team, team_mcp, the app instructions, team_info, team_m
   const list = await def.tools();
   assert.deepEqual(
     list.map((t) => t.name),
-    ['team_info', 'team_message', 'team_task', 'team_note'],
+    ['team_info', 'team_message', 'team_task', 'team_note', 'team_later'],
   );
   for (const t of list) {
     const props = (t.inputSchema as { properties: Record<string, { description: string }> }).properties;
@@ -534,7 +534,7 @@ await test('through McpHost: X-Device-Id, initialize, tools/list, a member entry
     const list = await rpc(host.url('/team'), { jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.deepEqual(
       list.json.result.tools.map((t: { name: string }) => t.name),
-      ['team_info', 'team_message', 'team_task', 'team_note'],
+      ['team_info', 'team_message', 'team_task', 'team_note', 'team_later'],
     );
     const info = await rpc(entry, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'team_info', arguments: {} } });
     assert.match(info.json.result.content[0].text, /^You: Raj · Developer/);
@@ -551,7 +551,10 @@ await test('through McpHost: X-Device-Id, initialize, tools/list, a member entry
     assert.equal(noted.json.result.content[0].text, 'Saved.');
     assert.equal(memberFile(raj.id, 'notes/http.md'), `# http\n- ${day()} · over the wire\n`);
     const later = await rpc(entry, { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'team_later', arguments: { when: 'every day 9:00', instructions: 'x' } } });
-    assert.equal(later.json.error.code, -32601);
+    assert.match(later.json.result.content[0].text, /^Suggested to the user\. Nothing is scheduled unless they accept it/);
+    assert.ok(core.db.openNeeds().some((n) => n.kind === 'routine' && n.memberId === raj.id));
+    const unknown = await rpc(entry, { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'team_bogus', arguments: {} } });
+    assert.equal(unknown.json.error.code, -32601);
   } finally {
     host.stop();
   }

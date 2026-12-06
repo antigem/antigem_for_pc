@@ -15,11 +15,11 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
-| 8 · Teams replaces Crew | 8.0–8.5 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 0703ef7 (8.4 growth), fafd814 (8.5 safety + Needs you), 8.5 live test + policy fix (this commit). 8.6–8.7 next |
+| 8 · Teams replaces Crew | 8.0–8.6 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 6d2c3e2 (8.1b fresh chats + Settings → Teams), 9c4f92a (8.2 groups / team chats / side chats + scheduler), 1fffb41 (8.3 tasks), 0703ef7 (8.4 growth), fafd814 (8.5 safety + Needs you), 7278af0 (8.5 live test + policy fix), 8.6 routines (this commit). 8.7 next |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
-## Resume here (next chat) — state at 2026-12-06 (night)
+## Resume here (next chat) — state at 2026-12-06 (late night)
 
 Phases 0–7 done (7a pets 5905ff4, 7b attention c504609, 7c picture pets 0009a51, plugin approvals 2a1cf6f). Newest
 build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.vsix` (their VS Code still runs the
@@ -29,10 +29,11 @@ build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.
 `src/core/teams/{engine,run,safety,store}/`, `locks.ts`, `usage.ts`) + d1cd8e9 (Teams core, JSON store, Teams page
 shell). 8.1 = 1a7bc58 (members' DMs + team_mcp), 8.1b = 6d2c3e2 (fresh chats + Settings → Teams), 5f00b2a (live DM
 test), 8.2 = 9c4f92a (groups, team chats, side chats, the mailbox scheduler), 8.3 = 1fffb41 (tasks), 8.4 = growth
-(see the log), 8.5 = safety + Needs you (see the log). Nothing uncommitted.
+(see the log), 8.5 = safety + Needs you (see the log; live-tested + policy fix 7278af0), 8.6 = routines (see the log).
+Nothing uncommitted.
 
 Teams checks (each: `npx esbuild dev/<t>.ts --bundle --platform=node --target=node20 --format=esm
---outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, `test-teams-tasks` 22, `test-teams-growth` 16, `test-teams-safety` 10, all pass.
+--outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, `test-teams-chats` 20, `test-teams-tasks` 22, `test-teams-growth` 16, `test-teams-safety` 10, `test-teams-routines` 9, all pass.
 **Live** (`dev/test-teams-live.ts`, cjs build, env `ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255
 ANTIGEM_MCP_PORT=1256`; temp Teams folder, test bridge + test MCP host, chat deleted, bridge stopped,
 launched-binary.json restored): a talk-only Claude member on haiku answered "[Zed] Colleague: Linnea (Reviewer). Saved:
@@ -53,7 +54,7 @@ in snake_case and saved ONE lesson ("Function names at this company are always s
 listUsers).") in SELF.md, journaled, the "new lesson" mark on, the feedback handed over once. All checks pass (~15 s of
 haiku). Browser: not looked at for 8.4 (the AntiGem Chrome extension was not connected).
 Mock UI: `?mock&empty&teams=page` (`&member=m_raj` opens a member's page; `?teams` alone seeds members without opening
-the page). Browser-checked in a tab of my own (the user's tab is theirs: open a new tab, close it after; the
+the page; ⋮ → Routines has two seeded routines, Needs you has Ava's routine suggestion). Browser-checked in a tab of my own (the user's tab is theirs: open a new tab, close it after; the
 automated tab is hidden, so patch requestAnimationFrame with setTimeout and click the intros away by script): home with
 held strip + team section + New menu, team chat (lines, digest, notes, @ suggestions, speaking row, queue strip), team
 page (office strip, embedded chat), New group dialog → its chat, Settings → Teams (a change saves), Message → member
@@ -76,13 +77,17 @@ command), the turn waited, the sheet's `answerNeed` action answered: Deny → no
 refused; Allow once → pushed, no rule; Always → pushed, rule `Bash(git push)`; then the push ran without an item. All
 checks pass (~42 s of haiku).
 
+**Live routines** (`dev/test-teams-routines-live.ts`, same env/build), the app's phone test: a talk-only haiku member;
+Run now posted "⏰ Clock / TICK 42" once in "⏰ Zed · Routines" (a done user task, no card); a NOTHING NEW run posted
+nothing; the clock ran the routine at its time on its own; in a group "every weekday at 9:00 … suggest that as a
+routine" → Zed called team_later ("It runs only if you accept it in the app.") → a quiet routine item (weekdays 09:00,
+posting in that group), nothing scheduled → Accept → the routine. All checks pass (~30 s of haiku).
+
 **Next steps, in order:**
 1. A browser look at the 8.4 screens in the mock (Growth tab, 👍 / 👎 / Tell … on chat lines, Settings → Teams →
-   Growth, rule suggestion on the team page's Notes): the Chrome extension is connected again (8.5 was checked with it).
-2. Phase 8.6: suggested routines (`team_later` → a `routine` Needs-you item, Accept / No; the row already renders and
-   `answerNeed` just closes it until then), the Routines page, routines run only while VS Code runs and only what the
-   user set (memory: only-user-set automation); then 8.7 (share / import `.antigem-team.md`, templates, Jarvis'
-   `jarvis_teams*` tools), then 9–10.
+   Growth, rule suggestion on the team page's Notes).
+2. Phase 8.7: share / import `.antigem-team.md`, templates, Jarvis' `jarvis_teams*` tools (the app's Phase 7); then
+   9–10.
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
    Teams texts: `node scripts/gen-team-texts.mjs`.
 
@@ -146,6 +151,26 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   `src/core/types.ts:46` cites the deleted docs/crew/PLAN.md; ARCHITECTURE.md still describes Crew.
 
 ## Log
+
+- 2026-12-06 · Phase 8.6: routines (the app's Phase 6; held work + Continue / Drop was already 8.2).
+  `shared/routineSchedule.ts` (RoutineSchedule.kt: specs daily / weekdays / weekly / every N h / once, next run, a
+  member's words like "every weekday 9am", "in 2h", "friday 17:00"; host and webview share it), `timers/routines.ts`
+  (Routines.kt: create / edit / pause (resume starts from now) / delete in any window, Run now where the task engine
+  is (host forwards `runRoutine`), each run a user task with ROUTINE_RULES and the last result in its brief, the words
+  posted once as "⏰ title" in the routine's chat (level 1, "Show as a message" → 2), NOTHING NEW posts nothing, 3
+  failures in a row → one line, skip reasons (member deleted / paused / can't work, last run still going, today's
+  budget, 24 runs a day), `team_later` → a quiet `routine` Needs item (≤ 3 per member, ≤ 20 routines) → Accept makes
+  exactly that routine, No nothing). `RoutineClock` in the window that runs members: a timer at the next routine's
+  time (≤ 1 min); a run due before this window started running members, or while the computer slept (the timer came
+  > 2 min late), was missed: skipped unless "Run a missed routine later" (only ≤ 12 h late). `TaskEngine
+  .startRoutineRun`, `onRoutineSettled` wired; team_later in team_mcp + the persona's tool line (test-teams-mcp
+  updated: the list has 5 tools, team_later works over the wire). Webview `teams/Routines.tsx` (Teams ⋮ → Routines:
+  Run routines, Run a missed routine later, rows with sentence / next / last + switch + ⋮ Run now / Edit / its chat /
+  Delete, the New routine dialog with native date / time fields, Delete confirm), mock routines + a suggestion.
+  Not in VS Code: quiet hours / "also during quiet hours", battery checks, the alarm, notifications ("Notify me" →
+  "Show as a message"). `dev/test-teams-routines.ts` 9, live test passes. Browser-checked in my own tab (mock: page,
+  New routine incl. weekly days + another chat, Run now toast, Edit prefill, Once date + time, Accept from Needs you);
+  found + fixed: chips made inside a `<For>` did not update (the helper took a boolean, now a getter).
 
 - 2026-12-06 · Phase 8.5 live test (`dev/test-teams-safety-live.ts`, passes, see Resume here). Found and fixed in
   `safety/policy.ts` while reading it: (1) only a Bash approval's FIRST line was read, so Claude's usual commit

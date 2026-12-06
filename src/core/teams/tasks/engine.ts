@@ -3,7 +3,7 @@
 // reviews, and sends whoever asked ONE report when everything it handed out from the same place has settled. Every
 // change updates the task's card in place (one core line per top task in its chat, children folded under it).
 // Runs in the window that runs members (attachChats sets it as core.tasks). A reviewer's verdict is a growth signal for
-// the owner (8.4, core.growth). Not here yet: routines (8.7, onRoutineSettled), notifications (VS Code has none).
+// the owner (8.4, core.growth), routine runs (8.6, onRoutineSettled → timers/routines.ts). No notifications (VS Code has none).
 import { randomBytes } from 'node:crypto';
 import { ChatKind, Place, TaskStatus, taskSettled, type Letter, type TeamTask } from '../models';
 import type { TeamCore, TeamTasksApi } from '../TeamCore';
@@ -95,7 +95,7 @@ export class TaskEngine implements TeamTasksApi {
   kick: () => void = () => undefined;
   /** Stops memberId's running turn on taskId (cancel, reassign; attachChats: TaskTurns.stop). */
   stopTurn: (memberId: string, taskId: string) => void = () => undefined;
-  /** A routine's run settled: its words go to the routine's chat, no report (routines come in 8.7). */
+  /** A routine's run settled: its words go to the routine's chat, no report (timers/routines.ts). */
   onRoutineSettled: ((t: TeamTask) => void) | null = null;
   /** A reviewer's verdict (also told to core.growth: review signals for the owner and the stats line). */
   onReview: ((t: TeamTask, reviewer: string, pass: boolean, text: string) => void) | null = null;
@@ -198,6 +198,11 @@ export class TaskEngine implements TeamTasksApi {
     this.dispatchIfReady(t);
     this.refreshCards(t);
     return t;
+  }
+
+  /** A routine's run: the user set it up, so it is the user's task (no card: the result goes to the routine's chat). */
+  startRoutineRun(n: { memberId: string; title: string; brief: string; userWords: string; routineId: string }): string {
+    return this.create({ requester: 'user', requesterSession: null, to: n.memberId, title: n.title, brief: n.brief, userWords: n.userWords, routineId: n.routineId }).id;
   }
 
   /** The user's task from the Teams page: its card goes to cardChat, else the chat of the team it is for (or the owner's first team). */
