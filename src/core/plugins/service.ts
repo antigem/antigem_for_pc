@@ -35,6 +35,9 @@ export interface PluginServiceOptions {
 
 /** The hidden developer-MCP tool another window uses to ask the leader for a change. */
 export const RUNTIME_TOOL = 'antigem_runtime';
+
+/** A plugin in a home folder runs only after the user approved its files (bridge approvals.go). */
+export const NOT_APPROVED = 'This plugin is not approved yet (new in its folder, or its files changed): approve it in Settings → Custom AntiGem Plugins first';
 const HOUR = 3600_000;
 
 /** Whether a plugin needs the Node runtime (a worker, worker tools or content scripts); skills-only plugins do not. */
@@ -384,6 +387,8 @@ export class PluginService {
         case 'setEnabled': {
           const p = this.find(s('id'));
           if (!p) throw new Error('Extension not found');
+          // never load files the user hasn't approved (the list was just read again: a changed file shows here)
+          if (a.enabled === true && p.needsApproval) throw new Error(NOT_APPROVED);
           if (a.enabled === true) await this.load(p);
           else {
             await this.unloadIfLoaded(p.id);
@@ -396,6 +401,11 @@ export class PluginService {
         case 'reload': {
           const p = this.find(s('id'));
           if (!p) throw new Error('Extension not found');
+          // its files changed since the approval: they don't run until approved again (the bridge turned it off)
+          if (p.needsApproval) {
+            await this.unloadIfLoaded(p.id);
+            throw new Error(NOT_APPROVED);
+          }
           if (p.isEnabled) {
             await this.unloadIfLoaded(p.id);
             await this.load(p);
@@ -473,6 +483,16 @@ export class PluginService {
   }
   reload(id: string): Promise<Plugin> {
     return this.exec('reload', { id });
+  }
+  /**
+   * Approves the plugin's current files, only after the user confirmed it on screen in this window. Never one of the
+   * operations other windows (or anything calling the hidden runtime tool) can ask for: that would approve without
+   * the user.
+   */
+  async approve(id: string): Promise<Plugin> {
+    const p = await this.bridgeApi.approve(id);
+    await this.refresh().catch(() => undefined);
+    return this.find(id) ?? p;
   }
   rename(id: string, folder: string): Promise<Plugin> {
     return this.exec('rename', { id, folder });

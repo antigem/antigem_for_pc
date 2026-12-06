@@ -31,6 +31,8 @@ export interface Plugin {
   folderName: string;
   permissions: string[];
   isEnabled: boolean;
+  /** In a home folder and not approved by the user (new there, or its files changed): it stays off until approved (bridge approvals.go). */
+  needsApproval?: boolean;
   dirPath: string;
   iconPath: string;
   source?: PluginSource | null;
@@ -47,6 +49,10 @@ export interface RepoPlugin {
   version: string;
   description: string;
   iconUrl: string;
+  /** A community plugin (listed by this repository, made and hosted by someone else): its maker's GitHub name. */
+  owner?: string;
+  /** …and the repository it is installed from (owner/repo). */
+  upstream?: string;
 }
 
 export interface RepoListing {
@@ -134,6 +140,7 @@ export function pluginFromJson(o: Record<string, unknown>): Plugin {
     folderName: s(o.folderName),
     permissions: Array.isArray(o.permissions) ? (o.permissions as unknown[]).filter((p): p is string => typeof p === 'string') : [],
     isEnabled: o.isEnabled !== false,
+    needsApproval: o.needsApproval === true,
     dirPath: s(o.dirPath),
     iconPath: s(o.iconPath),
     source: src && s(src.repo) ? { repo: s(src.repo), ref: s(src.ref), path: s(src.path) } : null,

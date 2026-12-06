@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SettingItem, SettingListRow, SettingsPage, SettingsSection, SlashCommandView } from '../../../shared/protocol';
 import { REPO_INDEX, repoLabel } from './repos';
-import { needsWorker, PluginService } from './service';
+import { needsWorker, NOT_APPROVED, PluginService } from './service';
 import { compareVersions, versionLabel, type Plugin, type PluginHooks, type PluginHostApi, type PluginRepo, type RepoPlugin } from './types';
 import { zipFolder } from './zip';
 
@@ -62,6 +62,22 @@ export function pluginHooks(service: PluginService): PluginHooks {
 
   const counts = (p: Plugin) => [`${p.toolCount} MCP tools`, p.skillCount > 0 ? `${p.skillCount} skills` : ''].filter(Boolean).join(' · ');
 
+  /** The app's question before a plugin's new or changed files may run (BrowserExtensionManager.approveIfNeeded). */
+  const approvalText = (p: Plugin) =>
+    `Turn on ${p.folderName}? “${p.folderName}” is in ${path.dirname(p.dirPath)}, and you haven't approved these files yet (it is new there, or its files changed). A plugin runs as AntiGem: it can read your chats, logins and files, and control the browser. Turn it on only if you put it there yourself or trust where it comes from.`;
+
+  const notApproved = (e: unknown) => e instanceof Error && e.message === NOT_APPROVED;
+  /** The plugin as the bridge lists it right now. */
+  const current = async (id: string) => (await service.refresh().catch(() => service.plugins())).find((x) => x.id === id);
+
+  /** Asks the user (unless they already confirmed), approves the current files, then turns the plugin on. */
+  const approveAndEnable = async (p: Plugin, confirmed: boolean): Promise<boolean> => {
+    if (!confirmed && !(await platform.confirm(approvalText(p), 'Turn on'))) return false;
+    await service.approve(p.id);
+    await service.setEnabled(p.id, true);
+    return true;
+  };
+
   // ---------------------------------------------------------------- pages
 
   const installedRows = (): SettingListRow[] =>
@@ -72,6 +88,7 @@ export function pluginHooks(service: PluginService): PluginHooks {
         `${p.name} · ${versionLabel(p.version)} · ${counts(p)}`,
         p.source ? `From ${p.source.repo}${p.source.ref ? `@${p.source.ref}` : ''}` : '',
         update ? `Update available: ${versionLabel(p.version)} → ${versionLabel(update.offered.version)}` : '',
+        p.needsApproval ? 'Not approved (new in this folder, or its files changed): it stays off until you turn it on and approve it' : '',
         err ? `Worker failed: ${err.split('\n')[0].slice(0, 160)}` : '',
         p.description,
       ]
@@ -87,10 +104,11 @@ export function pluginHooks(service: PluginService): PluginHooks {
         id: p.id,
         title: p.folderName,
         subtitle,
-        status: err ? 'Error' : update ? 'Update' : !p.isEnabled ? 'Off' : null,
-        statusTone: err ? 'error' : update ? 'warn' : 'muted',
+        status: p.needsApproval ? 'Not approved' : err ? 'Error' : update ? 'Update' : !p.isEnabled ? 'Off' : null,
+        statusTone: p.needsApproval || err ? 'error' : update ? 'warn' : 'muted',
         toggle: p.isEnabled,
         actions: [
+          ...(p.needsApproval ? [{ id: 'approve', label: 'Approve and turn on', confirm: approvalText(p) }] : []),
           ...(update ? [{ id: 'update', label: `Update to ${versionLabel(update.offered.version)}` }] : []),
           { id: 'updateZip', label: 'Update ZIP' },
           ...(p.isEnabled ? [{ id: 'reload', label: 'Reload' }] : []),
@@ -284,7 +302,9 @@ export function pluginHooks(service: PluginService): PluginHooks {
     return {
       id: `${repoLabel(repo)}|${plugin.path}`,
       title: `${plugin.name} · ${versionLabel(plugin.version)}`,
-      subtitle: [plugin.description, state].filter(Boolean).join(' · ') || null,
+      // a community plugin: made by someone else, reviewed and listed by this repository, installed from theirs
+      subtitle:
+        [plugin.owner ? `Community · by @${plugin.owner} · from ${plugin.upstream || repoLabel(repo)}` : '', plugin.description, state].filter(Boolean).join(' · ') || null,
       status: !installed ? null : c != null && c > 0 ? 'Update' : 'Installed',
       statusTone: c != null && c > 0 ? 'warn' : 'ok',
       actions: [{ id: 'install', label: action, ...(action === 'Reinstall' ? { confirm: `Reinstall ${plugin.name} from ${repoLabel(repo)}?` } : {}) }],
@@ -446,7 +466,14 @@ export function pluginHooks(service: PluginService): PluginHooks {
 
     async change(page, id, value, rowId) {
       if (id === 'installed' && rowId) {
-        await service.setEnabled(rowId, value === true);
+        try {
+          await service.setEnabled(rowId, value === true);
+        } catch (e) {
+          // new or changed files in a home folder run only after the user approves them here
+          if (!notApproved(e)) throw e;
+          const p = await current(rowId);
+          if (p) await approveAndEnable(p, false);
+        }
       }
     },
 
@@ -460,9 +487,20 @@ export function pluginHooks(service: PluginService): PluginHooks {
         const p = service.find(rowId);
         if (!p) throw new Error('Extension not found');
         if (actionId === 'updateZip') return installZip(p);
+        if (actionId === 'approve') {
+          // the row's confirm already asked the user
+          await approveAndEnable(p, true);
+          return `${p.folderName} is approved and on`;
+        }
         if (actionId === 'reload') {
-          await service.reload(p.id);
-          return `Reloaded ${p.folderName}`;
+          try {
+            await service.reload(p.id);
+            return `Reloaded ${p.folderName}`;
+          } catch (e) {
+            // files changed since they were approved: ask again before they run
+            if (!notApproved(e)) throw e;
+            return (await approveAndEnable((await current(p.id)) ?? p, false)) ? `Reloaded ${p.folderName}` : `${p.folderName} stays off`;
+          }
         }
         if (actionId === 'update') {
           const u = service.repos.updateFor(p);

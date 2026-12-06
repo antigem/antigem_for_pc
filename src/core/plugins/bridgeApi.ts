@@ -67,7 +67,16 @@ export class PluginBridge {
     const s = (v: unknown) => (typeof v === 'string' ? v : '');
     return {
       title: s(b.title),
-      plugins: (b.plugins ?? []).map((p) => ({ path: s(p.path), id: s(p.id), name: s(p.name) || s(p.path), version: s(p.version), description: s(p.description), iconUrl: s(p.iconUrl) })),
+      plugins: (b.plugins ?? []).map((p) => ({
+        path: s(p.path),
+        id: s(p.id),
+        name: s(p.name) || s(p.path),
+        version: s(p.version),
+        description: s(p.description),
+        iconUrl: s(p.iconUrl),
+        owner: s(p.owner),
+        upstream: s(p.upstream),
+      })),
       fromIndex: b.fromIndex === true,
     };
   }
@@ -102,6 +111,12 @@ export class PluginBridge {
   async setEnabled(id: string, enabled: boolean) {
     await this.post('set-enabled', { id, enabled });
   }
+  /** The user approved the plugin's current files (only after they confirmed it on screen). */
+  async approve(id: string): Promise<Plugin> {
+    const b = await this.post<{ plugin: Record<string, unknown> }>('approve', { id });
+    return pluginFromJson(b.plugin);
+  }
+
   async rename(id: string, folder: string): Promise<Plugin> {
     return pluginFromJson((await this.post<{ plugin: Record<string, unknown> }>('rename', { id, folder })).plugin);
   }

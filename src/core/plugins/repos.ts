@@ -9,7 +9,8 @@ export const REPO_INDEX = 'antigem-plugins.json';
 
 const DEFAULT_REPOS: [string, string][] = [
   ['dipeshkrydv/antigem_plugins', 'default_repo_added'],
-  ['Santoshkurmi/antigem_plugins', 'default_repo_added_santoshkurmi'],
+  // moved to the antigem organization (the app's default too); the "added" key stays, so nobody gets it twice
+  ['antigem/antigem_plugins', 'default_repo_added_santoshkurmi'],
 ];
 const NAME = '[A-Za-z0-9_.-]+';
 
