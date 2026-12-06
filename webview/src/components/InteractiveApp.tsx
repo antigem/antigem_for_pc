@@ -47,8 +47,26 @@ ${code}
 </html>`;
 }
 
-export function InteractiveAppBlock(props: { code: string; title?: string }) {
+/** The code language of a site file for its Code tab (InteractiveUiSite.kt siteLanguage). */
+function siteLanguage(name: string): string {
+  const ext = (name.split('.').pop() ?? '').toLowerCase();
+  return ext === 'htm' ? 'html' : ['js', 'mjs', 'cjs'].includes(ext) ? 'javascript' : ext === 'svg' ? 'xml' : ext === 'md' ? 'markdown' : ext;
+}
+
+/**
+ * [files] / [entry]: an app of several files written in the chat (```html_app:index.html with ```css:style.css …
+ * blocks of the same reply); [complete] false while any of them is still arriving (it waits instead of reloading).
+ */
+export function InteractiveAppBlock(props: { code: string; title?: string; files?: Record<string, string>; entry?: string; complete?: boolean }) {
   const [tab, setTab] = createSignal(0); // 0 = App, 1 = Code
+  const site = () => (props.files && props.entry ? props.files : null);
+  const fileNames = createMemo(() => Object.keys(site() ?? {}));
+  const [shownFile, setShownFile] = createSignal<string | null>(null);
+  const codeFile = () => {
+    const names = fileNames();
+    const f = shownFile();
+    return f && names.includes(f) ? f : (names[0] ?? null);
+  };
   const [reload, setReload] = createSignal(0);
   const [full, setFull] = createSignal(false);
   const [url, setUrl] = createSignal<string | null>(null);
@@ -61,12 +79,22 @@ export function InteractiveAppBlock(props: { code: string; title?: string }) {
 
   // the page's address (again after a reload, so a changed file on disk shows)
   createEffect(
-    on([() => props.code, reload], () => {
+    on([() => props.code, () => props.files, () => props.complete, reload], () => {
       let alive = true;
       onCleanup(() => (alive = false));
       setError(null);
       const p = filePath();
-      mediaUrl(p ? 'htmlFile' : 'html', p ?? wrapHtml(props.code)).then(
+      const files = site();
+      // a site still arriving: no page yet ("Building the app…")
+      if (files && props.complete === false) {
+        setUrl(null);
+        return;
+      }
+      // a site's html pages get the app's page around them when they are fragments
+      const req = files
+        ? mediaUrl('site', JSON.stringify({ entry: props.entry, files: Object.fromEntries(Object.entries(files).map(([n, t]) => [n, /\.html?$/i.test(n) ? wrapHtml(t) : t])) }))
+        : mediaUrl(p ? 'htmlFile' : 'html', p ?? wrapHtml(props.code));
+      req.then(
         (u) => alive && setUrl(u + (reload() ? `${u.includes('?') ? '&' : '?'}r=${reload()}` : '')),
         (e) => alive && (setUrl(null), setError(e instanceof Error ? e.message : String(e))),
       );
@@ -74,7 +102,7 @@ export function InteractiveAppBlock(props: { code: string; title?: string }) {
   );
 
   const frame = (cls: string) => (
-    <Show when={url()} keyed fallback={<div class="iapp-msg">{error() ?? 'Starting…'}</div>}>
+    <Show when={url()} keyed fallback={<div class="iapp-msg">{error() ?? (site() && props.complete === false ? 'Building the app…' : 'Starting…')}</div>}>
       {(u) => <iframe class={cls} src={u} sandbox={SANDBOX} allow="clipboard-write; fullscreen; autoplay" title={title()} />}
     </Show>
   );
@@ -110,7 +138,24 @@ export function InteractiveAppBlock(props: { code: string; title?: string }) {
         <IconButton icon="open_in_full" size={28} iconSize={15} color="var(--primary)" title="Fullscreen" onClick={() => setFull(true)} />
       </div>
       <div class="mmd-divider" />
-      <Show when={tab() === 0} fallback={<CodeBlock code={props.code} lang={filePath() ? 'text' : 'html'} complete />}>
+      <Show
+        when={tab() === 0}
+        fallback={
+          <Show when={site() && codeFile()} fallback={<CodeBlock code={props.code} lang={filePath() ? 'text' : 'html'} complete />}>
+            {/* a site: its files, one at a time */}
+            <div class="iapp-files" role="tablist" aria-label="Files">
+              {fileNames().map((n) => (
+                <button class="iapp-file" classList={{ on: n === codeFile() }} role="tab" aria-selected={n === codeFile()} onClick={() => setShownFile(n)}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            <Show when={codeFile()} keyed>
+              {(f) => <CodeBlock code={site()![f] ?? ''} lang={siteLanguage(f)} complete={props.complete !== false} />}
+            </Show>
+          </Show>
+        }
+      >
         <div class="iapp-body">
           {/* one running copy at a time: the fullscreen view takes over */}
           <Show when={!full()} fallback={<div class="iapp-msg">Running in fullscreen</div>}>

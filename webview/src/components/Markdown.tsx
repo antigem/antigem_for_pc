@@ -129,7 +129,7 @@ export function BlockView(props: {
       <Match when={b().t === 'ui'}>
         {/* a streaming app is shown as code until it is complete (a half page would run half its script) */}
         <Show when={!props.streaming} fallback={<CodeBlock code={as('ui').html} lang="html" complete={false} />}>
-          <InteractiveAppBlock code={as('ui').html} />
+          <InteractiveAppBlock code={as('ui').html} files={as('ui').files} entry={as('ui').entry} complete={as('ui').complete} />
         </Show>
       </Match>
       <Match when={b().t === 'img'}>

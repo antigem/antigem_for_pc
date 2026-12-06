@@ -1360,7 +1360,7 @@ export type ViewToHost =
    * Code webview can play) or a YouTube video id (`youtube`). Answered
    * with mediaUrl.
    */
-  | { type: 'mediaUrl'; reqId: string; kind: 'html' | 'htmlFile' | 'file' | 'player' | 'youtube'; value: string; start?: number }
+  | { type: 'mediaUrl'; reqId: string; kind: 'html' | 'site' | 'htmlFile' | 'file' | 'player' | 'youtube'; value: string; start?: number }
   /** Files / folders dropped on the view (VS Code explorer or OS): answered with `attachments {reqId}`. */
   | { type: 'resolveDrop'; reqId: string; uris: string[] }
   /** Search the content of chats (drawer deep search): answered with chatSearchResult. */

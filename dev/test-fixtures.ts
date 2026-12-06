@@ -755,6 +755,7 @@ runChecks(loaded);
   check(hiddenPlacement(claude, 'CLAUDE', '/tmp/a.txt is broken') === 'front', 'placement: a path is not a command (context in front, as in the app)');
   check(hiddenPlacement(claude, 'CLAUDE', '/unknown thing') === 'after', 'placement: an unknown "/name" keeps the context after it');
   check(hiddenPlacement(fake('AGY', [], () => 'hold'), 'AGY', '/compact') === 'hold', "placement: Antigravity's backend decides for its commands");
+  check(hiddenPlacement(claude, 'CLAUDE', '/playground a game', ['/playground']) === 'front', "placement: AntiGem's own commands (expanded to text) get the context in front");
 }
 {
   // global context: sent on a new chat, not again while unchanged, again after the chat was compacted

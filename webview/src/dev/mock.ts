@@ -1574,6 +1574,18 @@ function showcaseHistory(cid: string): ChatMessage[] {
       createdAt: t0 + 8 * 60_000 + 20_000,
       modelId: 'opus',
     },
+    {
+      id: `${cid}-a4`,
+      conversationId: cid,
+      role: 'ASSISTANT',
+      // a multi-file html_app site (the Code tab lists its files)
+      content: `A two-file app:\n\n${fence}html_app:index.html\n<!DOCTYPE html>\n<html><head><link rel="stylesheet" href="style.css"></head><body><h1>21°</h1></body></html>\n${fence}\n\n${fence}css:style.css\nbody { background: #0f172a; color: #5eead4; font: 16px system-ui }\n${fence}`,
+      toolCalls: [],
+      isStreaming: false,
+      attachments: [],
+      createdAt: t0 + 8 * 60_000 + 40_000,
+      modelId: 'opus',
+    },
     { id: `${cid}-s1`, conversationId: cid, role: 'SUMMARY', content: 'The user is building a weather dashboard. Done: glass cards, aurora background, high-DPI chart, 72px forecast cards.', contextSummary: 'The user is building a weather dashboard.', toolCalls: [], isStreaming: false, attachments: [], createdAt: t0 + 9 * 60_000 },
   ];
 }

@@ -20,6 +20,8 @@ import { uriToPath } from '../paths';
 
 type Entry =
   | { kind: 'html'; html: string; at: number }
+  // an app of several files written in the chat (```html_app:index.html + ```css:style.css …): path → text
+  | { kind: 'site'; files: Record<string, string>; entry: string; key: string; at: number }
   | { kind: 'dir'; dir: string; at: number }
   | { kind: 'file'; file: string; at: number }
   | { kind: 'remote'; url: string; at: number }
@@ -151,6 +153,20 @@ export class PreviewServer {
     return `${this.base}/p/${this.put({ kind: 'html', html, at: Date.now() })}/`;
   }
 
+  /**
+   * An app of several files written in the chat ([files]: path → text; [entry]: the page to open first). Served at its
+   * own address, so relative links, ES module imports and fetch('data.json') between them work.
+   */
+  site(files: Record<string, string>, entry: string): string {
+    const size = Object.values(files).reduce((n, t) => n + t.length, 0);
+    if (size > MAX_HTML) throw new Error('The app is too big to preview (over 4 MB)');
+    if (!(entry in files)) throw new Error(`The app has no ${entry}`);
+    const start = entry.split('/').map(encodeURIComponent).join('/');
+    const key = JSON.stringify([entry, files]);
+    for (const [id, e] of this.entries) if (e.kind === 'site' && e.key === key) return `${this.base}/p/${id}/${start}`;
+    return `${this.base}/p/${this.put({ kind: 'site', files, entry, key, at: Date.now() })}/${start}`;
+  }
+
   /** An app on disk: its .html file, with the files of its folder (css, js, images) next to it. */
   htmlFile(file: string): string {
     const abs = path.resolve(uriToPath(file));
@@ -222,6 +238,20 @@ export class PreviewServer {
       if (kind === 'p' && e.kind === 'html') {
         if (parts.length > 2) return this.fail(res, 404);
         return this.send(res, 200, e.html, 'text/html; charset=utf-8', req.method === 'HEAD', APP_CSP);
+      }
+      if (kind === 'p' && e.kind === 'site') {
+        let rel: string;
+        try {
+          rel = decodeURIComponent(parts.slice(2).join('/'));
+        } catch {
+          return this.fail(res, 400);
+        }
+        if (!rel) rel = e.entry;
+        else if (url.pathname.endsWith('/')) rel += '/index.html';
+        const name = [rel, `${rel}.html`, `${rel}/index.html`].find((n) => n in e.files);
+        if (!name) return this.send(res, 404, `Not in this app: ${rel}`, 'text/plain; charset=utf-8', req.method === 'HEAD');
+        const type = MIME[path.extname(name).slice(1).toLowerCase()] ?? 'text/plain; charset=utf-8';
+        return this.send(res, 200, e.files[name], type, req.method === 'HEAD', /\.html?$/i.test(name) ? APP_CSP : null);
       }
       if (kind === 'p' && e.kind === 'dir') {
         let rel: string;

@@ -534,3 +534,25 @@
   font-size: calc(12.5 * var(--sp));
   font-variant-numeric: tabular-nums;
 }
+
+/* a site's files in the Code tab (InteractiveUiView.kt file picker) */
+.iapp-files {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 10px 0;
+}
+.iapp-file {
+  border: 1px solid color-mix(in srgb, var(--on-surface) 14%, transparent);
+  background: none;
+  color: color-mix(in srgb, var(--on-surface) 75%, transparent);
+  font: 12px var(--mono, ui-monospace, monospace);
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.iapp-file.on {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}

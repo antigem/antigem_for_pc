@@ -38,7 +38,12 @@ export type Block =
   | { t: 'mermaid'; code: string; open: boolean }
   /** An ```antigem-memory block (Agent memory): shown as a chip; `complete` once its closing fence arrived. */
   | { t: 'memory'; body: string; complete: boolean }
-  | { t: 'ui'; html: string; title: string }
+  /**
+   * An ```html_app block. [entry]: its file name (```html_app:index.html) when it is a site of several files, which are
+   * then in [files] (path → text, the entry first; see groupAppFiles). [complete]: its closing fence (and every file's)
+   * arrived; until then the card waits instead of reloading per token.
+   */
+  | { t: 'ui'; html: string; title: string; entry?: string; files?: Record<string, string>; open?: boolean; complete?: boolean }
   | { t: 'img'; alt: string; url: string }
   | { t: 'video'; alt: string; url: string }
   | { t: 'yt'; videoId: string; url: string; title: string; thumb: string | null }
@@ -461,7 +466,12 @@ function parseLines(lines: string[], from: number, tools: ToolIndex, out: Block[
       else if (l === 'mermaid') push({ t: 'mermaid', code: cl.join('\n').trim(), open }, at);
       // Agent memory: the bridge saves it, the chat shows a chip
       else if (l.split(/\s+/)[0] === 'antigem-memory') push({ t: 'memory', body: cl.join('\n'), complete: !open }, at);
-      else if (UI_LANGS.has(l)) push({ t: 'ui', html: cl.join('\n').trim(), title: 'Interactive App' }, at);
+      // ```html_app (one page) or ```html_app:index.html (a site whose other files are ```css:style.css … blocks of this
+      // message, see groupAppFiles)
+      else if (UI_LANGS.has(l.split(':')[0])) {
+        const entry = l.includes(':') ? appFilePath(lang.slice(lang.indexOf(':') + 1)) : null;
+        push({ t: 'ui', html: cl.join('\n').trim(), title: 'Interactive App', ...(entry ? { entry } : {}), open }, at);
+      }
       else push({ t: 'code', lang, code: cl.join('\n'), open }, at);
       i++;
       continue;
@@ -624,12 +634,61 @@ function parseLines(lines: string[], from: number, tools: ToolIndex, out: Block[
 }
 
 /** Tool calls the text never placed get their card at the end (as the app does). */
+/** A file name after ```lang: — a relative path inside the app (no "..", no hidden parts), or null. */
+function appFilePath(raw: string): string | null {
+  const p = raw.trim().replace(/^\.\//, '').replace(/^\/+/, '');
+  if (!p || p.length > 200 || /[\s\\?#]/.test(p)) return null;
+  if (p.split('/').some((x) => !x || x.startsWith('.'))) return null;
+  return p;
+}
+
+/** The app block of a ```html_app that only names an .html file on disk (not a site written in the chat). */
+const DISK_PAGE = /^(?:file:\/\/)?(?:\/|[A-Za-z]:[\\/])\S*\.html?$/i;
+
+/**
+ * A multi-file app (MarkdownContent.kt groupAppFiles): when a message has an ```html_app:<entry> block, its
+ * ```lang:<path> code blocks (css:style.css, js:app.js, html_app:about.html …) are the app's other files. They join the
+ * first named app block (one card, with a file picker in its Code tab) instead of showing as code. Without a named app
+ * block nothing changes. While a fence is still open a file may still be arriving: the app waits.
+ */
+function groupAppFiles(blocks: Block[]): Block[] {
+  const isSite = (b: Block): b is Extract<Block, { t: 'ui' }> => b.t === 'ui' && !!b.entry && !DISK_PAGE.test(b.html.trim());
+  const appIndex = blocks.findIndex(isSite);
+  if (appIndex < 0) return blocks;
+  const app = blocks[appIndex] as Extract<Block, { t: 'ui' }>;
+  const files: Record<string, string> = { [app.entry!]: app.html };
+  let open = !!app.open;
+  const out: Block[] = [];
+  let appAt = 0;
+  blocks.forEach((b, i) => {
+    if (i === appIndex) {
+      appAt = out.length;
+      return;
+    }
+    let named: [string, string] | null = null;
+    if (b.t === 'code' && b.lang.includes(':')) {
+      const f = appFilePath(b.lang.slice(b.lang.indexOf(':') + 1));
+      if (f) named = [f, b.code.replace(/\s+$/, '')];
+      if (f && b.open) open = true;
+    } else if (isSite(b)) {
+      named = [b.entry!, b.html];
+      if (b.open) open = true;
+    }
+    if (named) {
+      if (!(named[0] in files)) files[named[0]] = named[1];
+    } else out.push(b);
+  });
+  out.splice(appAt, 0, { ...app, files, complete: !open });
+  return out;
+}
+
 function finishBlocks(blocks: Block[], calls: ToolCall[]): Block[] {
   const handled = blocks.filter((b): b is Extract<Block, { t: 'tool' }> => b.t === 'tool');
   const handledIds = new Set(handled.map((b) => b.id));
   // a call the text showed through an inline tag (<execute_command> …) already has its card
   const synthetic = handled.map((b) => b.synthetic).filter((x): x is ToolCall => !!x);
-  const out = blocks.slice();
+  // (a site's files join its app card)
+  const out = groupAppFiles(blocks.slice());
   for (const c of calls) {
     if (handledIds.has(c.id)) continue;
     const covered = synthetic.some(

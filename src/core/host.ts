@@ -1117,7 +1117,7 @@ export class AppHost {
         const expanded = this.settings.expand(withSel, this.jarvis?.isJarvisTarget(msg.conversationId, msg.isNew, msg.jarvis === true) ?? false);
         const jarvisText = this.jarvis?.wrapSend(msg.conversationId, msg.agent, expanded, msg.isNew, msg.jarvis === true) ?? null;
         // a message that starts with the agent's own command: the hidden context goes after it, or waits
-        const placement = hiddenPlacement(backend, msg.agent, msg.text);
+        const placement = hiddenPlacement(backend, msg.agent, msg.text, this.settings.slashItems().map((c) => c.command));
         let req: SendRequest = {
           conversationId: msg.conversationId,
           isNew: msg.isNew,
@@ -1423,7 +1423,12 @@ export class AppHost {
           url =
             msg.kind === 'html'
               ? srv.html(msg.value)
-              : msg.kind === 'htmlFile'
+              : msg.kind === 'site'
+                ? (() => {
+                    const v = JSON.parse(msg.value) as { files: Record<string, string>; entry: string };
+                    return srv.site(v.files, v.entry);
+                  })()
+                : msg.kind === 'htmlFile'
                 ? srv.htmlFile(msg.value)
                 : msg.kind === 'file'
                   ? srv.file(msg.value)
@@ -1657,10 +1662,12 @@ const LEADING_COMMAND = /^\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/;
  * theirs without the text, Antigravity only from the message's first item (its backend decides). So a known command
  * keeps the context for the chat's next message ('hold'); an unknown "/name" gets it after the text, the rest in front.
  */
-export function hiddenPlacement(backend: AgentBackend, agent: string, typed: string): HiddenPlacement {
+export function hiddenPlacement(backend: AgentBackend, agent: string, typed: string, ownCommands: string[] = []): HiddenPlacement {
   const text = typed.trimStart();
   const name = LEADING_COMMAND.exec(text)?.[1]?.toLowerCase();
   if (!name) return 'front';
+  // AntiGem's own commands (/playground, the user's custom ones) become text before the agent sees them
+  if (ownCommands.some((c) => c.replace(/^\//, '').toLowerCase() === name)) return 'front';
   if (backend.hiddenPlacement) return backend.hiddenPlacement(text);
   // (Codex's and OpenCode's skills are attached and the text goes along: the context can go with them)
   const commandsOnly = agent === 'CODEX' || agent === 'OPENCODE';
