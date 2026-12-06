@@ -23,8 +23,9 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 
 Overall ≈ 58% of the plan (by phase size): phases 0–6 done. 31 commits on branch `app-parity` of antigem-vscode, 2 on
 `standalone` of the app repo (cb45a5a1 one bridge, 12c22215 Claude bridge-restart fix); nothing pushed. Newest build
-for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase5.vsix` (not installed by them yet; installing
-restarts the extension and cuts the chat running in it).
+for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase6.vsix` (2026-12-06, bridges rebuilt from
+the app's current tree; not installed by them yet: their VS Code still runs the 2026-11-22 build, which is why they saw
+no Antigravity chips; installing restarts the extension and cuts the chat running in it).
 Nothing uncommitted.
 
 Fixture checks: `npx esbuild dev/test-fixtures.ts --bundle --platform=node --target=node20
@@ -44,7 +45,6 @@ model use): `dev/test-agy-step-detail.ts`, `dev/test-agy-compact.ts` (same env).
 
 **Next steps, in order:**
 1. Phase 7 (pets, 05-pets-themes-home.md A), then phases 8–10 per 06-phases.md.
-   The `bin/` bridge binaries predate app 46c5ee81 (subagent titles): rebuild them before the next VSIX.
    When the app's themes change: `node scripts/gen-app-themes.mjs` (writes webview/src/themes.app.ts).
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
@@ -98,6 +98,13 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   touched.
 
 ## Log
+
+- 2026-12-06 · Before Phase 7 (user): agent chooser says "Claude" (one line; "Claude Code" wrapped), the Antigravity
+  strip checked live on 1254/1255 (Turbo · Thinking · High · Context 25% · Browser · Prompts on a real chat; the
+  /context card fills), Browser card: no "Nothing to show." spinner above a note-only card, + "Copy the link" (the
+  phone dialog has it), mock host shows the Antigravity chips too. dsh Browser chip noted for Phase 9. "Turn on and
+  open" not pressed live (it would switch on browser access in the bridge state the user's own bridge shares).
+  VSIX phase6 built.
 
 - 2026-12-06 · Phase 6 done: Codex custom providers (helper; cedd48f): page, presets, test / fetch / import, provider
   models in the sheet ("@provider/model", provider chips), switch-provider chip (move = bridge fork, view follows via

@@ -671,7 +671,7 @@ export class AgyBackend implements AgentBackend {
     readonly bridge: BridgeManager,
     readonly store: KeyValueStore,
     readonly log: Logger,
-    private opts: { openUrl: (url: string) => void; openFile?: (path: string) => void } = { openUrl: () => undefined },
+    private opts: { openUrl: (url: string) => void; openFile?: (path: string) => void; copy?: (text: string) => void } = { openUrl: () => undefined },
   ) {
     this.settings = new AgySettings(this);
     this.accounts = new AgyAccounts(bridge, { changed: () => this.notifySettings(), accountChanged: () => void this.accountChanged(), log });
@@ -1333,7 +1333,7 @@ export class AgyBackend implements AgentBackend {
     return {
       ...base,
       note: `Antigravity's web page opens ${this.webCascade(conversationId) ? 'on this chat' : 'on its home page'}. The link works once, for 2 minutes; the browser then stays signed in for 30 days.`,
-      actions: [{ id: 'open', label: 'Open in your browser', primary: true }],
+      actions: [{ id: 'open', label: 'Open in your browser', primary: true }, ...(this.opts.copy ? [{ id: 'copy', label: 'Copy the link' }] : [])],
     };
   }
 
@@ -1362,7 +1362,7 @@ export class AgyBackend implements AgentBackend {
       await this.send({ conversationId, isNew: false, text: '/compact', attachments: [], modelId: null, workspaceUri: null });
       return;
     }
-    if (id === 'browser' && (value === 'action:open' || value === 'action:enable')) {
+    if (id === 'browser' && (value === 'action:open' || value === 'action:enable' || value === 'action:copy')) {
       try {
         if (value === 'action:enable') {
           const res = await this.bridge.fetch('/api/agy/web/settings', {
@@ -1376,7 +1376,10 @@ export class AgyBackend implements AgentBackend {
         }
         const link = await this.webLink(conversationId);
         if (!link.success || !link.url) throw new Error(link.hub_online === false ? 'The Antigravity hub is not running. Start it and try again.' : link.error || 'Could not get the link');
-        this.openUrl(link.url);
+        if (value === 'action:copy' && this.opts.copy) {
+          this.opts.copy(link.url);
+          this.notify('info', 'Link copied: it works once, for 2 minutes');
+        } else this.openUrl(link.url);
       } catch (e) {
         this.notify('error', `Browser: ${errText(e)}`);
       }

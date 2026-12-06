@@ -112,7 +112,7 @@ const CTL_DEFAULTS: Record<AgentKind, Ctl> = {
   CLAUDE: { mode: 'auto', effort: '', thinking: 'on' },
   CODEX: { plan: 'off', reasoning: 'medium', approvals: 'auto' },
   OPENCODE: { agent: 'build', approvals: 'ask' },
-  AGY: {},
+  AGY: { preset: 'default', thinking: 'hydrogen-high' },
 };
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
@@ -193,7 +193,68 @@ function controlsFor(agent: AgentKind, c: Ctl, started: boolean): ControlChipVie
       { id: 'approvals', title: 'Approvals', note: 'Applies to this chat right away and to new chats. Requests show above the message box.', label: m[1], kind: 'select', value: m[0], icon: m[3], tone: m[0] === 'auto' ? 'warn' : null, options: modes.map(([value, label, description]) => ({ value, label, description })) },
     ];
   }
+  if (agent === 'AGY') {
+    // the app's AgyControlsStrip: preset, thinking level, context (once a reply came), Browser
+    const presets: [string, string, string, string, ControlChipView['tone']][] = [
+      ['default', 'Default', 'Terminal commands require confirmation. Files outside workspace require confirmation.', 'shield', null],
+      ['machine', 'Full machine', 'Terminal commands require confirmation. Full read/write access to all files on this computer.', 'folder_open', 'warn'],
+      ['turbo', 'Turbo', 'Full auto-run: terminal commands execute immediately and all files can be accessed.', 'bolt', 'success'],
+      ['settings:agy.permissions', 'Custom', 'Configure terminal command execution and external filesystem permissions separately.', 'tune', 'accent'],
+    ];
+    const levels: [string, string][] = [
+      ['hydrogen-low', 'Low'],
+      ['hydrogen-medium', 'Medium'],
+      ['hydrogen-high', 'High'],
+      ['hydrogen-xhigh', 'Extra High'],
+    ];
+    const p = presets.find((x) => x[0] === c.preset) ?? presets[0];
+    const out: ControlChipView[] = [
+      { id: 'preset', label: p[1], title: 'Commands & Permissions', note: 'For every Antigravity chat.', kind: 'select', value: p[0], icon: p[3], tone: p[4], options: presets.map(([value, label, description]) => ({ value, label, description })) },
+      { id: 'thinking', label: `Thinking · ${levels.find((l) => l[0] === c.thinking)?.[1] ?? 'High'}`, title: 'Thinking', note: 'How long Gemini 4 Hydrogen thinks', kind: 'select', value: c.thinking, icon: 'psychology', tone: 'accent', options: levels.map(([value, label]) => ({ value, label, description: `Gemini 4 Hydrogen (${label})` })) },
+    ];
+    if (started) out.push({ id: 'context', label: 'Context 23%', title: 'Context window', kind: 'info', value: '118000', icon: 'data_usage', tone: 'success' });
+    out.push({ id: 'browser', label: 'Browser', title: 'Open in a browser', kind: 'info', value: '', icon: 'language', tone: 'muted' });
+    return out;
+  }
   return [];
+}
+
+/** Antigravity's cards for its info chips (`/context`, Browser). */
+function agyChipDetailsFor(id: string, conversationId: string | null): ChipDetailsView | null {
+  const base = { chipId: id, conversationId };
+  if (id === 'browser')
+    return {
+      ...base,
+      title: 'Open in a browser',
+      note: "Antigravity's web page opens on this chat. The link works once, for 2 minutes; the browser then stays signed in for 30 days.",
+      actions: [
+        { id: 'open', label: 'Open in your browser', primary: true },
+        { id: 'copy', label: 'Copy the link' },
+      ],
+    };
+  if (id === 'context')
+    return {
+      ...base,
+      title: 'Context window',
+      subtitle: 'Antigravity · Gemini 4 Hydrogen (High)',
+      headline: { value: '118k / 512k tokens', caption: '23% used', tone: 'ok' },
+      breakdown: {
+        total: 512_000,
+        parts: [
+          { label: 'Conversation', value: 84_000, text: '84.0k', color: '#6A9BCC' },
+          { label: 'Tools', value: 22_000, text: '22.0k', color: '#D97757' },
+          { label: 'System', value: 12_000, text: '12.0k', color: '#9C87D9' },
+          { label: 'Free space', value: 394_000, text: '394k', free: true },
+        ],
+      },
+      rows: [
+        { label: 'Conversation › Messages', value: '61.2k' },
+        { label: 'Conversation › Tool results', value: '22.8k' },
+      ],
+      note: 'Compact now summarizes the conversation so far to free up context: from then on the model works from that summary instead of the full history.',
+      actions: [{ id: 'compact', label: 'Compact now' }],
+    };
+  return null;
 }
 
 /** Claude Code's cards for its info chips (context window, prompt cache, usage limits); null = no card (a toast). */
@@ -1205,7 +1266,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
         const ctl = ctlOf(key, m.agent);
         if (m.value === 'details') {
           // Claude Code answers with a card: first "loading", then the full one (other agents toast)
-          const card = m.agent === 'CLAUDE' ? chipDetailsFor(m.id, m.conversationId) : null;
+          const card = m.agent === 'CLAUDE' ? chipDetailsFor(m.id, m.conversationId) : m.agent === 'AGY' ? agyChipDetailsFor(m.id, m.conversationId) : null;
           if (card) {
             post({ type: 'chipDetails', details: { chipId: card.chipId, conversationId: card.conversationId, title: card.title, subtitle: card.subtitle, loading: true } });
             setTimeout(() => post({ type: 'chipDetails', details: card }), 600 * SPEED);
@@ -1213,7 +1274,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
           break;
         }
         if (m.value.startsWith('action:')) {
-          post({ type: 'toast', level: 'info', message: m.value === 'action:compact' ? 'Compacting the conversation…' : `Ran ${m.value.slice(7)}` });
+          post({ type: 'toast', level: 'info', message: m.value === 'action:compact' ? 'Compacting the conversation…' : m.value === 'action:open' ? 'Opened Antigravity in your browser' : m.value === 'action:copy' ? 'Link copied: it works once, for 2 minutes' : `Ran ${m.value.slice(7)}` });
           break;
         }
         if (m.value === 'run') {

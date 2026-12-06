@@ -184,6 +184,8 @@ export function ChipDetailsCard(props: { details: ChipDetailsView | null; agent:
     const x = d();
     return !!x && !!(x.error || x.headline || x.breakdown?.parts.length || x.meters?.length || x.rows?.length);
   };
+  // a card that is only a note and buttons (Antigravity's Browser) has no body: no "Nothing to show." above the note
+  const hasFoot = () => !!(d()?.note || d()?.actions?.length);
   return (
     <>
       <PopHead agent={props.agent} title={d()?.title || props.title} sub={d()?.subtitle}>
@@ -191,77 +193,81 @@ export function ChipDetailsCard(props: { details: ChipDetailsView | null; agent:
           <span class="cp-spin" title="Updating" />
         </Show>
       </PopHead>
-      <div class="cd-body">
-        <Show
-          when={hasBody()}
-          fallback={
-            <div class="cd-wait">
-              <span class="cp-spin" />
-              <span>{loading() ? 'Reading…' : 'Nothing to show.'}</span>
-            </div>
-          }
-        >
-          <Show when={d()!.error}>
-            <div class="cd-error">
-              <Icon name="error_o" size={15} />
-              <span>{d()!.error}</span>
-            </div>
-          </Show>
-          <Show when={d()!.headline}>
-            {(h) => (
-              <div class="cd-headline">
-                <span class="cd-value" style={{ color: toneColor(h().tone, props.accent) }}>
-                  {h().value}
-                </span>
-                <Show when={h().caption}>
-                  <span class="cd-caption">{h().caption}</span>
+      <Show when={hasBody() || loading() || !hasFoot()}>
+        <div class="cd-body">
+          <Show
+            when={hasBody()}
+            fallback={
+              <div class="cd-wait">
+                <Show when={loading()}>
+                  <span class="cp-spin" />
                 </Show>
+                <span>{loading() ? 'Reading…' : 'Nothing to show.'}</span>
               </div>
-            )}
-          </Show>
-          <Show when={d()!.breakdown?.parts.length}>
-            <Breakdown b={d()!.breakdown!} />
-          </Show>
-          <Show when={d()!.meters?.length}>
-            <div class="cd-meters">
-              <For each={d()!.meters}>
-                {(m) => {
-                  const used = () => Math.max(0, Math.min(1, m.used));
-                  const fill = () => toneColor(m.tone, props.accent) ?? (used() >= 0.9 ? 'var(--danger)' : used() >= 0.75 ? 'var(--warning)' : props.accent);
-                  return (
-                    <div class="cd-meter">
-                      <span class="cd-meter-label">{m.label}</span>
-                      <span class="cd-meter-text" style={{ color: toneColor(m.tone, props.accent) }}>
-                        {m.text || `${Math.round(used() * 100)}%`}
+            }
+          >
+            <Show when={d()!.error}>
+              <div class="cd-error">
+                <Icon name="error_o" size={15} />
+                <span>{d()!.error}</span>
+              </div>
+            </Show>
+            <Show when={d()!.headline}>
+              {(h) => (
+                <div class="cd-headline">
+                  <span class="cd-value" style={{ color: toneColor(h().tone, props.accent) }}>
+                    {h().value}
+                  </span>
+                  <Show when={h().caption}>
+                    <span class="cd-caption">{h().caption}</span>
+                  </Show>
+                </div>
+              )}
+            </Show>
+            <Show when={d()!.breakdown?.parts.length}>
+              <Breakdown b={d()!.breakdown!} />
+            </Show>
+            <Show when={d()!.meters?.length}>
+              <div class="cd-meters">
+                <For each={d()!.meters}>
+                  {(m) => {
+                    const used = () => Math.max(0, Math.min(1, m.used));
+                    const fill = () => toneColor(m.tone, props.accent) ?? (used() >= 0.9 ? 'var(--danger)' : used() >= 0.75 ? 'var(--warning)' : props.accent);
+                    return (
+                      <div class="cd-meter">
+                        <span class="cd-meter-label">{m.label}</span>
+                        <span class="cd-meter-text" style={{ color: toneColor(m.tone, props.accent) }}>
+                          {m.text || `${Math.round(used() * 100)}%`}
+                        </span>
+                        <span class="cd-meter-bar">
+                          <span style={{ width: `${used() * 100}%`, background: fill() }} />
+                        </span>
+                        <Show when={m.detail}>
+                          <span class="cd-meter-detail">{m.detail}</span>
+                        </Show>
+                      </div>
+                    );
+                  }}
+                </For>
+              </div>
+            </Show>
+            <Show when={d()!.rows?.length}>
+              <div class="cd-rows">
+                <For each={d()!.rows}>
+                  {(r) => (
+                    <>
+                      <span class="cd-row-label">{r.label}</span>
+                      <span class="cd-row-value" style={{ color: toneColor(r.tone, props.accent) }}>
+                        {r.value}
                       </span>
-                      <span class="cd-meter-bar">
-                        <span style={{ width: `${used() * 100}%`, background: fill() }} />
-                      </span>
-                      <Show when={m.detail}>
-                        <span class="cd-meter-detail">{m.detail}</span>
-                      </Show>
-                    </div>
-                  );
-                }}
-              </For>
-            </div>
+                    </>
+                  )}
+                </For>
+              </div>
+            </Show>
           </Show>
-          <Show when={d()!.rows?.length}>
-            <div class="cd-rows">
-              <For each={d()!.rows}>
-                {(r) => (
-                  <>
-                    <span class="cd-row-label">{r.label}</span>
-                    <span class="cd-row-value" style={{ color: toneColor(r.tone, props.accent) }}>
-                      {r.value}
-                    </span>
-                  </>
-                )}
-              </For>
-            </div>
-          </Show>
-        </Show>
-      </div>
+        </div>
+      </Show>
       <Show when={d()?.note || d()?.actions?.length}>
         <div class="mp-foot cp-foot">
           <Show when={d()!.note}>

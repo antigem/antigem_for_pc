@@ -73,8 +73,8 @@ status bar count; no notifications); 8.6 suggested routines + Continue / Drop; 8
 
 ## Phase 9 · DeepSeek Harness (03 C)
 
-Desktop install path in the bridge; `src/core/dsh/` backend, transcript, settings pages; chooser badge; Teams members
-may use it.
+Desktop install path in the bridge; `src/core/dsh/` backend, transcript, settings pages; chooser badge; controls strip
+with the Browser chip (user, 2026-12-06); Teams members may use it.
 
 ## Phase 10 · Finishing
 

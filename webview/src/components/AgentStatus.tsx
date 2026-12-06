@@ -167,9 +167,10 @@ export function AgentStatusMenu(props: { anchor: () => HTMLElement | undefined; 
   );
 }
 
-/** Segmented picker for the agent of a new chat, with each agent's status dot. */
 /** The letters on an agent's badge (AgentPicker.kt badgeLetters). */
 const BADGE_LETTERS: Record<AgentKind, string> = { AGY: 'AGY', CLAUDE: 'CC', OPENCODE: 'OC', CODEX: 'CX' } as Record<AgentKind, string>;
+/** The short name under a badge: one line in the 58px column ("Claude Code" wrapped to two). */
+const badgeName = (a: AgentKind) => (a === 'CLAUDE' ? 'Claude' : agentLabel(a));
 
 /**
  * Picker for the agent of a new chat (AgentPicker.kt): a row of round badges, the agent's letters in its color with its
@@ -205,7 +206,7 @@ export function AgentPicker(props: { selected: AgentKind; agents: AgentKind[]; o
                   </Show>
                 </span>
                 <span class="agent-badge-name" style={{ 'font-size': sp(10.5) }}>
-                  {agentLabel(a)}
+                  {badgeName(a)}
                 </span>
               </button>
             );

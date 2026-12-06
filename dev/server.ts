@@ -151,7 +151,7 @@ const platform: Platform = {
 };
 
 // projectDir: the folder open in this window (Claude's "This project" MCP servers and memory)
-const opts = { openUrl: platform.openUrl, openFile: platform.openFile, projectDir: () => platform.workspaceFolders()[0]?.path ?? null };
+const opts = { openUrl: platform.openUrl, openFile: platform.openFile, copy: platform.copy, projectDir: () => platform.workspaceFolders()[0]?.path ?? null };
 const host = new AppHost(
   {
     AGY: new AgyBackend(bridge, kv, log, opts),

@@ -98,6 +98,9 @@ dsh is a Node CLI, so it fits a PC better than a phone. Plan:
 2. Host: `src/core/dsh/` as an `AgentBackend` (`DshBackend.ts`, `DshTranscript.ts` ported from `DshTranscript.kt`,
    `DshSettings.ts` pages: Install & server, Providers incl. custom OpenAI-compatible ones, MCP, Plugins, approval mode).
 3. Webview: agent colour, icon, chooser entry (see 05), settings search tags if search is ported.
+   Controls strip like the phone's dsh strip, **including the Browser chip** (dsh's own web page, as the phone's
+   dsh browser dialog; the user asked for it 2026-12-06, same card as Antigravity's: Open in your browser / Copy the
+   link). Chooser badge "DS" with a one-line short name (e.g. "DeepSeek"), like "Claude" for Claude Code.
 4. Test against the same chats on the phone (history paging by `seq`, Stop, questions, approvals; desktop dsh does have
    a sandbox, so approvals happen more often than on the phone).
 
