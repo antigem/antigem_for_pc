@@ -1121,7 +1121,8 @@ export class AppHost {
         let req: SendRequest = {
           conversationId: msg.conversationId,
           isNew: msg.isNew,
-          text: jarvisText ?? this.settings.wrap(expanded, msg.isNew, msg.conversationId, msg.agent, placement),
+          // (the chat's compactions so far: after one the context goes again)
+          text: jarvisText ?? this.settings.wrap(expanded, msg.isNew, msg.conversationId, msg.agent, placement, msg.isNew ? 0 : summaryCount(backend, msg.conversationId)),
           attachments: others,
           modelId: msg.modelId,
           workspaceUri: msg.workspaceUri ?? this.platform.workspaceFolders()[0]?.uri ?? null,
@@ -1667,4 +1668,13 @@ export function hiddenPlacement(backend: AgentBackend, agent: string, typed: str
     .commands()
     .some((c) => c.command.replace(/^\//, '').toLowerCase() === name && c.kind !== 'app' && (!commandsOnly || c.kind !== 'skill'));
   return known ? 'hold' : 'after';
+}
+
+/** How many summary rows (compactions) the chat shows now; undefined when its state can't be read. */
+function summaryCount(backend: AgentBackend, conversationId: string): number | undefined {
+  try {
+    return backend.getState(conversationId).messages.filter((m) => m.role === 'SUMMARY' && !m.isStreaming).length;
+  } catch {
+    return undefined;
+  }
 }

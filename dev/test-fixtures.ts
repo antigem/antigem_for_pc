@@ -17,6 +17,7 @@ import { NumberedLines } from '../src/core/numberedLines';
 import { OpenCodeTranscript } from '../src/core/opencode/OpenCodeTranscript';
 import { TrajectoryEngine } from '../src/core/agy/trajectory';
 import { hiddenPlacement } from '../src/core/host';
+import { HostSettings } from '../src/core/settings';
 
 const ROOT = path.resolve(__dirname, '..');
 const FIX = path.join(ROOT, 'dev', 'fixtures');
@@ -754,6 +755,18 @@ runChecks(loaded);
   check(hiddenPlacement(claude, 'CLAUDE', '/tmp/a.txt is broken') === 'front', 'placement: a path is not a command (context in front, as in the app)');
   check(hiddenPlacement(claude, 'CLAUDE', '/unknown thing') === 'after', 'placement: an unknown "/name" keeps the context after it');
   check(hiddenPlacement(fake('AGY', [], () => 'hold'), 'AGY', '/compact') === 'hold', "placement: Antigravity's backend decides for its commands");
+}
+{
+  // global context: sent on a new chat, not again while unchanged, again after the chat was compacted
+  const store = new Map<string, unknown>();
+  const st = new HostSettings({ get: <T>(k: string) => store.get(k) as T | undefined, set: (k: string, v: unknown) => void store.set(k, v) });
+  const has = (t: string) => t.includes('AntiGem app context');
+  check(has(st.wrap('hi', true, 'c1', 'CLAUDE', 'front', 0)), 'context: a new chat gets it');
+  check(!has(st.wrap('more', false, 'c1', 'CLAUDE', 'front', 0)), 'context: not again while unchanged');
+  check(!has(st.wrap('/compact', false, 'c1', 'CLAUDE', 'hold', 0)), 'context: a lone command holds it');
+  const after = st.wrap('next', false, 'c1', 'CLAUDE', 'front', 1);
+  check(has(after) && after.includes('Follow it from now on in this chat'), 'context: after a compaction it goes again', clip(after, 200));
+  check(!has(st.wrap('again', false, 'c1', 'CLAUDE', 'front', 1)), 'context: and not a third time');
 }
 console.log(`\n${failures ? `${failures} check(s) FAILED` : 'all checks passed'} · ${loaded.length} fixture(s) · output in ${path.relative(ROOT, OUT)}/`);
 process.exit(failures ? 1 : 0);

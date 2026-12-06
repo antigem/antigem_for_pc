@@ -217,6 +217,21 @@ export class HostSettings {
     this.store.set('global.context.sent', m);
   }
 
+  /** chat id → how many summary rows (compactions) it had when it last got the first-message context. */
+  private summariesMap(): Record<string, number> {
+    return this.store.get<Record<string, number>>('global.context.summaries') ?? {};
+  }
+
+  private noteSummaries(chatId: string, n: number) {
+    const m = this.summariesMap();
+    if (m[chatId] === n) return;
+    delete m[chatId];
+    m[chatId] = n;
+    const keys = Object.keys(m);
+    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_REMEMBERED_CHATS))) delete m[k];
+    this.store.set('global.context.summaries', m);
+  }
+
   /** The chat's first prompt was undone (rewind): it starts over, so its next message carries the context as a first message. */
   restartContext(chatId: string) {
     if (chatId) this.markSent(chatId, RESTARTED);
@@ -224,14 +239,22 @@ export class HostSettings {
 
   /**
    * A normal chat message with the hidden context in front (GlobalContext.wrap): the first-message part on a new chat,
-   * and again when it changed since this chat got it; every-message entries always.
+   * again when it changed since this chat got it, and again after the chat was compacted (its summary replaced the
+   * message that carried it: [summaries] is the chat's number of summary rows now); every-message entries always.
    */
-  wrap(text: string, isNew: boolean, chatId?: string | null, agent?: AgentKind | null, placement?: HiddenPlacement): string {
+  wrap(text: string, isNew: boolean, chatId?: string | null, agent?: AgentKind | null, placement?: HiddenPlacement, summaries?: number): string {
     // a command that goes alone: the context waits for the chat's next message (not marked sent, so it goes along then)
     if (placement === 'hold') return text;
     const first = this.firstMessageBody(agent);
     const fp = this.fingerprint(agent);
-    const known = chatId ? this.sentMap()[chatId] : undefined;
+    let known = chatId ? this.sentMap()[chatId] : undefined;
+    if (chatId && summaries != null && !isNew) {
+      const seen = this.summariesMap()[chatId];
+      // compacted since it got the context: sent again as if it never had it (GlobalContext.forget)
+      if (seen != null && summaries > seen && known !== RESTARTED) known = undefined;
+      // (a chat from before this count was kept starts counting now, nothing is sent again for it)
+      else if (seen == null) this.noteSummaries(chatId, summaries);
+    }
     // a chat whose first prompt was undone keeps its id (the view sends it as not new) but starts over
     const fresh = isNew || known === RESTARTED;
     const sendFirst = first != null && (fresh || known !== fp);
@@ -247,7 +270,10 @@ export class HostSettings {
             ? '[AntiGem app context, updated: it replaces the earlier copy in this chat. Follow it from now on.]'
             : '[AntiGem app context: from the app the user chats through. Follow it from now on in this chat.]';
       note += '\n\n' + first;
-      if (chatId) this.markSent(chatId, fp);
+      if (chatId) {
+        this.markSent(chatId, fp);
+        this.noteSummaries(chatId, isNew ? 0 : (summaries ?? 0));
+      }
     }
     if (every) note += (note ? '\n\n' : '') + every;
     // a message that starts with a /command must still start with it (the CLI only runs a leading /command)
