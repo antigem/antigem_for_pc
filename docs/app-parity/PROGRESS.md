@@ -36,7 +36,10 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. Phase 8 (Teams replaces Crew), then 9–10 per 06-phases.md (Teams member faces use the pets; dsh in 9 with its Browser chip).
+1. Phase 8 (Teams replaces Crew): plan in 04-teams.md, steps 8.0–8.7 in 06-phases.md (8.0 storage + member model + Teams
+   page shell AND Crew/Groups removed in the same step). The phone's Teams is the source: the app repo's docs/teams/
+   (+ its PROGRESS.md) and data/teams/, ui/teams/. Member faces are the pets (webview/src/pets, PetPreview).
+   Then 9–10 per 06-phases.md (dsh in 9 with its Browser chip).
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`.
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
