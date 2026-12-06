@@ -165,8 +165,10 @@ export class CodexPlugins {
       id: p.id,
       title: p.title,
       subtitle: [meta || null, desc ? (desc.length > 240 ? `${desc.slice(0, 240)}…` : desc) : null].filter(Boolean).join('\n') || null,
-      status: op ? this.progress(op) : p.installed ? 'Installed' : null,
-      statusTone: op ? 'warn' : p.installed ? 'ok' : null,
+      status: op ? this.progress(op) : p.installed ? (p.enabled ? 'Installed' : 'Off') : null,
+      statusTone: op ? 'warn' : p.installed ? (p.enabled ? 'ok' : 'muted') : null,
+      // off: Codex keeps it installed but loads it in no chat (`[plugins."<id>"] enabled = false`)
+      toggle: p.installed && !op ? p.enabled : null,
       actions: op
         ? []
         : p.installed
@@ -285,7 +287,9 @@ export class CodexPlugins {
 
   // ------------------------------------------------------------------ edits
 
-  change(page: string, id: string, value: unknown) {
+  async change(page: string, id: string, value: unknown, rowId?: string) {
+    // an installed plugin's switch (in any list that shows it)
+    if (rowId && typeof value === 'boolean') return this.setEnabled(rowId, value);
     if (page === 'codex.plugins' && id === 'tab') this.tab = TABS.some((t) => t.value === value) ? String(value) : 'installed';
     else if (page === 'codex.plugins' && id === 'query') this.query = String(value ?? '');
     else if (page.startsWith(MARKET_PAGE) && id === 'query') this.marketQuery.set(page.slice(MARKET_PAGE.length), String(value ?? ''));
@@ -321,6 +325,23 @@ export class CodexPlugins {
         return `${p.title} installed. Start a new chat to use it.${apps.length ? ` Sign in to ${apps.join(', ')} when Codex asks.` : ''}`;
       },
     );
+  }
+
+  /** Turns an installed plugin off or on for every new chat: `[plugins."<name@marketplace>"] enabled` in config.toml. */
+  private async setEnabled(id: string, on: boolean) {
+    if (this.ops.has(id)) throw new Error('Already working on it');
+    this.ops.set(id, 'toggle');
+    this.changed();
+    try {
+      await this.b.client.rpc('config/batchWrite', { edits: [{ keyPath: `plugins.${id}.enabled`, value: on, mergeStrategy: 'replace' }], reloadUserConfig: true }, 30_000);
+      void this.b.refreshSkills(true);
+    } catch (e) {
+      throw new Error(friendly(e));
+    } finally {
+      this.ops.delete(id);
+      await this.data.reload(15_000);
+      this.changed();
+    }
   }
 
   /** One plugin / marketplace change: marked busy, then the list is read again and the "/" menu reads its skills. */

@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 import type { AiModel, ChatAttachment, ChatMessage, Conversation, QueuedMessage } from '../../../shared/model';
-import type { AgentStatus, ApprovalView, ChipDetailsView, ControlChipView, DetailTone, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
+import type { AgentStatus, ApprovalView, ChipDetailsView, ControlChipView, DetailTone, ModelGroupView, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
 import type { AgentBackend, BackendChange, ChatState, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
 import type { BridgeManager } from '../bridge/BridgeManager';
 import { attachedFilesBlock, cleanTitle, collapseExpansions, displayUserText, extractAttachedFiles, type FileRef } from '../text';
@@ -43,11 +43,15 @@ import {
   num,
   o,
   obj,
+  providerOf,
   quotaWindows,
+  rawModel,
   sandboxMode,
   sandboxPolicy,
+  sizeLabel,
   str,
   STATE_LABEL,
+  type CodexProvider,
   type CodexStateName,
   type J,
   type RateLimits,
@@ -69,6 +73,8 @@ const TITLE_SCHEMA = {
   additionalProperties: false,
 };
 const QUOTA_GROUP = 'All models';
+/** The model picker's section of Codex's own models when there are custom providers and no plan limits to show. */
+const OWN_GROUP = 'ChatGPT';
 const MAX_ALIASES = 300;
 /** While a reply runs, the usage limits are read again when no update came for this long. */
 const LIMITS_STALE_MS = 4 * 60_000;
@@ -171,6 +177,12 @@ class CodexSession {
   effort: string | null = null;
   /** Model of this chat (its last turn's, or picked in it); null: the picked model for new chats. */
   model: string | null = null;
+  /** Custom provider the thread runs on ("" = Codex's own; null = not known yet). A thread keeps its provider. */
+  provider: string | null = null;
+  /** A model of another provider picked in this chat, waiting for the user's answer (the switch chip). */
+  pendingSwitch: string | null = null;
+  /** The chat continues as this id (moved to another provider): views showing the old id follow it. */
+  movedTo: string | null = null;
   /** The thread was created from here (it may get a generated title). */
   createdHere = false;
   /** The chat before Codex lists it. */
@@ -309,12 +321,26 @@ export class CodexBackend implements AgentBackend {
   private cliPoll: NodeJS.Timeout | null = null;
 
   // ---- models & commands
+  /** Codex's own models, then the custom providers' ("@provider/model"); see publishModels. */
   private modelList: AiModel[] = [];
   /** Every model Codex offers, hidden ones included (the title model can be hidden). */
   private allModelIds = new Set<string>();
   private modelEfforts = new Map<string, string[]>();
   private modelDefaultEffort = new Map<string, string>();
   modelsError: string | null = null;
+  // Codex's own models (model/list); publishModels adds the custom providers' after them
+  private ownModels: AiModel[] = [];
+  private ownEfforts = new Map<string, string[]>();
+  private ownDefaultEffort = new Map<string, string>();
+  private ownError: string | null = null;
+  /** model/list answered once: before that a picked model of Codex's own is not judged. */
+  private ownLoaded = false;
+  // ---- custom providers (OpenAI Responses-compatible APIs; settings page: CodexProviders.ts)
+  providers: CodexProvider[] = [];
+  /** The providers were read once: before that a picked "@provider/model" is not judged. */
+  private providersLoaded = false;
+  /** Effort picked on the empty new-chat screen (else a custom model's own default, else the remembered one). */
+  private newChatEffort: string | null = null;
   private refreshing = false;
   private selectedModel: string | null;
   private slash: SlashCommandView[] = BUILTIN_COMMANDS;
@@ -368,14 +394,19 @@ export class CodexBackend implements AgentBackend {
   // ------------------------------------------------------------------ status & lifecycle
 
   status(): AgentStatus {
-    const st = this.codexState;
+    // signed out of ChatGPT is no obstacle for a chat when custom providers have models (the app's chatState): a
+    // chat on one of them works, a ChatGPT model answers with Codex's own sign-in error
+    const st = this.codexState === 'SIGNED_OUT' && this.hasProviderModels() ? 'READY' : this.codexState;
     const state: AgentStatus['state'] =
       st === 'READY' ? 'online' : st === 'CHECKING' ? 'starting' : st === 'NOT_INSTALLED' ? 'not_installed' : st === 'OFFLINE' ? 'offline' : 'error';
     let detail: string | null = null;
     const version = this.bridgeStatus?.version;
     switch (st) {
       case 'READY':
-        detail = [this.account?.email, this.account?.plan ? capitalize(this.account.plan) : null, version ? `Codex ${version}` : null].filter(Boolean).join(' · ') || null;
+        detail =
+          [this.codexState === 'SIGNED_OUT' ? 'Custom providers only (not signed in to ChatGPT)' : this.account?.email, this.account?.plan ? capitalize(this.account.plan) : null, version ? `Codex ${version}` : null]
+            .filter(Boolean)
+            .join(' · ') || null;
         break;
       case 'CHECKING':
         detail = 'Starting… waiting for the bridge.';
@@ -461,6 +492,8 @@ export class CodexBackend implements AgentBackend {
     this.connectEvents();
     // becoming READY loads models, skills and chats (setState); signed out, the models still show
     await this.refreshStatus();
+    // the custom providers' models go in the model picker next to Codex's own
+    await this.loadProviders();
     if (this.codexState === 'SIGNED_OUT') await this.loadModels();
     if (!this.countdownTimer)
       // the reset countdowns ("2h 4m") tick down
@@ -489,6 +522,7 @@ export class CodexBackend implements AgentBackend {
     void (async () => {
       if (this.codexState !== 'READY') this.setState('CHECKING');
       await this.refreshStatus();
+      await this.loadProviders();
       await this.loadModels();
       await this.refreshThreads();
       if (!this.ws) {
@@ -670,17 +704,27 @@ export class CodexBackend implements AgentBackend {
     const longest = windows.length > 1 ? windows[windows.length - 1] : shortest;
     const win = pill === '7d' ? longest : shortest;
     const quotaText = win ? `${win.label === '5h' ? '' : `${win.label} `}${remainingText(win.remaining, false)}` : null;
-    const models = this.modelList.map((m) => ({
-      ...m,
-      group: windows.length ? QUOTA_GROUP : null,
-      quotaRemaining: win?.remaining ?? null,
-      quotaText,
-    }));
+    // Codex's own models under the plan's limits, then one section per custom provider (their models have its name
+    // as group and no plan limits)
+    const ownGroup = windows.length ? QUOTA_GROUP : this.hasProviderModels() ? OWN_GROUP : null;
+    const models = this.modelList.map((m) =>
+      providerOf(m.id)
+        ? m
+        : {
+            ...m,
+            group: ownGroup,
+            quotaRemaining: win?.remaining ?? null,
+            quotaText,
+          },
+    );
+    const groups: ModelGroupView[] = [];
+    if (ownGroup && this.ownModels.length) groups.push(windows.length ? { name: QUOTA_GROUP, windows } : { name: OWN_GROUP });
+    for (const p of this.providers) if (p.models.length && !groups.some((g) => g.name === p.name)) groups.push({ name: p.name });
     return {
       agent: 'CODEX',
       models,
       selectedId: this.selectedModelId(),
-      groups: windows.length && models.length ? [{ name: QUOTA_GROUP, windows }] : [],
+      groups,
       refreshing: this.refreshing,
     };
   }
@@ -688,12 +732,40 @@ export class CodexBackend implements AgentBackend {
   /** The model new messages go to: the picked one, else Codex's default, else the first. */
   selectedModelId(): string | null {
     const list = this.modelList;
-    if (this.selectedModel && (!list.length || list.some((m) => m.id === this.selectedModel))) return this.selectedModel;
+    if (this.selectedModel && this.knownModel(this.selectedModel)) return this.selectedModel;
     return list.find((m) => m.isDefault)?.id ?? list[0]?.id ?? null;
   }
 
+  /**
+   * `id` can be used now: it is listed, or its list has not loaded yet (Codex's own models before model/list answered,
+   * a provider's before the providers were read), so it is not judged.
+   */
+  private knownModel(id: string): boolean {
+    if (!this.modelList.length || this.modelList.some((m) => m.id === id)) return true;
+    return providerOf(id) ? !this.providersLoaded : !this.ownLoaded;
+  }
+
+  /** Readable name of a model id, with the provider for a custom one ("GLM 5.3 · Sail"). */
   modelName(id: string | null): string {
-    return (id && this.modelList.find((m) => m.id === id)?.displayName) || id || '';
+    if (!id) return '';
+    const m = this.modelList.find((x) => x.id === id);
+    const pid = providerOf(id);
+    if (!pid) return m?.displayName || id;
+    return `${m?.displayName ?? rawModel(id)} · ${this.provider(pid)?.name ?? pid}`;
+  }
+
+  provider(id: string): CodexProvider | undefined {
+    return this.providers.find((p) => p.id === id);
+  }
+
+  /** Some custom provider has models (then a chat works signed out of ChatGPT too). */
+  hasProviderModels(): boolean {
+    return this.providers.some((p) => p.models.length > 0);
+  }
+
+  /** The default effort set for custom model `model` on its provider page; null for Codex's own models or none set. */
+  private customDefaultEffort(model: string | null): string | null {
+    return model && providerOf(model) ? this.modelDefaultEffort.get(model) || null : null;
   }
 
   /** Reasoning efforts `model` supports. */
@@ -701,12 +773,15 @@ export class CodexBackend implements AgentBackend {
     return (model && this.modelEfforts.get(model)) || [];
   }
 
-  /** Effort a chat (or a new chat: null) uses: its own, else the remembered one; one the model lacks → its default. */
+  /**
+   * Effort a chat (or a new chat: null) uses: its own (a new chat: the one picked on its screen), else a custom model's
+   * default from its provider page, else the remembered one; one the model lacks → its default.
+   */
   effortFor(s: CodexSession | null): string {
     const model = this.chatModel(s) ?? this.selectedModelId();
     const list = this.effortsOf(model);
     const pref = this.store.get<string>('codex.effort') ?? '';
-    let e = s?.effort ?? pref;
+    let e = (s ? s.effort : this.newChatEffort) ?? this.customDefaultEffort(model) ?? pref;
     if (list.length && !list.includes(e)) e = (list.includes(pref) ? pref : null) ?? (model ? this.modelDefaultEffort.get(model) : null) ?? list[0];
     return e;
   }
@@ -740,7 +815,7 @@ export class CodexBackend implements AgentBackend {
     if (this.refreshing) return;
     this.refreshing = true;
     this.changed('models');
-    void Promise.allSettled([this.loadModels(), this.refreshRateLimits(), this.refreshSkills()]).then(() => {
+    void Promise.allSettled([this.loadModels(), this.loadProviders(), this.refreshRateLimits(), this.refreshSkills()]).then(() => {
       this.refreshing = false;
       this.changed('models');
     });
@@ -752,9 +827,9 @@ export class CodexBackend implements AgentBackend {
       const data = arr(res, 'data').map((x) => obj(x)).filter((x): x is J => x != null);
       this.allModelIds = new Set(data.map((m) => str(m, 'id')).filter((x): x is string => !!x));
       const raw = data.filter((m) => m.hidden !== true);
-      this.modelEfforts = new Map(raw.map((m) => [str(m, 'id') ?? '', arr(m, 'supportedReasoningEfforts').map((e) => str(e, 'reasoningEffort')).filter((e): e is string => !!e)]));
-      this.modelDefaultEffort = new Map(raw.map((m) => [str(m, 'id') ?? '', str(m, 'defaultReasoningEffort') ?? '']));
-      this.modelList = raw.map((m) => {
+      this.ownEfforts = new Map(raw.map((m) => [str(m, 'id') ?? '', arr(m, 'supportedReasoningEfforts').map((e) => str(e, 'reasoningEffort')).filter((e): e is string => !!e)]));
+      this.ownDefaultEffort = new Map(raw.map((m) => [str(m, 'id') ?? '', str(m, 'defaultReasoningEffort') ?? '']));
+      this.ownModels = raw.map((m) => {
         const id = str(m, 'id') ?? '';
         return {
           id,
@@ -767,25 +842,102 @@ export class CodexBackend implements AgentBackend {
           tier: null,
         } satisfies AiModel;
       });
-      this.modelsError = this.modelList.length ? null : 'No models: sign in to Codex in Settings → Codex.';
+      this.ownError = this.ownModels.length ? null : 'No models: sign in to Codex in Settings → Codex.';
     } catch (e) {
-      this.modelsError = errText(e);
-      this.log(`[codex] models: ${this.modelsError}`);
+      this.ownError = errText(e);
+      this.log(`[codex] models: ${this.ownError}`);
     }
+    this.ownLoaded = true;
+    this.publishModels();
+  }
+
+  /** Codex's own models, then every custom provider's ("@provider/model", described by the provider's name). */
+  private publishModels() {
+    const custom: AiModel[] = this.providers.flatMap((p) =>
+      p.models.map((m) => ({
+        id: `@${p.id}/${m.id}`,
+        key: `@${p.id}/${m.id}`,
+        displayName: m.name?.trim() || m.id,
+        family: 'OTHER' as const,
+        description: [p.name, sizeLabel(m, p)].filter(Boolean).join(' · '),
+        isDefault: false,
+        baseName: p.name,
+        tier: null,
+        group: p.name,
+      })),
+    );
+    const customModels = this.providers.flatMap((p) => p.models.map((m) => ({ id: `@${p.id}/${m.id}`, m })));
+    this.modelEfforts = new Map([...this.ownEfforts, ...customModels.map(({ id, m }) => [id, m.efforts ?? []] as [string, string[]])]);
+    this.modelDefaultEffort = new Map([...this.ownDefaultEffort, ...customModels.map(({ id, m }) => [id, m.default_effort ?? ''] as [string, string])]);
+    this.modelList = [...this.ownModels, ...custom];
+    this.modelsError = this.modelList.length || !this.ownLoaded ? null : (this.ownError ?? 'No models: sign in to Codex in Settings → Codex.');
     this.changed('models');
+    // the effort list follows the model
     this.changed('controls');
     this.emitAll();
   }
 
+  /** Reads the custom providers from the bridge (the model picker shows their models). */
+  async loadProviders() {
+    try {
+      this.setProviders((await this.client.providers()).providers);
+    } catch (e) {
+      this.log(`[codex] providers: ${errText(e)}`);
+    }
+  }
+
+  /** The providers as the bridge last answered them (the settings page reads them too). */
+  setProviders(list: CodexProvider[]) {
+    const couldChat = this.hasProviderModels();
+    this.providers = list;
+    this.providersLoaded = true;
+    this.publishModels();
+    this.changed('settings');
+    // signed out of ChatGPT, a chat works only while some provider has models
+    if (couldChat !== this.hasProviderModels()) this.changed('status');
+  }
+
   selectModel(conversationId: string | null, modelId: string) {
+    const s = conversationId ? this.sessions.get(conversationId) : undefined;
+    // a chat that already has its thread keeps its provider: a model of another provider moves the chat (a copy of it,
+    // with its whole history sent to the new provider) when the next message is sent. Asked first (the switch chip).
+    if (s?.threadId && providerOf(modelId) !== (this.threadProvider(s) ?? providerOf(this.chatModel(s) ?? this.selectedModelId()))) {
+      s.pendingSwitch = modelId;
+      this.notify('warning', `${this.modelName(modelId)} is on another provider than this chat. Answer with the "Switch provider?" chip above the message box.`);
+      // the view showed the pick already: the models list goes back to the choice in force
+      this.changed('models');
+      s.scheduleEmit();
+      return;
+    }
+    if (s) s.pendingSwitch = null;
+    this.applyModel(s ?? null, modelId);
+  }
+
+  /** Picks `modelId` for new chats and for chat `s` (null: only new chats). */
+  private applyModel(s: CodexSession | null, modelId: string) {
+    const previous = (s ? this.chatModel(s) : null) ?? this.selectedModelId();
     this.selectedModel = modelId;
     this.store.set('codex.model', modelId);
+    // a custom provider's model starts on the default effort set for it on its provider page; back on Codex's own
+    // models, the effort picked for those comes back
+    const def = this.customDefaultEffort(modelId);
+    const backToOwn = !!providerOf(previous) && !providerOf(modelId);
+    if (s) {
+      s.model = modelId;
+      if (def) s.effort = def;
+      else if (backToOwn) s.effort = null;
+    } else if (def) this.newChatEffort = def;
+    else if (backToOwn) this.newChatEffort = null;
     this.changed('models');
     // the effort list follows the model
     this.changed('controls');
-    const s = conversationId ? this.sessions.get(conversationId) : undefined;
-    if (s) s.model = modelId;
     this.emitAll();
+  }
+
+  /** The custom provider chat `s`'s thread runs on ("" = Codex's own); null while it is not known. */
+  private threadProvider(s: CodexSession): string | null {
+    if (s.provider != null) return s.provider;
+    return s.transcript.model ? providerOf(s.transcript.model) : null;
   }
 
   commands(): SlashCommandView[] {
@@ -850,6 +1002,30 @@ export class CodexBackend implements AgentBackend {
   /** Port of CodexControlsStrip: implement plan, plan mode, reasoning effort, approval mode. */
   private controlsFor(s: CodexSession | null): ControlChipView[] {
     const chips: ControlChipView[] = [];
+    // a model of another provider picked in this chat, waiting for the user's answer (the app's CodexProviderSwitchDialog)
+    if (s?.pendingSwitch) {
+      const to = this.modelName(s.pendingSwitch);
+      chips.push({
+        id: 'switch',
+        label: 'Switch provider?',
+        title: 'Switch provider in this chat?',
+        kind: 'select',
+        value: '',
+        options: [
+          { value: 'new', label: 'Start a new chat with it', description: 'Starting a new chat on it is usually better.', newChat: true },
+          { value: 'cancel', label: 'Cancel', description: `Stay on ${this.switchFromLabel(s)}` },
+          {
+            value: 'switch',
+            label: 'Move this chat',
+            description:
+              "Codex keeps a chat on the provider it started on, so the move happens when you send your next message. With that message the whole conversation is sent to the new provider: on a long chat this costs many tokens there, and the old model's hidden reasoning does not come along.",
+          },
+        ],
+        note: `This chat runs on ${this.switchFromLabel(s)}. Moving it to ${to} continues it as a copy on that provider, and the old chat is archived (you find it under Archived).`,
+        icon: 'warning',
+        tone: 'warn',
+      });
+    }
     const plan = s ? s.planMode : this.newChatPlan;
     const running = s?.transcript.isTurnActive ?? false;
     if (s && plan && !running && s.transcript.lastPlan)
@@ -961,10 +1137,21 @@ export class CodexBackend implements AgentBackend {
         if (s) {
           s.effort = value;
           s.scheduleEmit();
-        }
+        } else this.newChatEffort = value;
         // the choice is also the default for new chats (as the app)
         this.setDefaultEffort(value);
         return;
+      case 'switch': {
+        // the answer to a pending provider switch: 'switch' (this chat moves with its next message), 'new' (the view
+        // opens a new chat, which uses the model), 'cancel'
+        const to = s?.pendingSwitch;
+        if (!s || !to) return;
+        s.pendingSwitch = null;
+        if (value === 'switch') this.applyModel(s, to);
+        else if (value === 'new') this.applyModel(null, to);
+        s.scheduleEmit();
+        return;
+      }
       case 'mode':
         this.setPermissionMode(value);
         return;
@@ -1276,15 +1463,25 @@ export class CodexBackend implements AgentBackend {
       artifacts: [],
       workingLabel: null,
       controls: this.controlsFor(s),
-      notice: s.notice,
-      modelId: this.chatModel(s),
+      notice: s.pendingSwitch ? `This chat runs on ${this.switchFromLabel(s)}. Moving it to ${this.modelName(s.pendingSwitch)} makes a copy of it there: a new chat is usually better.` : s.notice,
+      // a pending switch shows the picked model until it is answered
+      modelId: s.pendingSwitch ?? this.chatModel(s),
+      movedTo: s.movedTo,
     };
   }
 
   /** The model a chat's next message goes to, when it has its own (one this account can use). */
   private chatModel(s: CodexSession | null): string | null {
     const m = s?.model;
-    return m && (!this.modelList.length || this.modelList.some((x) => x.id === m)) ? m : null;
+    return m && this.knownModel(m) ? m : null;
+  }
+
+  /** What a chat runs on now, for the switch question ("GLM 5.3 · Sail", or the provider / ChatGPT). */
+  private switchFromLabel(s: CodexSession): string {
+    const tp = this.threadProvider(s);
+    const m = [s.transcript.model, s.model].find((x) => x && (tp == null || providerOf(x) === tp));
+    if (m) return this.modelName(m);
+    return tp ? (this.provider(tp)?.name ?? tp) : 'ChatGPT';
   }
 
   /** Loads a chat's turns (reading needs no subscription in Codex). Port of CodexChatBackend.reload. */
@@ -1325,6 +1522,8 @@ export class CodexBackend implements AgentBackend {
     // a turn started while this was loading: the snapshot is older than what is shown, its end reloads again
     if (!active && s.transcript.isTurnActive && s.turnStartedAt > startEpoch) return;
     s.transcript.model = str(read, 'model');
+    // the bridge names the model of a thread on a custom provider "@provider/model"
+    if (str(read, 'model') != null) s.provider = providerOf(str(read, 'model'));
     s.transcript.loadHistory([...turns].reverse(), active);
     if (meta) s.transcript.applyMeta(meta);
     if (restore) {
@@ -1359,16 +1558,17 @@ export class CodexBackend implements AgentBackend {
     // commands are read without the hidden notes (the host puts its global context in front of messages)
     const typed = collapseExpansions(req.text).trim();
     if (!req.attachments.length && (await this.runCommand(s, typed))) return;
-    if (BLOCKING.includes(this.codexState)) {
+    const isNew = !s.threadId;
+    const picked = req.modelId && this.knownModel(req.modelId) ? req.modelId : null;
+    const modelId = (s.threadId ? this.chatModel(s) : null) ?? picked ?? this.selectedModelId();
+    // signed out of ChatGPT, a model of a custom provider still works
+    if (BLOCKING.includes(this.codexState) && !(this.codexState === 'SIGNED_OUT' && providerOf(modelId))) {
       this.notify('warning', `Codex is not available: ${STATE_LABEL[this.codexState]}. Check Settings → Codex.`);
       return;
     }
     if (!req.text.trim() && !req.attachments.length) return;
 
-    const isNew = !s.threadId;
     const busy = !isNew && s.transcript.isTurnActive;
-    const picked = req.modelId && (!this.modelList.length || this.modelList.some((m) => m.id === req.modelId)) ? req.modelId : null;
-    const modelId = (s.threadId ? this.chatModel(s) : null) ?? picked ?? this.selectedModelId();
     s.model = modelId;
     const workspace = pathOfUri(req.workspaceUri) ?? pathOfUri(this.conversationOf(s)?.workspaceUri);
     const clientId = `agm_${randomUUID()}`;
@@ -1400,6 +1600,9 @@ export class CodexBackend implements AgentBackend {
     s.emitNow();
 
     if (isNew) {
+      // the effort picked on the empty new-chat screen goes with the new chat
+      if (s.effort == null && this.newChatEffort) s.effort = this.newChatEffort;
+      this.newChatEffort = null;
       // a caller's own effort (a Jarvis task), when the model has that level
       if (req.effort && req.effort !== 'default' && this.effortsOf(modelId).includes(req.effort)) s.effort = req.effort;
       const firstLine = displayUserText(typed || 'Attachment', 'title').text.split('\n').find((l) => l.trim()) ?? 'Chat';
@@ -1434,6 +1637,27 @@ export class CodexBackend implements AgentBackend {
         this.fail(s, clientId, 'Could not start the Codex chat', e);
         return;
       }
+    }
+    // a model of another provider: the chat moves there first (a Codex thread keeps its provider, so the bridge
+    // continues it as a copy on the new one and archives the old)
+    let follow = false;
+    const want = providerOf(modelId);
+    const tp = isNew ? want : this.threadProvider(s);
+    if (modelId && (tp != null ? tp !== want : want !== '')) {
+      s.notice = `Moving the chat to ${this.modelName(modelId)}…`;
+      s.emitNow();
+      let moved: string;
+      try {
+        moved = (await this.client.switchThread(s.threadId!, modelId)).threadId;
+      } catch (e) {
+        s.notice = null;
+        s.turnStartPending = false;
+        this.fail(s, clientId, `Could not move the chat to ${this.modelName(modelId)}`, e);
+        return;
+      }
+      s.notice = null;
+      s.provider = want;
+      if (moved !== s.threadId) follow = this.moveSession(s, moved);
     }
     const tid = s.threadId!;
     const setup = req.setup ?? null;
@@ -1480,7 +1704,42 @@ export class CodexBackend implements AgentBackend {
       this.fail(s, clientId, 'Codex did not take the message', e);
     } finally {
       s.turnStartPending = false;
+      // a chat opened by its old thread id: its views go to the new one (once Codex has the message)
+      if (follow) {
+        s.movedTo = s.publicId;
+        s.emitNow();
+      }
     }
+  }
+
+  /**
+   * Chat `s` continues as thread `newTid` (moved to another provider; the old thread is archived). A chat started here
+   * keeps its view id (the alias now points at the new thread); a chat known by its old thread id takes the new id, and
+   * true says its views have to follow it there.
+   */
+  private moveSession(s: CodexSession, newTid: string): boolean {
+    const oldTid = s.threadId!;
+    const conv = this.conversationOf(s);
+    if (this.sessions.get(oldTid) === s) this.sessions.delete(oldTid);
+    this.running.delete(oldTid);
+    if (this.sentTo.delete(oldTid)) this.sentTo.add(newTid);
+    let follow = false;
+    if (s.publicId !== oldTid) {
+      // the old thread is listed by its own id from now on
+      this.aliasOfThread.delete(oldTid);
+      this.setAlias(s.publicId, newTid);
+    } else {
+      this.serverList = this.serverList.map((c) => (c.id === oldTid ? { ...c, archived: true } : c));
+      s.publicId = newTid;
+      this.sessions.set(newTid, s);
+      follow = true;
+    }
+    this.attachThread(s, newTid);
+    // shown until Codex lists the new thread
+    s.localConversation = conv ? { ...conv, id: s.publicId, archived: false } : null;
+    this.changed('conversations');
+    this.scheduleRefresh();
+    return follow;
   }
 
   /**
@@ -1512,6 +1771,8 @@ export class CodexBackend implements AgentBackend {
     if (!tid) throw new Error('Codex did not return a thread');
     if (setup) this.crewPersonaChanged(tid, setup);
     this.attachThread(s, tid);
+    // a thread runs on the provider of the model it started with
+    s.provider = providerOf(modelId);
     this.setAlias(s.publicId, tid);
     s.createdHere = true;
     if (!s.localConversation) {
@@ -2298,7 +2559,8 @@ export class CodexBackend implements AgentBackend {
     const files = extractAttachedFiles(raw, 't').cards.map((c) => c.name);
     const subject = [typed || null, files.length ? `Attached files: ${files.join(', ')}` : null].filter(Boolean).join('\n');
     if (!subject) return;
-    const model = this.allModelIds.has(TITLE_MODEL) ? TITLE_MODEL : (this.selectedModelId() ?? '');
+    // the small model needs the ChatGPT login; else the chat's own (a custom provider's) model writes it
+    const model = this.allModelIds.has(TITLE_MODEL) && this.account ? TITLE_MODEL : (this.chatModel(s) ?? this.selectedModelId() ?? '');
     void (async () => {
       let temp: string | null = null;
       try {

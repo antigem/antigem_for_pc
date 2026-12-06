@@ -339,7 +339,8 @@ export class CodexTranscript {
       }
       case 'thread/settings/updated': {
         const m = str(o(p, 'threadSettings'), 'model');
-        if (m && m.trim()) this.model = m;
+        // a custom provider's model comes without its "@provider/" part: the chat's own name for it stays
+        if (m && m.trim() && !(this.model?.startsWith('@') && this.model.endsWith(`/${m}`))) this.model = m;
         return false;
       }
       case 'model/rerouted': {

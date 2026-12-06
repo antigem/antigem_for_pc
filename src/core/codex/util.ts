@@ -173,3 +173,95 @@ export function quotaWindows(limits: RateLimits | null): QuotaWindowView[] {
 }
 
 export const capitalize = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+// ------------------------------------------------------------------------------------------------ custom providers
+
+/** One model of a custom provider (the bridge's pkg/codex/providers.go; the app's CodexProviders.kt). */
+export interface CodexProviderModel {
+  id: string;
+  name?: string | null;
+  /** Context window in tokens; 0 = the provider's default, else Codex's 272K. */
+  context_length?: number;
+  max_output_tokens?: number;
+  /** Reasoning efforts the model takes, least first; empty = no reasoning parameter is sent. */
+  efforts?: string[];
+  default_effort?: string;
+  /** The model reads images. */
+  images?: boolean;
+  /** Where a fetched model's capabilities came from ("endpoint + models.dev"); not saved. */
+  detected?: string;
+}
+
+/**
+ * An OpenAI Responses-compatible API (Sail, OpenRouter, a gateway, a local server). Codex calls {base_url}/responses.
+ * The bridge never sends the key back, only `api_key_hint`.
+ */
+export interface CodexProvider {
+  id: string;
+  name: string;
+  base_url: string;
+  /** Only sent when saving; blank keeps the saved key. */
+  api_key?: string;
+  api_key_hint?: string | null;
+  /** The key is read by Codex from this environment variable on the server instead. */
+  env_key?: string;
+  headers?: Record<string, string>;
+  query_params?: Record<string, string>;
+  /** Send the Codex CLI's client name ("codex_cli_rs") instead of "antigem", for relays that only take official clients. */
+  official_client?: boolean;
+  /** 0 = Codex's default, -1 = never retry, otherwise 1..10. */
+  max_retries?: number;
+  /** A reply whose stream sends nothing for this long ends (0 = Codex's default). */
+  idle_timeout_sec?: number;
+  /** Context window of models that have none of their own; 0 = Codex's 272K. */
+  default_context?: number;
+  /** The id it had in config.toml when it was imported (chats started there keep working). */
+  config_id?: string;
+  models: CodexProviderModel[];
+}
+
+/** A provider set up by hand in config.toml (offered for import). */
+export interface CodexConfigProvider {
+  id: string;
+  name: string;
+  base_url: string;
+  /** config.toml's model_provider is this one: every chat on Codex's own models goes to it. */
+  default: boolean;
+  imported: boolean;
+}
+
+/** "@provider/model" → the provider id; "" for a model of Codex's own provider. */
+export function providerOf(modelId: string | null | undefined): string {
+  if (!modelId || !modelId.startsWith('@')) return '';
+  const i = modelId.indexOf('/');
+  return i > 1 ? modelId.slice(1, i) : '';
+}
+
+/** "@provider/model" → "model"; anything else as it is. */
+export function rawModel(modelId: string): string {
+  return providerOf(modelId) ? modelId.slice(modelId.indexOf('/') + 1) : modelId;
+}
+
+/** "1M" / "1.5M" / "384K" / "900". */
+export function tokenLabel(n: number): string {
+  if (n >= 1_000_000) {
+    const m = Math.round(n / 100_000) / 10;
+    return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1)}M`;
+  }
+  if (n >= 1000) return `${Math.floor((n + 500) / 1000)}K`;
+  return String(n);
+}
+
+/** "1M context · 384K output", or null when the window is not known (the model's own, else the provider's default). */
+export function sizeLabel(m: CodexProviderModel, p?: CodexProvider | null): string | null {
+  const ctx = (m.context_length ?? 0) > 0 ? m.context_length! : (p?.default_context ?? 0) > 0 ? p!.default_context! : 0;
+  if (!ctx) return null;
+  return (m.max_output_tokens ?? 0) > 0 ? `${tokenLabel(ctx)} context · ${tokenLabel(m.max_output_tokens!)} output` : `${tokenLabel(ctx)} context`;
+}
+
+/** "efforts low–max" or "no reasoning". */
+export function effortRangeLabel(m: CodexProviderModel): string {
+  const e = m.efforts ?? [];
+  if (!e.length) return 'no reasoning';
+  return `efforts ${e.length === 1 ? e[0] : `${e[0]}–${e[e.length - 1]}`}`;
+}

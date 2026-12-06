@@ -23,6 +23,8 @@ export interface ChatState {
   modelId?: string | null;
   /** The chat cannot take messages; the text says why (a Claude subagent's transcript). */
   readOnly?: string | null;
+  /** The chat continues under this id (a Codex chat moved to another provider): views showing it go there. */
+  movedTo?: string | null;
 }
 
 export interface SendRequest {

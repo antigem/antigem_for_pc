@@ -6,7 +6,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import type { Conversation } from '@shared/model';
 import type { ChipDetailsView, ControlChipView } from '@shared/protocol';
-import { chipDetails, openLinkedConversation, setControl, setFocusTick, state } from '../state/store';
+import { chipDetails, chooseProject, newChat, openLinkedConversation, setControl, setFocusTick, state } from '../state/store';
 import { agentAccent, relativeTime } from '../util/format';
 import { Icon, type IconName } from '../ui/primitives';
 import { hasIcon } from '../ui/iconData';
@@ -361,6 +361,12 @@ export function ControlsStrip() {
     if (!c || !o) return;
     setControl(c.id, o.value);
     close(true);
+    // "Start a new chat with it" (a Codex provider switch): an empty chat of this agent in this chat's folder
+    if (o.newChat) {
+      const folder = state.chat.conversation?.workspaceUri;
+      if (folder) chooseProject(folder);
+      newChat(state.chat.agent);
+    }
   };
 
   const onChip = (c: ControlChipView) => {

@@ -100,7 +100,8 @@ export interface ControlChipView {
    *  'action' runs at once (setControl with value 'run'). */
   kind: 'select' | 'toggle' | 'info' | 'action';
   value: string;
-  options?: { value: string; label: string; description?: string | null }[];
+  /** `newChat`: picking it also opens an empty chat of this agent in the chat's folder (Codex's provider switch). */
+  options?: { value: string; label: string; description?: string | null; newChat?: boolean }[];
   /** Material icon name hint ('bolt', 'psychology', 'shield', 'speed', 'timer'…). */
   icon?: string | null;
   tone?: 'accent' | 'warn' | 'danger' | 'success' | 'muted' | null;

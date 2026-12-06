@@ -994,6 +994,11 @@ export class AppHost {
 
   private push(v: ViewState, conversationId: string, state: ChatState) {
     if (v.conversationId !== conversationId) return;
+    // the chat continues under another id (a Codex chat moved to another provider): the view follows it
+    if (state.movedTo && state.movedTo !== conversationId) {
+      this.show(v, state.movedTo, state.agent);
+      return;
+    }
     // Jarvis' labelled news messages carry their parsed events (the view draws them as event cards)
     if (this.jarvis) state = { ...state, messages: this.jarvis.decorateMessages(conversationId, state.messages) };
     // the user messages' restore points (project checkpoints), sent apart from the messages

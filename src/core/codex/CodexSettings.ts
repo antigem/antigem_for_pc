@@ -29,6 +29,7 @@ import {
 import type { CodexBackend } from './CodexBackend';
 import { AgentSkillsClient, AgentSkillsPanel } from '../skills';
 import { CodexPlugins } from './CodexPlugins';
+import { CodexProviders } from './CodexProviders';
 import { MODES, STATE_LABEL, arr, capitalize, effortDescription, effortLabel, modeDescription, modeLabel, quotaWindows, str, type J } from './util';
 
 type McpRow = Awaited<ReturnType<CodexBackend['mcpList']>>[number];
@@ -51,9 +52,12 @@ export class CodexSettings implements AgentSettingsProvider {
   private skills: AgentSkillsPanel;
   /** Settings → Codex → Plugins (CodexPlugins.ts, the app's CodexPluginsPage). */
   private plugins: CodexPlugins;
+  /** Settings → Codex → Custom providers (CodexProviders.ts, the app's CodexProvidersPage). */
+  private providers: CodexProviders;
 
   constructor(private b: CodexBackend) {
     this.plugins = new CodexPlugins(b, () => this.blocked(), () => this.changed());
+    this.providers = new CodexProviders(b, () => this.changed());
     this.skills = new AgentSkillsPanel('CODEX', 'codex.skills', new AgentSkillsClient(b.bridge), {
       changed: () => this.changed(),
       skillsChanged: () => void this.b.refreshSkills(true),
@@ -104,6 +108,15 @@ export class CodexSettings implements AgentSettingsProvider {
             description: [this.accountSummary(), v ? `Codex ${v}` : null].filter(Boolean).join(' · '),
             badge: st === 'READY' ? (b.account?.plan ? `${capitalize(b.account.plan)} plan` : 'Signed in') : STATE_LABEL[st],
           },
+          // the app's CodexSettingsGroup: Custom providers after the account and usage
+          {
+            kind: 'page',
+            id: 'codex.providers',
+            label: 'Custom providers',
+            icon: 'cloud',
+            description: 'Other OpenAI-compatible APIs (Sail, OpenRouter, local servers) for Codex chats',
+            badge: b.providers.length ? `${b.providers.length} provider${b.providers.length === 1 ? '' : 's'}` : null,
+          },
         ],
       },
       {
@@ -142,6 +155,8 @@ export class CodexSettings implements AgentSettingsProvider {
 
   async page(id: string): Promise<SettingsPage | null> {
     if (CodexPlugins.owns(id)) return this.plugins.page(id);
+    // the providers are the bridge's: no Codex needed (config.toml's own ones show when Codex answers)
+    if (CodexProviders.owns(id)) return this.providers.page();
     switch (id) {
       case 'codex':
         return this.mainPage();
@@ -459,12 +474,16 @@ export class CodexSettings implements AgentSettingsProvider {
       await this.mcpChange(rowId, on ? 'Turning on…' : 'Turning off…', () => this.b.setMcpEnabled(rowId, on));
       return;
     }
+    if (CodexProviders.owns(page)) {
+      await this.providers.change(id, value);
+      return;
+    }
     if (page === 'codex.skills') {
-      this.skills.change(id, value);
+      await this.skills.change(id, value, rowId);
       return;
     }
     if (CodexPlugins.owns(page)) {
-      this.plugins.change(page, id, value);
+      await this.plugins.change(page, id, value, rowId);
       return;
     }
     if (page !== 'codex.permissions') return;
@@ -513,6 +532,7 @@ export class CodexSettings implements AgentSettingsProvider {
       return;
     }
     if (page === 'codex.skills') return this.skills.action(id, rowId, actionId, values);
+    if (CodexProviders.owns(page)) return this.providers.action(id, rowId, actionId, values);
     if (CodexPlugins.owns(page)) return this.plugins.action(page, id, rowId, actionId, values);
     if (page === 'codex.mcp') {
       if (id === MCP_REFRESH_ALL || (id === MCP_LIST && actionId === MCP_RECONNECT)) {

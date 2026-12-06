@@ -5,7 +5,19 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { TokenUsage } from '../../../shared/model';
 import type { BridgeManager } from '../bridge/BridgeManager';
-import { bool, num, obj, str, type J } from './util';
+import { bool, num, obj, str, type CodexConfigProvider, type CodexProvider, type CodexProviderModel, type J } from './util';
+
+/** The answer of a provider's connection test. */
+export interface CodexProviderTestResult {
+  ok?: boolean;
+  status?: number;
+  latency_ms?: number;
+  model?: string;
+  reply?: string;
+  error?: string;
+  hint?: string;
+  url?: string;
+}
 
 /** Codex is turned off on the bridge, or the bridge has no Codex support yet. */
 export class CodexUnavailableError extends Error {
@@ -115,6 +127,62 @@ export class CodexClient {
   async cliJob(): Promise<CodexCliJob | null> {
     const r = await this.request('/cli/job', {}, 15_000);
     return (obj(r?.job) as CodexCliJob | null) ?? null;
+  }
+
+  // ---- custom providers (the bridge's pkg/codex/providers.go)
+
+  /** The custom providers; `detect` also reads config.toml's own providers (starts Codex if it is not running). */
+  async providers(detect = false): Promise<{ providers: CodexProvider[]; configProviders: CodexConfigProvider[] | null; configDefault: string | null }> {
+    const r = await this.request(`/providers${detect ? '?detect=1' : ''}`, {}, detect ? 45_000 : 15_000);
+    if (bool(r, 'success') !== true) throw new Error(str(r, 'error') ?? 'Could not read the providers');
+    const providers = (Array.isArray(r.providers) ? r.providers : []).map((p: any) => ({ ...p, models: Array.isArray(p?.models) ? p.models : [] }));
+    return { providers, configProviders: Array.isArray(r.config_providers) ? r.config_providers : null, configDefault: str(r, 'config_default') };
+  }
+
+  /** Adds (blank id) or updates `provider`; a blank key keeps the saved one. The saved provider. */
+  async saveProvider(provider: CodexProvider): Promise<CodexProvider> {
+    const { api_key_hint: _h, ...body } = provider;
+    const r = provider.id
+      ? await this.request(`/providers/${encodeURIComponent(provider.id)}`, { method: 'PUT', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }, 30_000)
+      : await this.post('/providers', body);
+    if (bool(r, 'success') !== true) throw new Error(str(r, 'error') ?? 'The server refused');
+    return r.provider as CodexProvider;
+  }
+
+  async deleteProvider(id: string): Promise<void> {
+    const r = await this.request(`/providers/${encodeURIComponent(id)}`, { method: 'DELETE' }, 30_000);
+    if (bool(r, 'success') !== true) throw new Error(str(r, 'error') ?? 'Could not remove the provider');
+  }
+
+  /** One short request to `model` with the provider's values (saved or not). */
+  async testProvider(provider: CodexProvider, model: string): Promise<CodexProviderTestResult> {
+    const { api_key_hint: _h, ...body } = provider;
+    const r = await this.post('/providers/_test', { ...body, model }, 90_000);
+    if (!obj(r?.result)) throw new Error(str(r, 'error') ?? 'No answer');
+    return r.result as CodexProviderTestResult;
+  }
+
+  /** The endpoint's model list and what each model can do, with the provider's values (saved or not). */
+  async fetchProviderModels(provider: CodexProvider): Promise<CodexProviderModel[]> {
+    const { api_key_hint: _h, ...body } = provider;
+    const r = await this.post('/providers/_fetch', body, 90_000);
+    if (bool(r, 'success') !== true) throw new Error(str(r, 'error') ?? 'Failed');
+    return Array.isArray(r.models) ? r.models : [];
+  }
+
+  /** Copies config.toml's provider `id` in; `chatgptDefault` also makes the ChatGPT login Codex's default again. */
+  async importConfigProvider(id: string, chatgptDefault: boolean): Promise<{ provider: CodexProvider | null; warning: string | null; needsKey: boolean }> {
+    const r = await this.post('/providers/import-config', { id, chatgpt_default: chatgptDefault }, 60_000);
+    if (bool(r, 'success') !== true) throw new Error(str(r, 'error') ?? 'Failed');
+    return { provider: (obj(r.provider) as CodexProvider | null) ?? null, warning: str(r, 'warning'), needsKey: bool(r, 'needs_key') === true };
+  }
+
+  /** Moves chat `threadId` to the provider of `model`: a copy of the chat on it (the old one is archived). */
+  async switchThread(threadId: string, model: string): Promise<{ threadId: string; forked: boolean }> {
+    const r = await this.post('/providers/switch', { threadId, model }, 150_000);
+    const tid = str(r, 'threadId');
+    if (bool(r, 'success') !== true || !tid) throw new Error(str(r, 'error') ?? 'Could not move the chat');
+    return { threadId: tid, forked: bool(r, 'forked') === true };
   }
 
   /** Each turn's model, effort, token use and duration (read by the bridge from the thread's record on disk). */
