@@ -45,6 +45,8 @@ function previewHtml(raw: string, dark: boolean): string {
 const CODE_PREVIEW_LINES = 10;
 const expansion = new Map<string, boolean>();
 export const clearCodeState = () => expansion.clear();
+export const codeSnapshot = () => new Map(expansion);
+export const restoreCode = (m: Map<string, boolean>) => m.forEach((v, k) => expansion.set(k, v));
 
 const idle: (cb: () => void) => number =
   (window as any).requestIdleCallback?.bind(window) ?? ((cb: () => void) => window.setTimeout(cb, 16));

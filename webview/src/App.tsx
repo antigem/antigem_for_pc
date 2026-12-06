@@ -20,10 +20,11 @@ import { TokenDetailsHost } from './components/TokenDetails';
 import { AccountsDialog } from './components/Accounts';
 import { ClaudeSignInDialog } from './components/ClaudeSignIn';
 import { themePanelOpen, setThemePanelOpen } from './state/settings';
-import { clearToolExpansion } from './components/ToolCallCard';
-import { clearThoughtState } from './components/Thinking';
-import { clearCodeState } from './components/CodeBlock';
-import { chooseFirstAgents, firstRun, inputExpanded, openLinkedConversation, send, setState, state } from './state/store';
+import { clearToolExpansion, restoreToolExpansion, toolExpansionSnapshot } from './components/ToolCallCard';
+import { clearThoughtState, restoreThoughts, thoughtSnapshot } from './components/Thinking';
+import { clearCodeState, codeSnapshot, restoreCode } from './components/CodeBlock';
+import { restoreRuns, runsSnapshot } from './state/stepGroups';
+import { chooseFirstAgents, firstRun, inputExpanded, openLinkedConversation, send, setLeaveForLinkHook, setState, state } from './state/store';
 import { FirstRunAgents } from './components/AgentSetup';
 import { NotesScreen, setNotesOpen } from './components/Notes';
 import { GroupsScreen } from './components/Groups';
@@ -43,14 +44,32 @@ import { Icon } from './ui/primitives';
 export function App() {
   const [drawerOpen, setDrawerOpen] = createSignal(false);
 
-  // expansion caches are per chat (ToolCallExpansionCache.setChat)
+  // expansion caches are per chat (ToolCallExpansionCache.setChat): another chat starts with all folded, except back
+  // from a chat opened from this one (a subagent's, a chat link): what was open is open again (ChatViewStash), and the
+  // feed's own scroll cache brings back where the card was tapped
+  const stash = new Map<string, { tools: ReturnType<typeof toolExpansionSnapshot>; thoughts: Map<string, boolean>; code: Map<string, boolean>; runs: ReadonlySet<string> }>();
+  setLeaveForLinkHook((chatId) => {
+    stash.delete(chatId);
+    stash.set(chatId, { tools: toolExpansionSnapshot(), thoughts: thoughtSnapshot(), code: codeSnapshot(), runs: runsSnapshot() });
+    // (a deep chain of links keeps the newest few)
+    if (stash.size > 10) stash.delete(stash.keys().next().value!);
+  });
   createEffect(
     on(
       () => state.chat.conversationId,
-      () => {
+      (id) => {
         clearToolExpansion();
         clearThoughtState();
         clearCodeState();
+        restoreRuns(new Set());
+        const s = id ? stash.get(id) : undefined;
+        if (s) {
+          stash.delete(id!);
+          restoreToolExpansion(s.tools);
+          restoreThoughts(s.thoughts);
+          restoreCode(s.code);
+          restoreRuns(s.runs);
+        }
       },
       { defer: true },
     ),

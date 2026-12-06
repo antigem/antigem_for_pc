@@ -2,9 +2,8 @@
 // thinking and tool steps (no reply text between them) folds into one pill (StepGroupPill) when it has at least the
 // "Fold after" number of steps (theme.ts groupStepsMin, default 2; 1 = every run); shorter runs stay as they are.
 // Steps that need the user (an approval, a question), show a picture or are system notices always stay full cards.
-import { createEffect, createRoot, createSignal, on } from 'solid-js';
+import { createSignal } from 'solid-js';
 import type { ToolCall } from '@shared/model';
-import { state } from './store';
 
 /** One step of a reply: a thought, or a tool call. */
 export type Step =
@@ -97,17 +96,11 @@ export function findRuns(
   return out;
 }
 
-// The pills the user opened: only while they stay in that chat (opening another chat closes them all again).
+// The pills the user opened: only while they stay in that chat (opening another chat closes them all again, App.tsx;
+// back from a chat opened from this one they are open again)
 const [openRuns, setOpenRuns] = createSignal<ReadonlySet<string>>(new Set());
-createRoot(() =>
-  createEffect(
-    on(
-      () => state.chat.conversationId,
-      () => setOpenRuns(new Set<string>()),
-      { defer: true },
-    ),
-  ),
-);
+export const runsSnapshot = () => openRuns();
+export const restoreRuns = (s: ReadonlySet<string>) => setOpenRuns(new Set(s));
 
 export const isRunOpen = (key: string) => openRuns().has(key);
 

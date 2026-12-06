@@ -6,6 +6,8 @@ import { formatDuration } from '../util/format';
 /** Expanded state per thought, so it survives the message re-rendering (ToolCallExpansionCache-like). */
 const expanded = new Map<string, boolean>();
 export const clearThoughtState = () => expanded.clear();
+export const thoughtSnapshot = () => new Map(expanded);
+export const restoreThoughts = (m: Map<string, boolean>) => m.forEach((v, k) => expanded.set(k, v));
 
 /** How long a finished thought has to stay off-screen before it closes. */
 const CLOSE_OFFSCREEN_MS = 1500;

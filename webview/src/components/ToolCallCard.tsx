@@ -6,7 +6,7 @@ import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js'
 import type { ChoiceQuestionnaire, ToolCall } from '@shared/model';
 import { Collapse, Dialog, Icon, IconButton, type IconName } from '../ui/primitives';
 import { alpha, formatDuration } from '../util/format';
-import { chatWorkspaceUri, copyText, openConversation, readImage, send, sendMessage, state, stop } from '../state/store';
+import { chatWorkspaceUri, copyText, openLinkedConversation, readImage, send, sendMessage, state, stop } from '../state/store';
 import { DiffView, looksLikeDiff } from './CodeBlock';
 import { ToolPictures } from './ToolPictures';
 import { CARD_FOLD_DIFF_LINES, CARD_FOLD_LINES, COMMAND_FOLD_LINES, LINE_RANGE, commonFolder, headLines, lineCount, numberedRows, shortPath, splitPath, tailLines } from './toolCardText';
@@ -44,6 +44,12 @@ const [parts, setParts] = createSignal<Record<string, boolean>>({});
 export const clearToolExpansion = () => {
   setExpansion({});
   setParts({});
+};
+/** The open cards (and their unfolded parts) of the chat on screen, to come back to (ChatViewStash). */
+export const toolExpansionSnapshot = () => ({ cards: expansion(), parts: parts() });
+export const restoreToolExpansion = (s: { cards: Record<string, boolean>; parts: Record<string, boolean> }) => {
+  setExpansion(s.cards);
+  setParts(s.parts);
 };
 const keyOf = (t: ToolCall) => (t.stepIndex != null ? `step_${t.stepIndex}` : `id_${t.id}`);
 const partOpen = (t: ToolCall, part: string) => parts()[`${keyOf(t)}:${part}`] === true;
@@ -459,7 +465,8 @@ function ToolRow(props: { call: ToolCall }) {
             title="Open subagent"
             onClick={(e) => {
               e.stopPropagation();
-              openConversation(t().subagentConversationId!);
+              // with a way back (the top bar's back arrow), to this card: a child chat may not be in the chat list
+              openLinkedConversation(t().subagentConversationId!, true);
             }}
           >
             <Icon name="open_in_new" size={14} />

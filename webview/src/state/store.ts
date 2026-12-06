@@ -401,14 +401,22 @@ export function requestModels(agent: AgentKind, force = false) {
 /** Chats left by following a chat link (ChatScreen's conversationBackStack): the top bar shows a back arrow. */
 export const [chatBackStack, setChatBackStack] = createSignal<string[]>([]);
 
-/** A `conversation://` link in a message: remember where we were, then open it. */
-export function openLinkedConversation(id: string) {
+/** Called with the chat being left for a linked one (App keeps its open cards to restore on the way back). */
+let onLeaveForLink: ((chatId: string) => void) | null = null;
+export const setLeaveForLinkHook = (f: (chatId: string) => void) => (onLeaveForLink = f);
+
+/**
+ * A `conversation://` link in a message, or a subagent card's chat ([anyId]: also one the chat list doesn't show, an
+ * OpenCode child session): remember where we were, then open it.
+ */
+export function openLinkedConversation(id: string, anyId = false) {
   if (id === state.chat.conversationId) return;
-  if (state.conversationsLoaded && !state.conversations.some((c) => c.id === id)) {
+  if (!anyId && state.conversationsLoaded && !state.conversations.some((c) => c.id === id)) {
     showToast("This conversation doesn't exist", 'warning');
     return;
   }
   const cur = state.chat.conversationId;
+  if (cur) onLeaveForLink?.(cur);
   openConversation(id, true);
   if (cur) setChatBackStack((s) => [...s, cur]);
 }
