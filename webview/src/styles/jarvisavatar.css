@@ -1,0 +1,144 @@
+/* Settings → Jarvis → Screen & look: the custom avatar (components/JarvisAvatarUi.tsx; the app's JarvisAvatarSection
+   and AvatarCropDialog). */
+
+.jva-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* one 52 dp round picture per state, its name below (a row that scrolls when narrow) */
+.jva-slots {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.jva-slot {
+  width: 62px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.jva-slot-pic {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #0d1422;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  transition: border-color 120ms, transform 120ms;
+}
+.jva-slot-pic.filled {
+  border-color: #22d3ee;
+}
+.jva-slot-pic:hover:not(:disabled) {
+  transform: scale(1.04);
+}
+.jva-slot-pic:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.jva-slot-pic:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.jva-slot-pic img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.jva-slot-add {
+  font-size: 20px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.5);
+}
+.jva-slot-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(11 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 70%, transparent);
+}
+
+/* the size slider with a live orb next to it */
+.jva-size {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.jva-size-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.jva-size-col .m-slider {
+  width: 100%;
+}
+.jva-size-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.jva-size-val {
+  font-size: calc(12 * var(--sp));
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--on-surface) 70%, transparent);
+}
+.jva-orb {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.jva-orb > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.jva-orb > .jv-bot {
+  position: relative;
+}
+
+/* crop screen */
+.jva-crop-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.jva-crop {
+  display: block;
+  border-radius: 8px;
+  background: #000;
+  cursor: grab;
+  touch-action: none;
+}
+.jva-crop:active {
+  cursor: grabbing;
+}
+.jva-crop-hint {
+  align-self: stretch;
+}
+.jva-crop-zoom {
+  align-self: stretch;
+  width: 100%;
+}
+.jva-crop-tools {
+  align-self: stretch;
+  display: flex;
+  gap: 4px;
+}

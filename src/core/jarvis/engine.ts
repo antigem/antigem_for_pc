@@ -2,9 +2,10 @@
 // app's timings (tasks and news every 1.5 s, approvals and questions every second), keeps the state the views draw
 // (pushed as `jarvis` messages: the whole state on init, then only what changed) and implements the host hooks.
 import type { AgentKind, ChatMessage, Conversation, JarvisEventView } from '../../../shared/model';
-import type { JarvisLogEntry, JarvisManagerView, JarvisState, JarvisTaskState, JarvisTaskView } from '../../../shared/protocol';
+import type { HostToView, JarvisLogEntry, JarvisManagerView, JarvisState, JarvisTaskState, JarvisTaskView } from '../../../shared/protocol';
 import type { McpTool } from '../mcp/server';
 import type { KeyValueStore, Logger } from '../types';
+import { AvatarError, isAvatarSlot, JarvisAvatar } from './avatar';
 import { Controller } from './controller';
 import { Driver } from './driver';
 import { Events } from './events';
@@ -15,7 +16,19 @@ import { JarvisPrefs } from './prefs';
 import { JarvisSettings } from './settings';
 import { Skill } from './skill';
 import { Tasks } from './tasks';
-import { TASK_LABEL, isActiveState, needsUserState, type BridgeAccess, type JarvisActionMsg, type JarvisHooks, type JarvisHostApi, type McpAccess, type Task, type TaskState } from './types';
+import {
+  TASK_LABEL,
+  isActiveState,
+  needsUserState,
+  type BridgeAccess,
+  type JarvisActionMsg,
+  type JarvisAvatarMsg,
+  type JarvisHooks,
+  type JarvisHostApi,
+  type McpAccess,
+  type Task,
+  type TaskState,
+} from './types';
 
 export interface JarvisDeps {
   host: JarvisHostApi;
@@ -23,6 +36,8 @@ export interface JarvisDeps {
   log: Logger;
   bridge: BridgeAccess;
   mcp: McpAccess;
+  /** Where the custom avatar's pictures are kept (tests: a temp folder); default ~/.antigem/jarvis_avatar. */
+  avatarDir?: string;
 }
 
 const STATE_OF: Record<TaskState, JarvisTaskState> = {
@@ -51,6 +66,8 @@ export class JarvisEngine implements JarvisHooks {
   readonly skill: Skill;
   readonly setup: JarvisSetup;
   readonly settings: JarvisSettings;
+  /** Settings → Jarvis → Screen & look → Custom avatar: the user's pictures instead of the robot. */
+  readonly avatar: JarvisAvatar;
 
   private logger: Logger;
   private timers: NodeJS.Timeout[] = [];
@@ -78,6 +95,7 @@ export class JarvisEngine implements JarvisHooks {
     this.skill = new Skill(this);
     this.setup = new JarvisSetup(this.bridge, this.mcp, (k) => this.host.backend(k), () => this.host.refreshSettings());
     this.settings = new JarvisSettings(this);
+    this.avatar = new JarvisAvatar(deps.avatarDir);
     this.lastIds = this.prefs.chatIds().join(',');
     this.prefs.onChange(() => {
       this.changed();
@@ -289,7 +307,62 @@ export class JarvisEngine implements JarvisHooks {
       log: this.controller.logEntries().slice(-200),
       timers: this.controller.timers(),
       anyActive: tasks.some((t) => isActiveState(t.state)),
+      avatar: this.avatar.view(this.prefs.get('avatarEnabled'), this.avatarScale()),
     };
+  }
+
+  private avatarScale(): number {
+    const s = Number(this.prefs.get('avatarScale'));
+    return Number.isFinite(s) ? Math.max(0.6, Math.min(1, s)) : 1;
+  }
+
+  /**
+   * Settings → Jarvis → Screen & look → Custom avatar (the app's JarvisAvatarSection). Never throws: the view waits for
+   * the answer, so a failure comes back as `error` (it shows "Couldn't save the picture." and the like).
+   */
+  async avatarRequest(msg: JarvisAvatarMsg, pickFolder: () => Promise<string | null>): Promise<Omit<Extract<HostToView, { type: 'jarvisAvatarDone' }>, 'type' | 'reqId'>> {
+    const a = this.avatar;
+    try {
+      switch (msg.action) {
+        case 'files': {
+          const before = a.stamp;
+          const pictures = a.pictures();
+          // another window changed the folder: every view loads the pictures again
+          if (a.stamp !== before) this.changed();
+          return { ok: true, pictures };
+        }
+        case 'source':
+          if (!isAvatarSlot(msg.slot)) throw new AvatarError(`no picture slot "${String(msg.slot)}"`);
+          return { ok: true, source: a.source(msg.slot) };
+        case 'save':
+          if (!isAvatarSlot(msg.slot)) throw new AvatarError(`no picture slot "${String(msg.slot)}"`);
+          a.save(msg.slot, msg.round, msg.source);
+          // saving the first picture turns the avatar on (the app does it after each save)
+          if (!this.prefs.get('avatarEnabled')) this.prefs.set('avatarEnabled', true);
+          this.changed();
+          return { ok: true };
+        case 'remove':
+          if (!isAvatarSlot(msg.slot)) throw new AvatarError(`no picture slot "${String(msg.slot)}"`);
+          a.remove(msg.slot);
+          this.changed();
+          return { ok: true };
+        case 'set':
+          if (typeof msg.on === 'boolean') this.prefs.set('avatarEnabled', msg.on);
+          if (typeof msg.scale === 'number' && Number.isFinite(msg.scale)) this.prefs.set('avatarScale', Math.round(Math.max(0.6, Math.min(1, msg.scale)) * 100) / 100);
+          return { ok: true };
+        case 'pickFolder': {
+          const dir = await pickFolder();
+          if (!dir) return { ok: true, cancelled: true };
+          return { ok: true, files: a.readFolder(dir) };
+        }
+        default:
+          return { ok: false, error: `unknown avatar action "${String((msg as { action?: unknown }).action)}"` };
+      }
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e);
+      this.logLine(`[jarvis] avatar ${msg.action}: ${m}`);
+      return { ok: false, error: m };
+    }
   }
 
   // ------------------------------------------------------------------ host hooks

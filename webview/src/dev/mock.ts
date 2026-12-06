@@ -28,6 +28,7 @@ import type {
 import { BLOOP_COLORS, makeBloop, makePuff, PEBBLE_COLORS, SPROUT_COLORS, type TestPackFiles } from '../pets/pack/testPack';
 import { createMockSettings } from './mockSettings';
 import { createMockTeams } from './mockTeams';
+import { createMockJarvisAvatar } from './mockJarvisAvatar';
 import { mockCheckpointRequest, mockRestorePoints } from './mockCheckpoints';
 import { cardsChat } from './mockCards';
 
@@ -1002,6 +1003,8 @@ export function startMock(post: Post): (m: ViewToHost) => void {
   const mockTeams = createMockTeams(post, params.has('teams'));
   let savedProjects = [WS.api, 'file:///home/dev/projects/old-blog'];
   const jstate = jarvisState();
+  // ?jarvisavatar: the custom avatar on with drawn pictures; ?jarvislook: Settings → Jarvis → Screen & look
+  const mockAvatar = createMockJarvisAvatar(post, jstate);
   let mockNotes: NoteView[] = [
     { id: 'n1', kind: 'todo', title: 'Ship the weather dashboard', text: '', items: [{ id: 'i1', text: 'Hourly chart on canvas', done: true }, { id: 'i2', text: 'Reduced-motion fallback', done: true }, { id: 'i3', text: 'Smaller forecast cards on phones', done: false }, { id: 'i4', text: 'Lighthouse pass', done: false }], pinned: true, createdAt: now - 3 * DAY, updatedAt: now - 20 * MIN },
     { id: 'n2', kind: 'note', title: 'API keys', text: 'OpenWeather: in .env as WEATHER_KEY\nNever commit it — the agent knows (see CLAUDE.md).', items: [], pinned: false, createdAt: now - 5 * DAY, updatedAt: now - 2 * HOUR },
@@ -1044,6 +1047,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
     if (mockSettings.handle(m)) return;
     if (mockPets.handle(m)) return;
     if (mockTeams.handle(m)) return;
+    if (mockAvatar.handle(m)) return;
     switch (m.type) {
       case 'ready': {
         const view = (params.get('view') as 'sidebar' | 'panel') ?? 'sidebar';
@@ -1127,6 +1131,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
             2500 * SPEED,
           );
         mockPets.ready();
+        mockAvatar.ready();
         mockTeams.ready();
         // shared view prefs arrive a moment later (the view starts on its defaults)
         setTimeout(mockSettings.sendPrefs, 300 * SPEED);

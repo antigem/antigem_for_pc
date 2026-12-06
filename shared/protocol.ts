@@ -589,6 +589,23 @@ export interface JarvisState {
   timers: { id: number; label: string; endsAt: number }[];
   /** Some task is working. */
   anyActive: boolean;
+  /** Settings → Jarvis → Screen & look → Custom avatar (src/core/jarvis/avatar.ts). Missing: an older host, the robot. */
+  avatar?: JarvisAvatarView;
+}
+
+/** A Jarvis state with a picture of its own (the app's JarvisAvatar.Slot minus the voice / floating orb ones). */
+export type JarvisAvatarSlot = 'idle' | 'thinking' | 'banner';
+
+/** The custom avatar: the robot or the user's pictures (loaded with jarvisAvatar {action: 'files'}, per `version`). */
+export interface JarvisAvatarView {
+  /** The switch: off = the robot (the pictures are kept). */
+  enabled: boolean;
+  /** How much of the orb's disc a picture fills, 0.6 … 1. */
+  scale: number;
+  /** Changes whenever a picture is saved or removed. */
+  version: number;
+  /** The states with a picture of their own; empty while the switch is off. */
+  slots: JarvisAvatarSlot[];
 }
 
 /** What a Jarvis button asks for (`jarvisAction`). */
@@ -779,6 +796,20 @@ export type HostToView =
   | { type: 'jarvisNewChat'; agent: AgentKind; modelId: string | null }
   /** Jarvis (a tool, a notice) wants this view to show a screen: a chat, the notes, or a settings page. */
   | { type: 'jarvisNavigate'; screen: 'chat' | 'notes' | 'settings'; conversationId?: string | null; settingsPage?: string | null }
+  /**
+   * Answer to jarvisAvatar (same reqId). files: `pictures` (slot → round PNG data URL); source: the kept original
+   * (`source`, null when there is none); pickFolder: the folder's pictures by slot (`files`), or `cancelled`.
+   */
+  | {
+      type: 'jarvisAvatarDone';
+      reqId: string;
+      ok: boolean;
+      error?: string | null;
+      pictures?: Partial<Record<JarvisAvatarSlot, string>>;
+      source?: string | null;
+      files?: Partial<Record<JarvisAvatarSlot, string>>;
+      cancelled?: boolean;
+    }
   // ---- chip details
   /** Answer to setControl {value: 'details'} when the agent describes the chip (see ChipDetailsView). */
   | { type: 'chipDetails'; details: ChipDetailsView }
@@ -1075,6 +1106,22 @@ export type ViewToHost =
       teamName?: string | null;
       on?: boolean | null;
       settingsPage?: string | null;
+    }
+  /**
+   * Settings → Jarvis → Screen & look → Custom avatar (answered with jarvisAvatarDone): `files` (every saved picture),
+   * `source` (slot's kept original, for Adjust), `save` (slot, round = square PNG data URL, source = JPEG data URL; the
+   * first picture turns the avatar on), `remove` (slot), `set` (on and / or scale), `pickFolder` (folder import: the
+   * host's folder dialog, then the pictures named like a state for the view to cut round and save).
+   */
+  | {
+      type: 'jarvisAvatar';
+      reqId: string;
+      action: 'files' | 'source' | 'save' | 'remove' | 'set' | 'pickFolder';
+      slot?: JarvisAvatarSlot;
+      round?: string;
+      source?: string;
+      on?: boolean;
+      scale?: number;
     }
   // ---- Teams (src/core/teams): answered with teams / teamsMember / teamsDone
   /** The Teams page opened: send the snapshot. */

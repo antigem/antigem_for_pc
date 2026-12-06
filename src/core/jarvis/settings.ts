@@ -1,6 +1,6 @@
-// Settings → Jarvis (port of the app's JarvisSettingsScreen.kt minus voice, wake and look): the on/off switch, which
+// Settings → Jarvis (port of the app's JarvisSettingsScreen.kt minus voice and wake): the on/off switch, which
 // chats the chat list shows, then a page per section: agent & model, personality & you, setup (jarvis_mcp per agent),
-// manager & tasks, approvals, Jarvis chat. Host-owned pages 'jarvis' and 'jarvis.*' drawn by the view's settings UI.
+// manager & tasks, approvals, screen & look (only the custom avatar; the view's page), Jarvis chat. Host-owned pages 'jarvis' and 'jarvis.*' drawn by the view's settings UI.
 import type { AgentKind } from '../../../shared/model';
 import type { SettingItem, SettingListRow, SettingsPage, SettingsSection } from '../../../shared/protocol';
 import { agentName } from './controller';
@@ -90,6 +90,8 @@ export class JarvisSettings {
             ...(on ? [{ kind: 'page' as const, id: 'jarvis.setup', label: 'Setup', icon: 'checklist', description: "Add Jarvis' tools (jarvis_mcp) to each agent" }] : []),
             { kind: 'page', id: 'jarvis.tasks', label: 'Manager & tasks', icon: 'task_alt' },
             { kind: 'page', id: 'jarvis.approvals', label: 'Approvals', icon: 'verified_user', badge: POLICY_LABEL[p.get('permissionPolicy')] ?? null },
+            // the view draws this page itself (pictures, crop): JarvisAvatarUi.tsx
+            { kind: 'page', id: 'local:jarvis.look', label: 'Screen & look', icon: 'visibility' },
             { kind: 'page', id: 'jarvis.chat', label: 'Jarvis chat', icon: 'chat_bubble_outline' },
           ],
         });

@@ -11,6 +11,8 @@ import { openSettings } from '../state/settings';
 import { Icon, type IconName, nextFrame } from '../ui/primitives';
 import { agentChipLabel, agentLabel, dayKey, dayLabel } from '../util/format';
 import { accentOf, CYAN, DANGER, type JarvisPhase, NoticeChip, taskColor, VIOLET } from './JarvisOverlay';
+import { avatarFor, avatarScale } from '../state/jarvisAvatar';
+import { AvatarImage } from './JarvisBot';
 
 export function JarvisPanel() {
   const close = () => setJarvisPanelOpen(false);
@@ -301,7 +303,7 @@ function arcPath(cx: number, cy: number, r: number, startDeg: number, sweepDeg: 
 /**
  * The panel header's face: IdleOrb (glass disc, cyan ring, the bot, a violet arc per running task) while every Jarvis
  * chat waits; JarvisOrb (breathing halo, ring and bot in the phase's color, glancing eyes, a spinning white arc) while
- * one works.
+ * one works. With the custom avatar on, the user's idle / thinking picture instead of the bot (arcs and spinner stay).
  */
 function HeaderOrb(props: { phase: JarvisPhase | null; tasks: number }) {
   const uid = `jp-orb-${++orbSeq}`;
@@ -329,7 +331,9 @@ function HeaderOrb(props: { phase: JarvisPhase | null; tasks: number }) {
             <circle cx={R} cy={R + R * 0.08} r={R} fill="rgba(0, 0, 0, 0.28)" />
             <circle cx={R} cy={R} r={R * 0.96} fill={`url(#${uid}-g)`} />
             <circle cx={R} cy={R} r={R * 0.92} fill="none" stroke={CYAN} stroke-opacity="0.5" stroke-width={R * 0.06} />
-            <BotFace cx={R} cy={R} box={R * 1.32} color={CYAN} />
+            <Show when={avatarFor('idle')} fallback={<BotFace cx={R} cy={R} box={R * 1.32} color={CYAN} />}>
+              {(href) => <AvatarImage href={href()} cx={R} cy={R} r={R * 0.86 * avatarScale()} />}
+            </Show>
             <For each={arcs()}>
               {(d) => <path d={d} fill="none" stroke={VIOLET} stroke-width={R * 0.1} stroke-linecap="round" />}
             </For>
@@ -348,7 +352,9 @@ function HeaderOrb(props: { phase: JarvisPhase | null; tasks: number }) {
           <circle class="jp-breathe" cx={R} cy={R} r={R * 0.98} fill-opacity="0.05" />
         </g>
         <circle cx={R} cy={R} r={R * 0.93} fill="none" stroke={accent()} stroke-opacity="0.55" stroke-width={R * 0.05} />
-        <BotFace cx={R} cy={R} box={R * 1.3} color={accent()} look />
+        <Show when={avatarFor('thinking')} fallback={<BotFace cx={R} cy={R} box={R * 1.3} color={accent()} look />}>
+          {(href) => <AvatarImage href={href()} cx={R} cy={R} r={R * 0.8 * avatarScale()} />}
+        </Show>
         <circle
           class="jp-orb-spin"
           cx={R}

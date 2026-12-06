@@ -2,7 +2,10 @@
 // mouth). drawJarvisBot's geometry 1:1 as an SVG (1dp = 1px). JarvisBotIcon(animated = true) blinks now and then and
 // glances sideways (keyframes 3800 ms / tween 2200 ms linear, reversed); JarvisBotBadge puts it on a round glass badge.
 // The voice-only parts of the drawing (mouth opening while speaking, eyes growing while listening) are not ported.
+// With the custom avatar on (Settings → Jarvis → Screen & look), the icon shows the user's idle picture and the badge
+// their banner picture instead of the robot (still pictures: no blink).
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
+import { avatarFor, avatarScale } from '../state/jarvisAvatar';
 
 /** The app's Jarvis accent (ui/jarvis/JarvisOverlay.kt Cyan). */
 export const JARVIS_CYAN = '#22D3EE';
@@ -57,11 +60,48 @@ function RRect(p: { x: number; y: number; w: number; h: number; r: number; fill:
   );
 }
 
+/** The opacity in a color the callers fade the bot with (`color-mix(… 70%, transparent)`, #RRGGBBAA, rgba()). */
+function alphaOf(color: string | undefined): number {
+  if (!color) return 1;
+  const mix = /color-mix\([^,]+,\s*[^,]*?\s(\d+(?:\.\d+)?)%\s*,\s*transparent\s*\)/.exec(color);
+  if (mix) return Math.max(0, Math.min(1, +mix[1] / 100));
+  const hex = /^#[0-9a-f]{6}([0-9a-f]{2})$/i.exec(color.trim());
+  if (hex) return parseInt(hex[1], 16) / 255;
+  const rgba = /^rgba\([^)]*,\s*([\d.]+)\s*\)$/i.exec(color.trim());
+  return rgba ? Math.max(0, Math.min(1, +rgba[1])) : 1;
+}
+
+/** A saved (already round) avatar picture as a disc of radius `r` around (`cx`, `cy`), inside an SVG. */
+export function AvatarImage(props: { href: string; cx: number; cy: number; r: number; opacity?: number }) {
+  return <image href={props.href} x={props.cx - props.r} y={props.cy - props.r} width={props.r * 2} height={props.r * 2} opacity={props.opacity} />;
+}
+
 /**
  * JarvisBotIcon: the Jarvis mark for lists, headers and cards. `active` = animated (it blinks and glances while Jarvis
- * works). `color` defaults to the app's cyan; any CSS color works (it is drawn with currentColor).
+ * works). `color` defaults to the app's cyan; any CSS color works (it is drawn with currentColor). With the custom
+ * avatar on: the user's idle picture, still, faded like the robot would be.
  */
 export function JarvisBot(props: { size: number; active?: boolean; color?: string; class?: string; title?: string }) {
+  return (
+    <Show when={avatarFor('idle')} fallback={<RobotBot {...props} />}>
+      {(href) => (
+        <svg
+          class={'jv-bot' + (props.class ? ' ' + props.class : '')}
+          width={props.size}
+          height={props.size}
+          viewBox={`0 0 ${props.size} ${props.size}`}
+          role={props.title ? 'img' : undefined}
+          aria-label={props.title}
+          aria-hidden={props.title ? undefined : 'true'}
+        >
+          <AvatarImage href={href()} cx={props.size / 2} cy={props.size / 2} r={props.size * 0.46} opacity={alphaOf(props.color)} />
+        </svg>
+      )}
+    </Show>
+  );
+}
+
+function RobotBot(props: { size: number; active?: boolean; color?: string; class?: string; title?: string }) {
   const [now, setNow] = createSignal(0);
   createEffect(() => {
     if (!props.active) {
@@ -187,10 +227,14 @@ export function JarvisBot(props: { size: number; active?: boolean; color?: strin
   );
 }
 
-/** JarvisBotBadge: the bot (74 % of the size) on a round glass badge with a ring in its color. */
+/**
+ * JarvisBotBadge: the bot (74 % of the size) on a round glass badge with a ring in its color; the user's banner picture
+ * (sized like in the orb) instead of the bot while the custom avatar is on.
+ */
 export function JarvisBotBadge(props: { size: number; active?: boolean; color?: string; class?: string }) {
   const id = createUniqueId();
   const r = () => props.size / 2;
+  const banner = () => avatarFor('banner');
   return (
     <div
       class={'jv-badge' + (props.class ? ' ' + props.class : '')}
@@ -205,8 +249,11 @@ export function JarvisBotBadge(props: { size: number; active?: boolean; color?: 
         </defs>
         <circle cx={r()} cy={r()} r={r()} fill={`url(#jvg${id})`} />
         <circle cx={r()} cy={r()} r={r() * 0.94} fill="none" stroke="currentColor" stroke-opacity="0.55" stroke-width={r() * 0.07} />
+        <Show when={banner()}>{(href) => <AvatarImage href={href()} cx={r()} cy={r()} r={r() * 0.88 * avatarScale()} />}</Show>
       </svg>
-      <JarvisBot size={props.size * 0.74} active={props.active} color={props.color} />
+      <Show when={!banner()}>
+        <JarvisBot size={props.size * 0.74} active={props.active} color={props.color} />
+      </Show>
     </div>
   );
 }

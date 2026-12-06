@@ -40,6 +40,10 @@ export interface JarvisPrefValues {
   listMode: 'none' | 'text' | 'all';
   /** The project Jarvis works in by default (jarvis_ide_open_project); "" = the first workspace folder. */
   activeProject: string;
+  /** The user's own picture instead of the robot face (avatar.ts); off = the robot. The pictures stay when off. */
+  avatarEnabled: boolean;
+  /** How much of the orb's disc the custom picture fills (0.6 … 1, 1 = up to the ring). */
+  avatarScale: number;
 }
 
 const DEFAULTS: JarvisPrefValues = {
@@ -61,6 +65,8 @@ const DEFAULTS: JarvisPrefValues = {
   textChatAgent: '',
   listMode: 'none',
   activeProject: '',
+  avatarEnabled: false,
+  avatarScale: 1,
 };
 
 const KEY = 'jarvis.prefs';

@@ -35,6 +35,7 @@ import { fontScale, groupAgentSteps, groupStepsMin, showMessageStats, showReplyC
 import { gemmyEnabled, petSettings } from './Pet';
 import { PackEditPage, packPageId, PetEditPage, petPageKind, PetsPage } from './PetsPage';
 import { PetStorePage } from './PetStorePage';
+import { JarvisLookPage, LOCAL_JARVIS_LOOK } from './JarvisAvatarUi';
 import { petDisplayName } from '../pets/kinds';
 import { T as PET_TEXTS } from '../pets/texts';
 import { renderState } from '../state/render';
@@ -158,6 +159,10 @@ function PageBody(props: { entry: StackEntry }) {
       </Match>
       <Match when={props.entry.id === LOCAL_PETS}>
         <PetsPage />
+      </Match>
+      {/* Settings → Jarvis → Screen & look (the custom avatar's pictures and crop) */}
+      <Match when={props.entry.id === LOCAL_JARVIS_LOOK}>
+        <JarvisLookPage />
       </Match>
       <Match when={petPageKind(props.entry.id)} keyed>
         {(kind) => <PetEditPage kind={kind} />}

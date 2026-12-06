@@ -1760,6 +1760,14 @@ export class AppHost {
         if (r) this.toast(v, 'info', r);
         return;
       }
+      case 'jarvisAvatar': {
+        // Settings → Jarvis → Screen & look → Custom avatar: always answered (the view waits for it)
+        const r = this.jarvis
+          ? await this.jarvis.avatarRequest(msg, () => this.platform.pickFolder())
+          : { ok: false, error: 'Jarvis is not available in this window' };
+        v.port.post({ type: 'jarvisAvatarDone', reqId: msg.reqId, ...r });
+        return;
+      }
       case 'readImage': {
         let dataUrl: string | null = null;
         try {

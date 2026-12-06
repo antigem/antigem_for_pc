@@ -205,6 +205,7 @@ export interface McpAccess {
 }
 
 export type JarvisActionMsg = Extract<ViewToHost, { type: 'jarvisAction' }>;
+export type JarvisAvatarMsg = Extract<ViewToHost, { type: 'jarvisAvatar' }>;
 
 /** What the host calls on the engine. */
 export interface JarvisHooks {
@@ -226,6 +227,8 @@ export interface JarvisHooks {
   snapshot(): JarvisState;
   /** A view's Jarvis button. May return a toast text. */
   action(msg: JarvisActionMsg, viewId: string): Promise<string | void>;
+  /** Settings → Jarvis → Screen & look → Custom avatar: the answer's fields (never throws). */
+  avatarRequest(msg: JarvisAvatarMsg, pickFolder: () => Promise<string | null>): Promise<Omit<Extract<HostToView, { type: 'jarvisAvatarDone' }>, 'type' | 'reqId'>>;
   /** Settings → Jarvis (pages 'jarvis' and 'jarvis.*'). */
   readonly settings: {
     rootItem(): SettingItem;
