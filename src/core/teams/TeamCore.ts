@@ -556,7 +556,8 @@ export class TeamCore {
         this.writeTeamNotes(a.id, a.text);
         return {};
       case 'handOver':
-        // (the host runs it: it needs the chat)
+      case 'startFresh':
+        // (the host runs them: they need the chat)
         throw new Error('Not here');
       case 'adoptChat':
         this.adoptChat(a.conversationId, a.memberId, a.agent, a.title);

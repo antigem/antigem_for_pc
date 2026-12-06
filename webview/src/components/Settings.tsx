@@ -12,6 +12,7 @@ import {
   LOCAL_APPEARANCE,
   LOCAL_PETS,
   LOCAL_PETSTORE,
+  LOCAL_TEAMS,
   LOCAL_THEMES,
   popPage,
   pushPage,
@@ -38,6 +39,9 @@ import { petDisplayName } from '../pets/kinds';
 import { T as PET_TEXTS } from '../pets/texts';
 import { renderState } from '../state/render';
 import { DOC_PAGE_PREFIX, DocPage } from './DocPage';
+import { TeamsSettingsContent } from '../teams/TeamsSettings';
+import { openTeams, teams } from '../teams/state';
+import { T as TEAM_TEXTS } from '../teams/texts';
 
 // ------------------------------------------------------------------------------------------------ screen
 
@@ -164,6 +168,11 @@ function PageBody(props: { entry: StackEntry }) {
       <Match when={props.entry.id === LOCAL_PETSTORE}>
         <PetStorePage />
       </Match>
+      <Match when={props.entry.id === LOCAL_TEAMS}>
+        <div class="settings-content">
+          <TeamsSettingsContent onOpenTeams={() => (closeSettings(), openTeams())} />
+        </div>
+      </Match>
       {/* a guide the host writes in Markdown (STEM & diagrams, EGM) */}
       <Match when={props.entry.id.startsWith(DOC_PAGE_PREFIX)}>
         <DocPage id={props.entry.id.slice(DOC_PAGE_PREFIX.length)} />
@@ -207,6 +216,14 @@ function HostPage(props: { id: string }) {
               title: PET_TEXTS.pets.settings.title,
               value: gemmyEnabled() ? petDisplayName(petSettings()) : 'Off',
               onClick: () => pushPage({ id: LOCAL_PETS, title: PET_TEXTS.pets.settings.title, subtitle: PET_TEXTS.pets.settings.subtitle }),
+            },
+            // Settings → Teams (the app's Settings → Teams: the way to the Teams page, the chat list, fresh chats)
+            {
+              icon: 'groups',
+              tint: 'var(--primary)',
+              title: TEAM_TEXTS.screen.teams,
+              value: teams.members.length ? String(teams.members.length) : undefined,
+              onClick: () => pushPage({ id: LOCAL_TEAMS, title: TEAM_TEXTS.screen.teams, subtitle: TEAM_TEXTS.settings.freshChats }),
             },
             // Settings → STEM & diagrams (host page 'stem', src/core/render), where the app puts it
             {

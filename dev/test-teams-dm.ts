@@ -62,6 +62,21 @@ class FakeBackend {
     set.add(cb);
     return () => set!.delete(cb);
   }
+  sent: SendRequest[] = [];
+  /** A new chat sent by a helper turn gets this reply. */
+  helperReply = 'SUMMARY: they built a parser in parser.ts; tests pending.';
+  async send(r: SendRequest) {
+    this.sent.push(r);
+    if (!r.isNew) return;
+    setTimeout(() => this.set(r.conversationId, [msg('USER', r.text), msg('ASSISTANT', this.helperReply)], true), 100);
+    setTimeout(() => this.set(r.conversationId, [msg('USER', r.text), msg('ASSISTANT', this.helperReply)], false), 400);
+  }
+  deleted: string[] = [];
+  async conversationAction(id: string, action: string) {
+    if (action === 'delete') this.deleted.push(id);
+  }
+  async approval() {}
+  async stop() {}
   set(id: string, messages: ChatMessage[], isStreaming: boolean) {
     const s = { messages, isStreaming, approvals: [], question: null } as unknown as ChatState;
     this.states.set(id, s);
@@ -82,6 +97,8 @@ function setupCore(name: string) {
   });
   return { core, dms, backends };
 }
+/** prepareSend's request for the agent (null: not a member's chat). */
+const ps = async (d: TeamDms, ...a: Parameters<TeamDms['prepareSend']>) => (await d.prepareSend(...a))?.req ?? null;
 const req = (id: string, text: string, isNew: boolean): SendRequest => ({ conversationId: id, isNew, text, attachments: [], modelId: 'picker-model', workspaceUri: 'file:///work' });
 
 await test('persona: who, soul, rules, colleagues with notes, the user, memory, tools (me token only on shared agents)', () => {
@@ -151,9 +168,9 @@ await test('setup per agent: own team server with a token (Claude, Codex), share
 await test('a new chat linked to a member becomes its DM: setup, hidden note, model, live turn, life log when it settles', async () => {
   const { core, dms, backends } = setupCore('d');
   const raj = core.createMember(nm({ folder: '/srv/api' }));
-  assert.equal(dms.prepareSend(req('c1', 'hi', true), 'CLAUDE', 'hi', null), null, 'a normal chat passes');
-  assert.equal(dms.prepareSend(req('c1', 'hi', true), 'CODEX', 'hi', raj.id), null, 'another agent than the member: not its DM');
-  const out = dms.prepareSend(req('c1', 'what is 2+2?', true), 'CLAUDE', 'what is 2+2?', raj.id)!;
+  assert.equal(await ps(dms, req('c1', 'hi', true), 'CLAUDE', 'hi', null), null, 'a normal chat passes');
+  assert.equal(await ps(dms, req('c1', 'hi', true), 'CODEX', 'hi', raj.id), null, 'another agent than the member: not its DM');
+  const out = (await ps(dms, req('c1', 'what is 2+2?', true), 'CLAUDE', 'what is 2+2?', raj.id))!;
   assert.ok(out);
   assert.ok(out.text.startsWith('<antigem-expansion command="">\n'));
   assert.ok(out.text.includes('The user writes to you in your DM.'));
@@ -185,7 +202,7 @@ await test('a new chat linked to a member becomes its DM: setup, hidden note, mo
   assert.equal(after.setupHash, out.setup!.key);
   assert.equal(after.lastLifeSeq, core.db.lastLifeSeq(raj.id));
   // a later message in the same chat: the same session, not a new one; no new-chat model / folder
-  const again = dms.prepareSend(req('c1', 'and 3+3?', false), 'CLAUDE', 'and 3+3?', null)!;
+  const again = (await ps(dms, req('c1', 'and 3+3?', false), 'CLAUDE', 'and 3+3?', null))!;
   assert.equal(again.setup?.id, row.id);
   assert.equal(again.modelId, 'picker-model');
   assert.equal(again.workspaceUri, 'file:///work');
@@ -197,29 +214,29 @@ await test('a new chat linked to a member becomes its DM: setup, hidden note, mo
 await test('"since you were last here" carries what the member did in its other topics; a handed-over chat goes once', async () => {
   const { core, dms } = setupCore('h');
   const raj = core.createMember(nm());
-  dms.prepareSend(req('t1', 'first topic', true), 'CLAUDE', 'first topic', raj.id);
+  await ps(dms, req('t1', 'first topic', true), 'CLAUDE', 'first topic', raj.id);
   dms.dispose();
   const t1 = core.db.sessionByNative('t1')!;
   core.db.addLife(raj.id, 'DM "other"', 'you fixed the login bug', 's_elsewhere');
-  const two = dms.prepareSend(req('t1', 'what did you do?', false), 'CLAUDE', 'what did you do?', null)!;
+  const two = (await ps(dms, req('t1', 'what did you do?', false), 'CLAUDE', 'what did you do?', null))!;
   assert.ok(two.text.includes('Since you were last in this chat, elsewhere you:'));
   assert.ok(two.text.includes('you fixed the login bug'));
   assert.ok(!two.text.includes('first topic'), "its own topic's lines are left out");
   dms.dispose();
   dms.handOver(raj.id, 'Old chat', [msg('USER', 'make a parser'), msg('ASSISTANT', 'Done: parser.ts')]);
-  const three = dms.prepareSend(req('t2', 'Continue my chat "Old chat".', true), 'CLAUDE', 'Continue my chat "Old chat".', raj.id)!;
+  const three = (await ps(dms, req('t2', 'Continue my chat "Old chat".', true), 'CLAUDE', 'Continue my chat "Old chat".', raj.id))!;
   assert.ok(three.text.includes('The user handed you their chat "Old chat" to continue.'));
   assert.ok(three.text.includes('User: make a parser'));
   assert.ok(three.text.includes('Member: Done: parser.ts'));
   dms.dispose();
-  const four = dms.prepareSend(req('t3', 'hello', true), 'CLAUDE', 'hello', raj.id)!;
+  const four = (await ps(dms, req('t3', 'hello', true), 'CLAUDE', 'hello', raj.id))!;
   assert.ok(!four.text.includes('handed you'), 'the hand-over goes once');
   assert.notEqual(core.db.sessionByNative('t2')!.id, t1.id);
   dms.dispose();
   core.dispose();
 });
 
-await test('"Make this chat a member\'s": an existing chat of its agent becomes a DM topic; its next message goes with the setup', () => {
+await test('"Make this chat a member\'s": an existing chat of its agent becomes a DM topic; its next message goes with the setup', async () => {
   const { core, dms } = setupCore('a');
   const raj = core.createMember(nm());
   assert.throws(() => core.act({ kind: 'adoptChat', memberId: raj.id, conversationId: 'old1', agent: 'CODEX', title: 'Old' }), /works on another agent/);
@@ -228,11 +245,68 @@ await test('"Make this chat a member\'s": an existing chat of its agent becomes 
   assert.equal(row.listed, true);
   assert.equal(row.place, 'dm');
   assert.throws(() => core.act({ kind: 'adoptChat', memberId: raj.id, conversationId: 'old1', agent: 'CLAUDE', title: 'Old' }), /already belongs/);
-  const out = dms.prepareSend(req('old1', 'carry on', false), 'CLAUDE', 'carry on', null)!;
+  const out = (await ps(dms, req('old1', 'carry on', false), 'CLAUDE', 'carry on', null))!;
   assert.equal(out.setup?.id, row.id);
   assert.ok(out.text.includes('The user writes to you in your DM.'));
   assert.equal(core.snapshot().topics.length, 1);
   assert.equal(core.snapshot().activity[0].text, 'Raj took over the chat "Old"');
+  dms.dispose();
+  core.dispose();
+});
+
+await test('fresh chats: an idle, big topic continues in a new chat with a summary; Start fresh now; "Always continue"', async () => {
+  const { core, dms, backends } = setupCore('f');
+  const raj = core.createMember(nm());
+  const be = backends.CLAUDE!;
+  await ps(dms, req('f1', 'build a parser', true), 'CLAUDE', 'build a parser', raj.id);
+  dms.dispose();
+  be.set('f1', [msg('USER', 'build a parser'), msg('ASSISTANT', 'Done: parser.ts'), msg('USER', 'add tests'), msg('ASSISTANT', 'Tests are next.')], false);
+  const old = core.db.sessionByNative('f1')!;
+  core.db.addLife(raj.id, 'DM "elsewhere"', 'you reviewed the API', 's_other');
+  // 2 hours idle, ~50k tokens: the default card's rule (60 min, 40k) starts fresh
+  core.db.putSession({ ...old, contextTokens: 50_000, lastTurnAt: Date.now() - 2 * 3_600_000 });
+  const notes: string[] = [];
+  const r = (await dms.prepareSend(req('f1', 'and the docs?', false), 'CLAUDE', 'and the docs?', null, (t) => notes.push(t)))!;
+  assert.ok(r.switchTo, 'the message goes to a fresh chat');
+  assert.equal(r.req.conversationId, r.switchTo);
+  assert.equal(r.req.isNew, true);
+  assert.ok(r.req.text.includes('This chat continues an earlier chat with the user'));
+  assert.ok(r.req.text.includes('SUMMARY: they built a parser'));
+  assert.ok(r.req.text.includes('Its last lines, word for word:'));
+  assert.ok(r.req.text.includes('Member: Tests are next.'));
+  assert.ok(r.req.text.includes('you reviewed the API'), 'what it did elsewhere comes along');
+  assert.ok(r.req.text.endsWith('and the docs?'));
+  assert.match(notes[0], /continues in a fresh chat with a summary/);
+  const helperSent = be.sent.find((x) => x.text.startsWith('You write short, faithful summaries'));
+  assert.ok(helperSent, 'a hidden helper turn wrote the summary');
+  assert.equal(helperSent!.modelId, 'claude-haiku-4-5', "on the member's model");
+  assert.equal(core.db.sessionByNative(helperSent!.conversationId)?.place, 'helper', 'the helper chat is a hidden session');
+  const was = core.db.session(old.id)!;
+  assert.equal(was.archived, true);
+  const now = core.db.sessionByNative(r.switchTo!)!;
+  assert.equal(now.freshFrom, old.id);
+  assert.equal(now.freshCount, 1);
+  assert.equal(now.listed, true);
+  assert.deepEqual(core.dmTopics(raj.id).map((x) => x.id), [now.id], 'the old topic leaves the list of topics');
+  assert.match(core.snapshot().activity[0].text, /^Raj's chat started fresh \(it was ~50k tokens, idle 120 min\)$/);
+  dms.dispose();
+  await sleep(1700);
+  assert.ok(be.deleted.includes(helperSent!.conversationId), 'the helper chat is deleted afterwards');
+  // Start fresh now: a small, busy topic starts fresh on its next message
+  be.set(r.switchTo!, [msg('USER', 'and the docs?'), msg('ASSISTANT', 'Docs written.')], false);
+  assert.equal(dms.startFreshNext(r.switchTo!), true);
+  const forced = (await dms.prepareSend(req(r.switchTo!, 'next', false), 'CLAUDE', 'next', null))!;
+  assert.ok(forced.switchTo && forced.switchTo !== r.switchTo);
+  assert.equal(core.db.sessionByNative(forced.switchTo!)!.freshCount, 2);
+  dms.dispose();
+  // "Always continue" for Claude: never fresh
+  core.saveCompany({ ...core.company, fresh: { CLAUDE: { ...defaultFreshCard(), mode: 'continue' } } });
+  const cur = core.db.sessionByNative(forced.switchTo!)!;
+  core.db.putSession({ ...cur, contextTokens: 900_000, lastTurnAt: 1 });
+  const kept = (await dms.prepareSend(req(forced.switchTo!, 'more', false), 'CLAUDE', 'more', null))!;
+  assert.equal(kept.switchTo, null);
+  assert.equal(kept.req.conversationId, forced.switchTo);
+  assert.equal(dms.startFreshNext('no-such-chat'), false);
   dms.dispose();
   core.dispose();
 });

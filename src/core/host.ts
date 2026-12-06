@@ -1325,14 +1325,33 @@ export class AppHost {
         // (and EGM's commands tell Jarvis to run the reviewers as task chats)
         const expanded = this.settings.expand(withSel, this.jarvis?.isJarvisTarget(msg.conversationId, msg.isNew, msg.jarvis === true) ?? false);
         // a member's chat (Teams): its setup and hidden note; no global context or Agent memory (members have their own)
-        const teamReq = this.teamDms?.prepareSend(
+        const team = await this.teamDms?.prepareSend(
           { conversationId: msg.conversationId, isNew: msg.isNew, text: expanded, attachments: others, modelId: msg.modelId, workspaceUri: msg.workspaceUri ?? this.platform.workspaceFolders()[0]?.uri ?? null },
           msg.agent,
           expanded,
           msg.teamMember,
+          (note) => this.toast(v, 'info', note),
         );
-        if (teamReq) {
-          await backend.send(teamReq);
+        if (team) {
+          // a fresh start: the message went to a new chat with a summary; this view shows that one now
+          if (team.switchTo && v.conversationId === msg.conversationId) {
+            const to = team.switchTo;
+            v.unsubscribe?.();
+            v.conversationId = to;
+            v.agent = msg.agent;
+            v.sent.clear();
+            v.order = [];
+            v.meta = {};
+            // a reset with the new id moves the view (the message shows there once the agent has it)
+            v.port.post({
+              type: 'chat',
+              conversationId: to,
+              patch: { reset: true, agent: msg.agent, conversation: null, order: [], upserts: [], isStreaming: false, isLoading: false, error: null, queued: [], approvals: [], question: null, artifacts: [], workingLabel: null, controls: [] },
+            });
+            v.unsubscribe = backend.subscribe(to, (state) => this.push(v, to, state));
+            this.notifier.track(to, msg.agent);
+          }
+          await backend.send(team.req);
           return;
         }
         const jarvisText = this.jarvis?.wrapSend(msg.conversationId, msg.agent, expanded, msg.isNew, msg.jarvis === true) ?? null;
@@ -1387,6 +1406,11 @@ export class AppHost {
         }
         try {
           const a = msg.action;
+          if (a.kind === 'startFresh') {
+            if (!this.teamDms?.startFreshNext(a.conversationId)) throw new Error('Not a member chat');
+            v.port.post({ type: 'teamsDone', reqId: msg.reqId, ok: true, id: null });
+            return;
+          }
           if (a.kind === 'handOver') {
             // "Continue with a member…": the chat's end goes hidden into the member's next new DM
             const agent = this.agentOf(a.conversationId);

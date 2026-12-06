@@ -105,6 +105,11 @@ export function createMockTeams(post: Post, seed: boolean) {
       case 'pauseAll':
         company.paused = a.paused;
         return null;
+      case 'saveCompany':
+        Object.assign(company, a.company, { updatedAt: Date.now() });
+        return null;
+      case 'startFresh':
+        return null;
       case 'writeFile':
         files.set(a.id, { ...(files.get(a.id) ?? {}), [a.name]: a.text });
         detail(a.id);

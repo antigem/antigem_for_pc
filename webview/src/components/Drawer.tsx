@@ -12,7 +12,7 @@ import { JARVIS_CYAN, JarvisBot } from './JarvisBot';
 import { jarvis, jarvisAction, setJarvisPanelOpen } from '../state/jarvis';
 import { exportChat } from '../state/exportFlow';
 import { agentAccent, agentChipLabel, alpha, relativeTime, workspaceName } from '../util/format';
-import { openTeams, teams } from '../teams/state';
+import { openTeams, teams, teamsAct } from '../teams/state';
 import { MemberFace } from '../teams/MemberFace';
 import { adoptByMember, continueWithMember } from '../teams/MemberStrip';
 import { T } from '../teams/texts';
@@ -72,6 +72,19 @@ export function chatMenuItems(c: Conversation, sub = false): MenuItem[] {
             onClick: () => conversationAction(c.id, c.archived ? 'unarchive' : 'archive'),
           },
         ]),
+    // Teams: a member's chat starts its next message fresh, with a summary (chat ⋮ → Start fresh now)
+    ...(c.teamMember && !ro
+      ? [
+          {
+            label: T.teamChatMenu.startFreshNow,
+            icon: 'refresh' as const,
+            iconColor: 'var(--primary)',
+            divider: true,
+            onClick: () =>
+              void teamsAct({ kind: 'startFresh', conversationId: c.id }).then((r) => showToast(r.ok ? T.teamChatMenu.yourNextMessageContinuesInA : (r.error ?? 'Not a member chat'), r.ok ? 'success' : 'error')),
+          },
+        ]
+      : []),
     // Teams: a member continues this chat in its own new DM (not a member's chat itself)
     ...(ro || c.teamMember || !teams.members.length
       ? []

@@ -8,7 +8,7 @@ import { host } from '../host';
 import { send } from '../state/store';
 
 /** Where the Teams page is (a small stack: back goes one step). */
-export type TeamsRoute = { kind: 'home' } | { kind: 'member'; id: string } | { kind: 'edit'; id: string | null };
+export type TeamsRoute = { kind: 'home' } | { kind: 'member'; id: string } | { kind: 'edit'; id: string | null } | { kind: 'settings' };
 
 export const [teamsOpen, setTeamsOpenRaw] = createSignal(false);
 /** Opened once: the page stays alive while hidden (its tab and scroll survive a trip to the chat). */

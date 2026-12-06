@@ -729,4 +729,6 @@ export type TeamsAction =
   /** "Continue with a member…": the end of this chat goes (hidden) into the member's next new DM. */
   | { kind: 'handOver'; memberId: string; conversationId: string }
   /** "Make this chat a member's…": an existing chat of the member's agent becomes one of its DM topics. */
-  | { kind: 'adoptChat'; memberId: string; conversationId: string; agent: string; title: string };
+  | { kind: 'adoptChat'; memberId: string; conversationId: string; agent: string; title: string }
+  /** Chat ⋮ → Start fresh now: a member chat's next message continues in a fresh chat with a summary. */
+  | { kind: 'startFresh'; conversationId: string };

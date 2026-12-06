@@ -15,6 +15,8 @@ export const LOCAL_PET_PREFIX = 'local:pet:';
 /** A picture pet's own page (`local:pack:<id>`) and the Pet Store. */
 export const LOCAL_PACK_PREFIX = 'local:pack:';
 export const LOCAL_PETSTORE = 'local:petstore';
+/** Settings → Teams (the chat list switch, fresh chats; teams/TeamsSettings.tsx). */
+export const LOCAL_TEAMS = 'local:teams';
 
 export interface StackEntry {
   id: string;

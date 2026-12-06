@@ -9,6 +9,7 @@ import { DropdownMenu, Icon, IconButton } from '../ui/primitives';
 import { faceStateOf, MemberFace } from './MemberFace';
 import { MemberEditor } from './MemberEditor';
 import { MemberPage } from './MemberPage';
+import { TeamsSettingsPage } from './TeamsSettings';
 import {
   closeTeams,
   openTeams,
@@ -145,6 +146,9 @@ export function TeamsScreen() {
                 <Match when={r.kind === 'member' && r}>
                   {(mr) => <MemberPage memberId={(mr() as { id: string }).id} onBack={() => popTeams(r)} onEdit={(id) => pushTeams({ kind: 'edit', id })} />}
                 </Match>
+                <Match when={r.kind === 'settings'}>
+                  <TeamsSettingsPage onBack={() => popTeams(r)} />
+                </Match>
                 <Match when={r.kind === 'edit' && r}>
                   {(er) => (
                     <MemberEditor
@@ -187,6 +191,7 @@ function TeamsHome() {
               onClose={() => setMenu(false)}
               align="end"
               items={[
+                { label: T.screen.settings, icon: 'settings', onClick: () => (setMenu(false), pushTeams({ kind: 'settings' })) },
                 {
                   label: teams.company?.paused ? T.screen.resumeEveryone : T.screen.pauseEveryone,
                   icon: teams.company?.paused ? 'play_arrow' : 'pause',

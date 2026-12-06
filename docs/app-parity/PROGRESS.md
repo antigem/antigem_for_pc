@@ -15,7 +15,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
 | 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
-| 8 · Teams replaces Crew | 8.0 + 8.1 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 8.1 DMs + team_mcp (this commit). 8.1b (fresh chats + Settings → Teams) next, then 8.2–8.7 |
+| 8 · Teams replaces Crew | 8.0 + 8.1 done | 86359e9 (Crew/Groups removed), d1cd8e9 (Teams core + JSON store + Teams page shell), 1a7bc58 (8.1 DMs + team_mcp), 8.1b fresh chats + Settings → Teams (this commit). 8.2–8.7 next |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
 
@@ -48,13 +48,9 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. Phase 8.1b: fresh chats after a long idle (the app's TeamTurns.dm fresh path + carryOver/summarize: a summary turn
-   with `run/cheap.ts`, the old topic archived, the message goes to a new chat the view switches to; "Start fresh now"
-   in the chat ⋮) and Settings → Teams (the app's ui/teams/TeamsSettings.kt: show team chats in the list, fresh-chat
-   cards per agent / model, per-member override in the editor). `run/turnNotes.ts` already has the rules
-   (`freshCardFor`, `shouldStartFresh`, `summaryPrompt`, `transcriptOf`, `lastLines`).
-2. A live member DM on the test ports (Claude member, haiku): persona, team_info, team_note, life line, drawer face.
-3. Then 8.2–8.7 per 06-phases.md, then 9–10 (dsh in 9 with its Browser chip).
+1. A live member DM on the test ports (Claude member, haiku): persona, team_info, team_note, life line, drawer face.
+2. Then 8.2–8.7 per 06-phases.md (8.2 groups and team chats: the app's chats/ChatRouter, ChatEngine, ChatTurns,
+   ui/teams/TeamChatScreen, TeamPage, TeamChatMenu), then 9–10 (dsh in 9 with its Browser chip).
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
    Teams texts: `node scripts/gen-team-texts.mjs`.
 
@@ -114,6 +110,16 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
 
 ## Log
 
+- 2026-12-06 · Phase 8.1b: fresh chats + Settings → Teams. `dms.ts`: a DM topic past its fresh-chat card (member's
+  own, else `AGENT:model`, else the agent's, else defaults: 60 min idle and > 40k tokens, never below 8k) or one the
+  user marked with chat ⋮ "Start fresh now" continues in a new chat: a hidden helper turn (runTurn on the member's
+  agent, its summary model or talk model, a HELPER session so it never lists, deleted afterwards) writes the summary;
+  the fresh chat's first turn gets summary + last lines + what it did elsewhere; the old topic is archived, the new
+  one counts `freshFrom` / `freshCount`; the host moves the view to the new chat (a reset patch with its id) and toasts
+  what happens; a summary that fails keeps the old chat. Settings → Teams (`teams/TeamsSettings.tsx`, on the Teams
+  page ⋮ → Settings and VS Code Settings → Teams with "Open the Teams page"): show team chats in the chat list, a fresh
+  card per agent and per model (every field of FreshCard), add / remove model cards. `dev/test-teams-dm.ts` 7. Not in
+  the app either: the per-member card UI, the "Started fresh" line in the chat.
 - 2026-12-06 · Phase 8.1: members' DMs + team_mcp (one helper did team_mcp / team_note). `src/core/teams/`:
   `secret.ts` (session tokens, `~/.antigem/teams.secret` 0600, shared by every window), `run/persona.ts` (Persona.kt,
   tools line from the tools there are), `run/turnNotes.ts` (since-you-were-last-here, fresh-chat rules + transcript
