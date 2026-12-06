@@ -11,7 +11,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 1 · One bridge | done (phone test pending) | app commit cb45a5a1; fork deleted |
 | 2 · Chat: Claude | done | webview 0f01efe, mapper 919c366, bridge-restart fix 534a897; live checks pass |
 | 3 · Chat: OpenCode + Antigravity | done | Antigravity 2e2a23d + adc0361 + a82a452 + 4f6c7df + 69cd728; OpenCode 964f52e. Live `/compact` passed |
-| 4 · Chat: rest of the screen | ~50% | 7bc03c9: footnotes, $5/$6, +N context, summary copy, eye button, diff blocks, expand box. Left: Prompts chip, ⋮ header menu, back from child chat, multi-file html_app, /playground |
+| 4 · Chat: rest of the screen | done | 7bc03c9 (small items), eb62366 (Prompts chip), e504270 (⋮ header), a5b5308 (back from child chat), c733599 (multi-file sites, /playground). Browser-checked in the mock |
 | 5 · Themes, wallpapers, agent chooser | not started | default theme unchanged |
 | 6 · Per-agent features | not started | |
 | 7 · Pets | not started | |
@@ -42,10 +42,7 @@ killed seconds after deleting a chat leaves the chat's row in `~/.gemini/antigra
 model use): `dev/test-agy-step-detail.ts`, `dev/test-agy-compact.ts` (same env).
 
 **Next steps, in order:**
-1. Phase 4 rest: Prompts chip (PromptNavigator.kt), ⋮ menu in the chat header, back from a child chat keeps open
-   cards and returns to the tapped card, multi-file `html_app` sites, `/playground`. Browser-check the webview items of
-   7bc03c9 (mock UI) with them.
-2. Phase 4 (02-chat.md §6 remaining rows), then phases 5–10 per 06-phases.md.
+1. Phase 5 (themes, wallpapers, agent chooser: 05-pets-themes-home.md B, C), then phases 6–10 per 06-phases.md.
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
 `http://127.0.0.1:5173/?mock&cards` (every kind of tool card) or `?mock&empty&signedout=CLAUDE|AGY` (sign-in flow).
@@ -101,6 +98,9 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
 
 ## Log
 
+- 2026-12-06 · Phase 4 done: Prompts chip + arrows, ⋮ chat header menu, back from a child chat restores open cards
+  and scroll, multi-file html_app sites (preview server `site` entry) + /playground; browser-checked in the mock UI
+  (the automated Chrome tab draws no frames while hidden: scroll / rAF behaviour checked with synthetic scroll events).
 - 2026-12-06 · User OK'd all three: live `/compact` passed (after a test fix: it sent an empty model id; product fix
   69cd728: empty id = picker's model, a queued /compact shows its label); global context sent again after any
   compaction (1c36fc1); app port of the bridge-restart fix. Phase 4 small items (7bc03c9).
