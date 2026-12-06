@@ -10,6 +10,8 @@ import { chipDetails, openLinkedConversation, setControl, setFocusTick, state } 
 import { agentAccent, relativeTime } from '../util/format';
 import { Icon, type IconName } from '../ui/primitives';
 import { hasIcon } from '../ui/iconData';
+import { PromptsChip } from './PromptNav';
+import { promptIds } from './Feed';
 import { ChipDetailsCard, ChipPopover, PopHead } from './ChipPopover';
 
 const MUTED = 'color-mix(in srgb, var(--on-surface) 75%, transparent)';
@@ -384,7 +386,7 @@ export function ControlsStrip() {
         <span>{state.chat.notice}</span>
       </div>
     </Show>
-    <Show when={state.chat.controls.length > 0 || subagents().length > 0}>
+    <Show when={state.chat.controls.length > 0 || subagents().length > 0 || promptIds().length > 0}>
       <div class="controls-strip">
         <For each={state.chat.controls}>
           {(c) => {
@@ -422,6 +424,8 @@ export function ControlsStrip() {
         <Show when={!hasThinkingChip() && subagents().length}>
           <SubagentsChip agents={subagents()} />
         </Show>
+        {/* last: rarely used, a scroll away */}
+        <PromptsChip />
       </div>
       {/* a select chip's options (ClaudePickerSheet as a desktop popover) */}
       <ChipPopover

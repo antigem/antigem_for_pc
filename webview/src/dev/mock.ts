@@ -1557,6 +1557,24 @@ function showcaseHistory(cid: string): ChatMessage[] {
     { id: `${cid}-a2`, conversationId: cid, role: 'ASSISTANT', content: 'Done: the forecast cards are now `min-width: 72px` with `gap: 8px`, so all seven fit on a phone.\n\nMarkers quoted in code stay text: `<!-- error -->{"title":"Boom","userMessage":"x"}<!-- /error -->` and `<!-- tool_call:<id> -->`, also mid-sentence <!-- tool_call:abc_1 --> like this.' +
         // Agent memory: a block the chat shows as a chip (the mock answers memoryRequest)
         `\n\n${fence}antigem-memory\nfile: card-sizes.md\nmode: passive\nscope: project\ndescription: Forecast cards are 72px wide so seven fit on a phone\n---\nForecast cards: min-width 72px, gap 8px (2026-11-21), so all seven fit on a phone.\n${fence}`, toolCalls: [], isStreaming: false, attachments: [], createdAt: t0 + 6 * MIN },
+    // Phase 4 of the app-parity work: footnotes, money, ```diff blocks, html snippet vs page, a compaction summary
+    { id: `${cid}-u3`, conversationId: cid, role: 'USER', content: 'What changed in the chart code, and what does it cost to run?', toolCalls: [], isStreaming: false, attachments: [], createdAt: t0 + 8 * 60_000 },
+    {
+      id: `${cid}-a3`,
+      conversationId: cid,
+      role: 'ASSISTANT',
+      content:
+        'Hosting costs $5 and $6 a month on the two plans[^cost]; the chart now scales for high-DPI screens[^dpi].\n\n' +
+        `${fence}diff\ndiff --git a/app.js b/app.js\nindex 3f2a1c0..8b9d4e2 100644\n--- a/app.js\n+++ b/app.js\n@@ -12,6 +12,8 @@ function drawChart(canvas, points) {\n   const ctx = canvas.getContext('2d');\n-  canvas.width = canvas.clientWidth;\n-  canvas.height = canvas.clientHeight;\n+  const dpr = window.devicePixelRatio || 1;\n+  canvas.width = canvas.clientWidth * dpr;\n+  canvas.height = canvas.clientHeight * dpr;\n+  ctx.scale(dpr, dpr);\n   ctx.clearRect(0, 0, canvas.width, canvas.height);\n${fence}\n\n` +
+        `A snippet stays code:\n\n${fence}html\n<span class="temp">21°</span>\n${fence}\n\nA whole page gets the eye button:\n\n${fence}html\n<!DOCTYPE html>\n<html><body style="font:16px system-ui;background:#0f172a;color:#5eead4">\n<h1>21°</h1><p>Sunny</p>\n</body></html>\n${fence}\n\n` +
+        '[^cost]: Static hosting; the API key stays in a serverless function.\n[^dpi]: A 2x screen gets a canvas twice as large,\n    scaled back down with ctx.scale.',
+      toolCalls: [],
+      isStreaming: false,
+      attachments: [],
+      createdAt: t0 + 8 * 60_000 + 20_000,
+      modelId: 'opus',
+    },
+    { id: `${cid}-s1`, conversationId: cid, role: 'SUMMARY', content: 'The user is building a weather dashboard. Done: glass cards, aurora background, high-DPI chart, 72px forecast cards.', contextSummary: 'The user is building a weather dashboard.', toolCalls: [], isStreaming: false, attachments: [], createdAt: t0 + 9 * 60_000 },
   ];
 }
 
