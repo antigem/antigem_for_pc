@@ -261,10 +261,38 @@ function claudeChecks(all: Loaded[]) {
 }
 
 // Antigravity (TrajectoryEngine.kt): step types, failed steps keeping their card, pictures, paths, results on cards
+function agyChecks(all: Loaded[]) {
+  const p1 = byName(all, 'agy/p1-steps.json');
+  const p2a = byName(all, 'agy/p2a-steps.json');
+  const p3 = byName(all, 'agy/p3-steps.json');
+  const p1t = p1 ? tools(p1) : [];
+  const read = p1t.find((c) => c.name === 'read_file');
+  check(read?.toolType === 'VIEW_FILE' && read.command === 'notes.txt' && read.firstLine === 1 && read.output === 'line one\nline two', 'agy p1: the CLI read_file is a file card with its line numbers taken off', JSON.stringify(read));
+  check(p1t.find((c) => c.name === 'run_workflow')?.exitCode === 3, 'agy p1: a generic tool gets its exit code from "Command exited with code N"');
+  const kill = p1t.find((c) => c.name === 'manage_task');
+  check(kill?.status === 'FAILED' && /cannot kill task/.test(kill.output), 'agy p1: a failed tool keeps its card with the error added', JSON.stringify(kill));
+  check(p1t.find((c) => c.name === 'invoke_subagent')?.status === 'TERMINATED', 'agy p1: an interrupted subagent shows as stopped');
+  const p2t = p2a ? tools(p2a) : [];
+  check(p2t.filter((c) => (c.images?.length ?? 0) > 0).length === 3, 'agy p2a: screenshot, image view and MCP picture carry their pictures', String(p2t.map((c) => c.images?.length ?? 0)));
+  check(p2t.find((c) => c.name === 'view_file')?.filePath === '/tmp/p2a/checker.png', 'agy p2a: the image read has its full path');
+  const p3t = p3 ? tools(p3) : [];
+  const names = p3t.map((c) => c.name);
+  for (const n of ['command_status', 'send_command_input', 'read_terminal', 'view_file_outline', 'file_change', 'subagent'])
+    check(names.includes(n), `agy p3: ${n} step has its card`);
+  check(p3t.some((c) => c.name === 'file_change' && c.createdFile && c.command === 'new_module.kt'), 'agy p3: a created file says so');
+  check(p3t.every((c) => c.name !== 'file_change' || !!c.filePath), 'agy p3: file change cards carry their full path');
+  check(/The subagent's reply ──\nThe slow test/.test(p3t.find((c) => c.name === 'subagent')?.output ?? ''), "agy p3: the subagent's reply is on its card");
+  const notices = systemCards(p3).map((c) => c.command);
+  for (const n of ['Task · Refactor the parser', 'Task result · task-3', 'Subagent reply', 'Waited 5s', 'Agent update', 'Changes accepted'])
+    check(notices.includes(n), `agy p3: notice "${n}"`);
+  check(systemCards(p3).find((c) => c.command === 'Subagent reply')?.subagentConversationId === '11111111-2222-3333-4444-555555555555', 'agy p3: the subagent reply links to its chat');
+  check(!names.includes('ephemeral_message') && !/EPHEMERAL/i.test(JSON.stringify(p3t)), 'agy p3: the ephemeral step is hidden');
+}
 
 function runChecks(all: Loaded[]) {
   console.log('\n── checks');
   claudeChecks(all);
+  agyChecks(all);
   for (const l of all) {
     // a saved (finished) chat has nothing running: interrupted / invalid / failed steps end, they do not spin
     if (l.note.includes('live stream')) continue;

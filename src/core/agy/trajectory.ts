@@ -4,6 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { ArtifactSnapshot, ChatAttachment, ChatMessage, ChoiceQuestionnaire, TokenUsage, ToolCall, ToolType } from '../../../shared/model';
 import { decodeAs } from './proto';
+import { NumberedLines } from '../numberedLines';
 import { displayUserText, parseVoiceTurn } from '../text';
 import { baseName, uriToPath } from '../paths';
 
@@ -26,7 +27,7 @@ type TurnBlock =
   | { kind: 'thinking'; stepIndex: number; thought: string; durationMs: number | null; isStreaming: boolean }
   | { kind: 'text'; stepIndex: number; markdown: string; isStreaming: boolean }
   | { kind: 'tool'; stepIndex: number; toolCall: ToolCall }
-  | { kind: 'notice'; stepIndex: number; title: string; content: string }
+  | { kind: 'notice'; stepIndex: number; title: string; content: string; linked?: string | null }
   | {
       kind: 'error';
       stepIndex: number;
@@ -76,6 +77,32 @@ const S = {
 };
 const T = (s: string) => `CORTEX_STEP_TYPE_${s}`;
 
+// TrajectoryEngine.kt companion constants
+/** A generic tool's result says how a command ended. */
+const GENERIC_EXIT_CODE = /Command exited with code (-?\d+)/;
+/** The hub starts an agent message with "[Message] timestamp=… sender=…". */
+const MESSAGE_HEADER = /^\[Message\][^\n]*\n?/;
+/** The hub starts a result with when it was made ("Created At: … / Completed At: …"): the card shows the time. */
+const TIMING_HEADER = /^(?:(?:Created|Completed) At: [^\n]*\n)+\n?/;
+const ARG_PATH = /"Path"\s*:\s*"([^"]+)"/;
+/** Code actions that have a card of their own in extractToolCall; the others get the generic code-action card. */
+const CODE_ACTION_TOOLS_WITH_CARDS = new Set(['write_to_file', 'replace_file_content', 'multi_replace_file_content']);
+/** A background task's id as the hub names the sender of its result. */
+const TASK_ID = /task-\d+/;
+const OFFLOADED_IMAGE = /\[Resource offloaded to (file:\/\/[^\]\s]+\.(?:png|jpe?g|webp|gif))\]/gi;
+const IMAGE_PATH = /\.(?:png|jpe?g|webp|gif)$/i;
+/** Bookkeeping steps of the agent: never a card. */
+const INTERNAL_STEP_TYPES = new Set(
+  ['EPHEMERAL_MESSAGE', 'FINISH', 'SUGGESTED_RESPONSES', 'PLAN_INPUT', 'DUMMY', 'CIDER_AGENT_DUMMY', 'CONVERSATION_HISTORY', 'KNOWLEDGE_ARTIFACTS', 'DIRECTORY_RULES'].map(T),
+);
+const FILE_TOOL_TYPES = new Set<ToolType>(['VIEW_FILE', 'EDIT_FILE', 'LIST_DIR', 'GREP_SEARCH', 'FIND']);
+const MOVED_TO_BACKGROUND = (task: string) => `Moved to the background (${task})`;
+const fileNameOf = (uri: string) => {
+  const p = uri.replace(/^file:\/\//, '');
+  return p.slice(p.lastIndexOf('/') + 1) || p;
+};
+const formatWait = (ms: number) => (ms >= 60_000 ? `${Math.floor(ms / 60_000)}m ${Math.floor((ms % 60_000) / 1000)}s` : ms >= 1000 ? `${Math.floor(ms / 1000)}s` : `${ms}ms`);
+
 /**
  * The hub's unified_diff lines as diff text: each line gets its +/-/space mark from its `type` (the line text has none),
  * unless the texts already carry the marks (TrajectoryEngine.kt signedDiff).
@@ -110,6 +137,102 @@ export function realError(e: any): any | null {
     (e.error_code ?? 0) !== 0 ||
     (e.structured_error_parts?.length ?? 0) > 0;
   return has ? e : null;
+}
+
+/** A step that ran a tool (as opposed to a planner reply, a message or an error report). */
+function isToolStep(step: Step): boolean {
+  return !!nonBlank(step.metadata?.tool_call?.name) || !!step.generic || !!step.run_command || !!step.view_file || !!step.code_action || !!step.mcp_tool;
+}
+
+/** Bookkeeping steps of the agent: never a card ("Ran unknown tool" before). */
+function isInternalStep(step: Step): boolean {
+  return (
+    INTERNAL_STEP_TYPES.has(step.type) ||
+    !!step.ephemeral_message ||
+    !!step.finish ||
+    !!step.suggested_responses ||
+    !!step.plan_input ||
+    step.generic?.result?.step_render_info?.hidden === true
+  );
+}
+
+/** The file or folder a tool step worked on, as a full path (TrajectoryEngine.kt stepPath). */
+function stepPath(step: Step, args: Record<string, string>): string | null {
+  const c = step.code_action;
+  const raw = [
+    args.AbsolutePath, args.Path, args.TargetFile, args.DirectoryPath, args.SearchPath, args.SearchDirectory,
+    step.view_file?.absolute_path_uri,
+    c?.action_spec?.create_file?.path?.absolute_uri, c?.action_spec?.command?.file_?.absolute_uri, c?.action_result?.edit?.absolute_uri,
+    step.file_change?.absolute_path_uri, step.view_file_outline?.absolute_path_uri, step.view_code_item?.absolute_uri,
+    step.list_directory?.directory_path_uri, step.grep_search?.search_path_uri, step.find?.search_directory,
+  ].find((x) => typeof x === 'string' && x.trim());
+  if (!raw) return null;
+  const plain = String(raw).replace(/^file:\/\//, '');
+  if (!plain.includes('%')) return plain;
+  try {
+    return decodeURIComponent(plain.replace(/\+/g, '%2B'));
+  } catch {
+    return plain;
+  }
+}
+
+/**
+ * The pictures a tool step returned (TrajectoryEngine.kt toolImages): a generic tool's media, an MCP tool's images (or
+ * the files the hub offloaded them to), an image file viewed, a browser screenshot. Inline data comes as base64.
+ */
+function toolImages(step: Step, stepIndex: number): ChatAttachment[] {
+  const media: any[] = [];
+  const imageData: any[] = [];
+  // where a source has both (newer Media, older ImageData) they are the same pictures: the Media win
+  const add = (m: any[], d: any[]) => (m.length ? media.push(...m) : imageData.push(...d));
+  const list = (x: any) => (Array.isArray(x) ? x : x ? [x] : []);
+  if (step.generic?.result) add(list(step.generic.result.media), []);
+  if (step.mcp_tool) add(list(step.mcp_tool.media), list(step.mcp_tool.images));
+  if (step.view_file) add(list(step.view_file.media_data), list(step.view_file.binary_data));
+  if (step.capture_browser_screenshot) add(list(step.capture_browser_screenshot.media_screenshot), list(step.capture_browser_screenshot.screenshot));
+  const out: ChatAttachment[] = [];
+  media.forEach((m, i) => {
+    const path = String(m?.uri ?? '').replace(/^file:\/\//, '');
+    const mime = String(m?.mime_type ?? '');
+    const isImage = mime.startsWith('image/') || (!mime && IMAGE_PATH.test(path));
+    const data = typeof m?.inline_data === 'string' ? m.inline_data : '';
+    if (!isImage || (!data && !path)) return;
+    out.push({
+      id: `tool_${stepIndex}_media_${i}`,
+      name: nonBlank(m?.display_name) ?? (path.slice(path.lastIndexOf('/') + 1) || `image_${i + 1}`),
+      path,
+      isImage: true,
+      isAudio: false,
+      size: data ? Math.floor((data.length * 3) / 4) : 0,
+      mimeType: mime || 'image/png',
+      base64: data || null,
+      kind: 'image',
+    });
+  });
+  imageData.forEach((d, i) => {
+    const path = String(d?.uri ?? '').replace(/^file:\/\//, '');
+    const data = nonBlank(d?.base64_data);
+    if (!data && !path) return;
+    out.push({
+      id: `tool_${stepIndex}_img_${i}`,
+      name: nonBlank(d?.caption) ?? (path.slice(path.lastIndexOf('/') + 1) || `image_${i + 1}`),
+      path,
+      isImage: true,
+      isAudio: false,
+      size: data ? Math.floor((data.length * 3) / 4) : 0,
+      mimeType: nonBlank(d?.mime_type) ?? 'image/png',
+      base64: data ?? null,
+      kind: 'image',
+    });
+  });
+  if (!out.length && typeof step.mcp_tool?.result_string === 'string') {
+    let i = 0;
+    for (const m of step.mcp_tool.result_string.matchAll(OFFLOADED_IMAGE)) {
+      const path = m[1].replace(/^file:\/\//, '');
+      out.push({ id: `tool_${stepIndex}_file_${i++}`, name: path.slice(path.lastIndexOf('/') + 1), path, isImage: true, isAudio: false, size: 0, kind: 'image' });
+    }
+  }
+  return out;
 }
 
 function isUserInput(step: Step): boolean {
@@ -292,6 +415,9 @@ export class TrajectoryEngine {
     this.pendingAgentMessages = next.map((m) => m ?? {});
   }
 
+  /** A background task's result (by task id, "task-24") or a subagent's reply ("chat:<id>"), shown on the card that started it too. */
+  private taskResults = new Map<string, string>();
+
   reset(newConversationId = '', force = false) {
     if (!force && this.pendingUserTurn && (!this.conversationId || this.conversationId === newConversationId)) {
       if (newConversationId) this.conversationId = newConversationId;
@@ -314,6 +440,7 @@ export class TrajectoryEngine {
     this.activeStepsMap.clear();
     this.pendingUserTurn = null;
     this.artifacts = [];
+    this.taskResults.clear();
   }
 
   /** Shows the user's prompt at once, before the hub echoes it back. */
@@ -768,7 +895,7 @@ export class TrajectoryEngine {
           break;
         case 'tool':
           if (!toolCalls.some((t) => t.stepIndex === block.stepIndex)) {
-            toolCalls.push(block.toolCall);
+            toolCalls.push(this.withTaskResult(block.toolCall));
             parts.push(`<!-- tool_call:${block.toolCall.id} -->`);
           }
           break;
@@ -797,6 +924,7 @@ export class TrajectoryEngine {
               output: block.content,
               exitCode: 0,
               stepIndex: block.stepIndex,
+              ...(block.linked ? { subagentConversationId: block.linked } : {}),
             });
             parts.push(`<!-- tool_call:${id} -->`);
           }
@@ -838,18 +966,35 @@ export class TrajectoryEngine {
 
     if (step.type === T('SYSTEM_MESSAGE') || step.system_message != null) {
       const sys = step.system_message;
-      const msgText = nonBlank(sys?.message) ?? '';
+      const agentMsg = sys?.agent_message;
+      const rawText = nonBlank(sys?.message) ?? nonBlank(agentMsg?.content) ?? '';
+      // the card's title says who sent it, so the "[Message] timestamp=… sender=…" header goes
+      const msgText = rawText.replace(MESSAGE_HEADER, '').trim();
+      // who sent it: a background task ("task-3") or another chat (a subagent's reply)
+      const sender = nonBlank(agentMsg?.sender);
+      const source = agentMsg?.source_metadata;
+      const other = nonBlank(source?.conversation_id) ?? nonBlank(source?.tool?.conversation_id);
+      const otherChat = other && other !== this.conversationId && other !== this.trajectoryId ? other : null;
+      const taskId = sender ? TASK_ID.exec(sender)?.[0] : undefined;
       const title =
         (nonBlank(sys?.render_info?.title) && sys.render_info.title !== 'System' ? sys.render_info.title : null) ??
-        nonBlank(sys?.agent_message?.render_details?.message_title) ??
-        extractTitleFromSystemMessage(msgText);
-      const hidden = sys?.render_info?.hidden === true || sys?.agent_message?.hide_from_user === true;
+        nonBlank(agentMsg?.render_details?.message_title) ??
+        (taskId ? `Task result · ${taskId}` : null) ??
+        (otherChat ? 'Subagent reply' : null) ??
+        nonBlank(source?.tool?.title) ??
+        extractTitleFromSystemMessage(rawText);
+      const hidden = sys?.render_info?.hidden === true || agentMsg?.hide_from_user === true;
       const lower = msgText.toLowerCase();
       const bgStop =
         lower.includes('subagents and background tasks have been stopped') ||
         lower.includes('server restart') ||
         lower.includes('stopped due to server restart');
-      if (!hidden && !bgStop && msgText.trim()) blocks.push({ kind: 'notice', stepIndex, title, content: msgText });
+      // a subagent's reply also on the subagent card that started it, a background task's result on its command card
+      if (!bgStop && msgText) {
+        if (otherChat) this.taskResults.set(`chat:${otherChat}`, msgText);
+        if (taskId) this.taskResults.set(taskId, msgText);
+      }
+      if (!hidden && !bgStop && msgText) blocks.push({ kind: 'notice', stepIndex, title, content: msgText, linked: otherChat });
       return;
     }
 
@@ -861,18 +1006,38 @@ export class TrajectoryEngine {
       const code: number | null = stepError?.error_code ?? null;
       const s = shortErr.toLowerCase();
       const u = userMsg.toLowerCase();
-      const title =
-        s.includes('cancel') || u.includes('cancel') || u.includes('stopped by user')
-          ? 'Generation Stopped by User'
-          : s.includes('auth') || u.includes('auth')
-            ? 'Authentication Required'
-            : s.includes('quota') || s.includes('credit') || code === 429
-              ? 'Quota / Usage Limit Exceeded'
-              : s.includes('model not found') || s.includes('unknown model')
-                ? 'Model Configuration Error'
-                : s.includes('network') || s.includes('connect')
-                  ? 'Network / Server Connection Error'
-                  : 'Agent Execution Error';
+      const cancelled = s.includes('cancel') || u.includes('cancel') || u.includes('stopped by user');
+      // a problem of the agent itself (sign-in, quota, model, network), not of what the tool did
+      const agentTitle = cancelled
+        ? null
+        : s.includes('auth') || u.includes('auth')
+          ? 'Authentication Required'
+          : s.includes('quota') || s.includes('credit') || code === 429
+            ? 'Quota / Usage Limit Exceeded'
+            : s.includes('model not found') || s.includes('unknown model')
+              ? 'Model Configuration Error'
+              : s.includes('network') || s.includes('connect')
+                ? 'Network / Server Connection Error'
+                : null;
+      // a tool that failed keeps its card (command, output, exit code) with the error added, instead of a generic
+      // error notice. When the agent itself hit a problem while the tool ran, the card only says it failed and the
+      // notice below it says why.
+      if (step.type !== T('ERROR_MESSAGE') && isToolStep(step)) {
+        const special = this.specialStepBlock(step, stepIndex);
+        const failed = (special?.kind === 'tool' ? special.toolCall : null) ?? this.extractToolCall(step, stepIndex);
+        if (failed) {
+          const errText = agentTitle
+            ? ''
+            : [...new Set([stepError?.user_error_message ?? '', shortErr, fullErr].map((x) => x.trim()).filter(Boolean))].join('\n');
+          blocks.push({
+            kind: 'tool',
+            stepIndex,
+            toolCall: { ...failed, status: cancelled ? 'TERMINATED' : 'FAILED', output: [failed.output, errText].filter((x) => x.trim()).join('\n\n') },
+          });
+          if (!agentTitle) return;
+        }
+      }
+      const title = cancelled ? 'Generation Stopped by User' : (agentTitle ?? 'Agent Execution Error');
       blocks.push({
         kind: 'error',
         stepIndex,
@@ -886,11 +1051,158 @@ export class TrajectoryEngine {
       return;
     }
 
+    // steps the agent keeps for itself (no card), and steps that are not tools at all (a row, or their own card)
+    if (isInternalStep(step)) return;
+    const special = this.specialStepBlock(step, stepIndex);
+    if (special) {
+      blocks.push(special);
+      return;
+    }
+
     const tc = this.extractToolCall(step, stepIndex);
     if (tc) blocks.push({ kind: 'tool', stepIndex, toolCall: tc });
   }
 
-  private extractToolCall(step: Step, stepIndex: number): ToolCall | null {
+  /**
+   * A card with what came back later (TrajectoryEngine.kt patchTaskCards): a subagent card gets its subagent's reply,
+   * a command moved to the background (its first line says so) the task's result.
+   */
+  private withTaskResult(tool: ToolCall): ToolCall {
+    if (!this.taskResults.size) return tool;
+    if (tool.name === 'subagent' && tool.subagentConversationId) {
+      const reply = this.taskResults.get(`chat:${tool.subagentConversationId}`);
+      return reply ? { ...tool, output: `${tool.output}\n\n── The subagent's reply ──\n${reply}` } : tool;
+    }
+    if (tool.toolType !== 'BASH') return tool;
+    const head = tool.output.slice(0, 200).split('\n')[0];
+    const taskId = TASK_ID.exec(head)?.[0];
+    if (!taskId || head !== MOVED_TO_BACKGROUND(taskId)) return tool;
+    const result = this.taskResults.get(taskId);
+    if (!result) return tool;
+    const code = GENERIC_EXIT_CODE.exec(result.slice(0, 300));
+    return {
+      ...tool,
+      output: `${tool.output}\n\n── Result when the task ended ──\n${result}`,
+      exitCode: tool.exitCode ?? (code ? Number(code[1]) : null),
+    };
+  }
+
+  /**
+   * Steps that are not plain tools (TrajectoryEngine.kt specialStepBlock): a task boundary, a notice to the user, a wait
+   * or a code review answer become a System row; terminal, file-view, file-change and subagent steps get the card of
+   * their kind. Null: a normal tool.
+   */
+  private specialStepBlock(step: Step, stepIndex: number): TurnBlock | null {
+    const notice = (title: string, content: string): TurnBlock => ({ kind: 'notice', stepIndex, title, content: content.trim() ? content : title });
+    const t = step.task_boundary;
+    if (t) {
+      const body = [nonBlank(t.task_status), nonBlank(t.task_summary) ?? nonBlank(t.delta_summary)].filter(Boolean).join('\n\n');
+      return notice(`Task · ${nonBlank(t.task_name) ?? '…'}`, body);
+    }
+    const n = step.notify_user;
+    if (n) {
+      const files = ((n.review_absolute_uris ?? []) as string[]).map((u) => `• ${fileNameOf(u)}`).join('\n');
+      return notice('Agent update', [nonBlank(n.notification_content) ?? '', files].filter(Boolean).join('\n\n'));
+    }
+    if (step.wait) return notice(`Waited ${formatWait(Number(step.wait.duration_ms ?? 0))}`, '');
+    const ack = step.code_acknowledgement;
+    if (ack) return notice(ack.is_accept ? 'Changes accepted' : 'Changes rejected', nonBlank(ack.written_feedback) ?? '');
+    // the rest are tool cards: the base card (status, time, pictures) with their own command and output
+    const codeActionName = nonBlank(step.metadata?.tool_call?.name) ?? '';
+    const ownCard =
+      step.command_status ||
+      step.send_command_input ||
+      step.read_terminal ||
+      step.view_file_outline ||
+      step.view_code_item ||
+      step.view_content_chunk ||
+      (step.code_action && !CODE_ACTION_TOOLS_WITH_CARDS.has(codeActionName)) ||
+      step.file_change ||
+      step.invoke_subagent ||
+      step.browser_subagent;
+    if (!ownCard) return null;
+    const base = this.extractToolCall(step, stepIndex, true);
+    if (!base) return null;
+    const path = stepPath(step, step.generic?.args ?? {});
+    const card = (name: string, toolType: ToolType, command: string, output: string, extra: Partial<ToolCall> = {}): TurnBlock => ({
+      kind: 'tool',
+      stepIndex,
+      toolCall: {
+        ...base,
+        name,
+        toolType,
+        command: command.trim() ? command : name,
+        output,
+        exitCode: null,
+        label: null,
+        icon: null,
+        filePath: FILE_TOOL_TYPES.has(toolType) ? path : null,
+        ...extra,
+      },
+    });
+    const cs = step.command_status;
+    if (cs) {
+      const out = nonBlank(cs.combined) ?? [cs.stdout, cs.stderr].filter((x: any) => nonBlank(x)).join('\n');
+      const done = cs.status === S.DONE;
+      return card('command_status', 'BASH', `Checked command ${cs.command_id ?? ''}`.trim(), out, { exitCode: done && cs.exit_code != null ? Number(cs.exit_code) : null });
+    }
+    const sci = step.send_command_input;
+    if (sci) {
+      const cmd = sci.terminate ? `Stop command ${sci.command_id ?? ''}`.trim() : String(sci.input ?? '').trim();
+      const out = nonBlank(sci.output?.full) ?? nonBlank(sci.output?.truncated) ?? '';
+      return card('send_command_input', 'BASH', cmd, out, { exitCode: !sci.running && out && sci.exit_code != null ? Number(sci.exit_code) : null });
+    }
+    const rt = step.read_terminal;
+    if (rt) return card('read_terminal', 'BASH', nonBlank(rt.name) ?? nonBlank(rt.process_id) ?? '', rt.contents ?? '');
+    const vfo = step.view_file_outline;
+    if (vfo) {
+      const out = ((vfo.outline_items ?? []) as string[]).join('\n') || (vfo.contents ?? '');
+      return card('view_file_outline', 'VIEW_FILE', `${fileNameOf(vfo.absolute_path_uri ?? '')} (outline)`, out, { firstLine: null });
+    }
+    const vci = step.view_code_item;
+    if (vci) {
+      const nodes = ((vci.node_paths ?? []) as string[]).join(', ');
+      return card('view_code_item', 'VIEW_FILE', fileNameOf(vci.absolute_uri ?? '') + (nodes ? ` · ${nodes}` : ''), base.output, { firstLine: null });
+    }
+    const vcc = step.view_content_chunk;
+    if (vcc) return card('view_content_chunk', 'VIEW_FILE', `${vcc.document_id ?? ''} #${vcc.position ?? 0}`, base.output, { firstLine: null });
+    // the CLI's write_file / edit_file (and other code actions without a card of their own): the file and its diff
+    const ca = step.code_action;
+    if (ca && !CODE_ACTION_TOOLS_WITH_CARDS.has(codeActionName)) {
+      const uri =
+        nonBlank(ca.action_spec?.create_file?.path?.absolute_uri) ??
+        nonBlank(ca.action_spec?.command?.file_?.absolute_uri) ??
+        nonBlank(ca.action_result?.edit?.absolute_uri) ??
+        ARG_PATH.exec(step.metadata?.tool_call?.arguments_json ?? '')?.[1] ??
+        '';
+      const diff = signedDiff(ca.action_result?.edit?.diff?.unified_diff?.lines);
+      // a new file: made by create_file, and nothing of an old one removed (an overwrite shows the old lines go)
+      const created = !!ca.action_spec?.create_file && !diff.split('\n').some((l) => l.startsWith('-'));
+      return card(codeActionName || 'code_action', 'EDIT_FILE', fileNameOf(uri), diff || nonBlank(ca.description) || (ca.code_instruction ?? ''), { createdFile: created });
+    }
+    const fc = step.file_change;
+    if (fc) {
+      const created = fc.file_change_type === 'FILE_CHANGE_TYPE_CREATE';
+      return card('file_change', 'EDIT_FILE', fileNameOf(fc.absolute_path_uri ?? ''), signedDiff(fc.diff?.unified_diff?.lines) || (fc.instruction ?? ''), { createdFile: created });
+    }
+    const sub = step.invoke_subagent;
+    if (sub) {
+      const spec = (sub.subagents ?? [])[0];
+      const who = [spec?.role, spec?.type_name, sub.subagent_name].map((x: any) => nonBlank(x)).find(Boolean) ?? '';
+      const prompt = nonBlank(sub.prompt) ?? nonBlank(spec?.initial_prompt) ?? '';
+      const linked = ((sub.results ?? []) as any[]).map((r) => nonBlank(r?.conversation_id)).find(Boolean) ?? nonBlank(sub.conversation_id) ?? null;
+      return card('subagent', 'UNKNOWN', who, prompt || base.output, { subagentConversationId: linked, label: 'Subagent', icon: 'smart_toy' });
+    }
+    const bs = step.browser_subagent;
+    if (bs) {
+      const out = [nonBlank(bs.result), nonBlank(bs.task_summary)].filter(Boolean).join('\n\n') || (bs.task ?? '');
+      return card('browser_subagent', 'UNKNOWN', nonBlank(bs.task_name) ?? String(bs.task ?? '').slice(0, 80), out, { label: 'Browser agent', icon: 'language' });
+    }
+    return null;
+  }
+
+  /** [force]: a step with its own card (specialStepBlock) always gets a base card, even without a tool name. */
+  private extractToolCall(step: Step, stepIndex: number, force = false): ToolCall | null {
     const meta = step.metadata;
     const args: Record<string, string> = step.generic?.args ?? {};
     const typeName: Record<string, string> = {
@@ -921,6 +1233,7 @@ export class TrajectoryEngine {
       );
     // bookkeeping steps (checkpoints, conversation history, knowledge items…) have no tool, no title and nothing to show
     if (
+      !force &&
       !nonBlank(meta?.tool_call?.name) &&
       !typeName[step.type] &&
       !renderTitle &&
@@ -975,14 +1288,17 @@ export class TrajectoryEngine {
                                 ? 'invoke_subagent'
                                 : (nonBlank(meta?.tool_summary) ?? 'tool'));
 
+    const kind = rawName === 'read_file' && step.view_file ? 'view_file' : rawName;
     const toolType: ToolType = (() => {
-      switch (rawName) {
+      switch (kind) {
         case 'run_command':
         case 'bash':
         case 'terminal':
           return 'BASH';
         case 'view_file':
+        case 'read_file':
           return 'VIEW_FILE';
+        case 'write_file':
         case 'write_to_file':
         case 'replace_file_content':
         case 'multi_replace_file_content':
@@ -1045,12 +1361,18 @@ export class TrajectoryEngine {
     let label: string | null = null;
     let icon: string | null = null;
 
-    switch (rawName) {
+    let firstLine: number | null = null;
+    switch (kind) {
       case 'run_command':
       case 'bash':
       case 'terminal':
         command = nonBlank(runCmd?.command_line) ?? nonBlank(runCmd?.proposed_command_line) ?? args.CommandLine ?? summary ?? 'run_command';
         output = nonBlank(runCmd?.combined_output?.full) ?? runCmd?.stdout ?? '';
+        // sent to the background (its result comes later as a "task finished" message)
+        if (nonBlank(step.task_details?.id)) {
+          const note = MOVED_TO_BACKGROUND(String(step.task_details.id).slice(String(step.task_details.id).lastIndexOf('/') + 1));
+          output = output.trim() ? `${note}\n\n${output}` : note;
+        }
         exitCode = runCmd ? Number(runCmd.exit_code ?? 0) : null;
         break;
       case 'view_file': {
@@ -1063,6 +1385,12 @@ export class TrajectoryEngine {
         const range = start != null && end != null ? ` (lines ${start}-${end})` : end != null ? ` (lines 1-${end})` : '';
         command = fileName ? `${fileName}${range}` : (summary ?? 'view_file');
         output = nonBlank(viewF?.content) ?? (fullOutputUri ? `[File content at ${fullOutputUri}]` : '');
+        // the file's text gets line numbers on the card: its own when it comes numbered, else from the range read
+        if (nonBlank(viewF?.content)) {
+          const numbered = NumberedLines.strip(output);
+          if (numbered) [firstLine, output] = numbered;
+          else firstLine = start ?? 1;
+        }
         break;
       }
       case 'write_to_file': {
@@ -1229,12 +1557,16 @@ export class TrajectoryEngine {
         icon = 'language';
         break;
       default: {
-        command = renderTitle ?? nonBlank(meta?.tool_action) ?? summary ?? prettyToolName(rawName);
+        // read_file / write_file (agy CLI tools): the file name, like the other file cards
+        const filePathArg = rawName === 'read_file' || rawName === 'write_file' ? nonBlank(args.Path) ?? nonBlank(args.AbsolutePath) : null;
+        command = (filePathArg ? baseName(stripFile(filePathArg)) : null) ?? renderTitle ?? nonBlank(meta?.tool_action) ?? summary ?? prettyToolName(rawName);
         label = nonBlank(render?.title_prefix) ?? (renderTitle ? null : prettyToolName(rawName));
         icon = nonBlank(render?.icon);
         const blocks: string[] = (render?.content_blocks ?? []).map((b: any) => nonBlank(b?.markdown) ?? nonBlank(b?.text) ?? '').filter(Boolean);
         const resultMeta = step.generic?.result?.metadata;
         output =
+          // the tool's own text result ("Command exited with code N.", file contents, a reply…)
+          nonBlank(step.generic?.result?.result) ||
           blocks.join('\n\n') ||
           (resultMeta && typeof resultMeta === 'object' && Object.keys(resultMeta).length
             ? Object.entries(resultMeta)
@@ -1242,9 +1574,17 @@ export class TrajectoryEngine {
                 .join('\n')
             : '') ||
           (fullOutputUri ? `[Output at ${fullOutputUri}]` : '');
+        const code = GENERIC_EXIT_CODE.exec(output.slice(0, 300));
+        if (code) exitCode = Number(code[1]);
+        if (rawName === 'read_file' && output) {
+          const numbered = NumberedLines.strip(output);
+          if (numbered) [firstLine, output] = numbered;
+        }
       }
     }
     if (!command.trim()) command = nonBlank(meta?.tool_action) ?? summary ?? rawName;
+    // the hub starts a result with when it was made ("Created At: … / Completed At: …"): the card shows the time
+    output = output.replace(TIMING_HEADER, '');
 
     // a call the hub could not run (unknown tool, arguments that are not valid JSON): say so instead of "no output"
     if (!output.trim() && step.status === S.INVALID) {
@@ -1254,6 +1594,7 @@ export class TrajectoryEngine {
       output = err ?? (raw ? `The hub could not read this call's arguments:\n${raw}` : '(The hub could not run this call: unknown tool or bad arguments)');
     }
 
+    const images = toolImages(step, stepIndex);
     const responded = this.userRespondedStepIndices.has(stepIndex);
     let status: string;
     switch (step.status) {
@@ -1321,6 +1662,9 @@ export class TrajectoryEngine {
       ...(subagentConversationId ? { subagentConversationId } : {}),
       ...(label ? { label } : {}),
       ...(icon ? { icon } : {}),
+      ...(FILE_TOOL_TYPES.has(toolType) && stepPath(step, args) ? { filePath: stepPath(step, args) } : {}),
+      ...(firstLine != null ? { firstLine } : {}),
+      ...(images.length ? { images } : {}),
     };
   }
 
