@@ -12,12 +12,21 @@ import { fileLinkToPath, pathBaseName } from '../util/paths';
 
 const SHELL = new Set(['bash', 'sh', 'shell', 'zsh', 'console', 'shellsession', 'terminal', 'powershell', 'ps1', 'pwsh', 'cmd', 'bat', 'fish']);
 
-/** CodeBlock.kt isPreviewableCode: HTML / SVG (by language or by content). */
+/** A tagged html block shorter than this (and without a page's own parts) is a snippet: no preview. */
+const PREVIEW_MIN_LINES = 8;
+
+/** CodeBlock.kt isPreviewableCode: a page or drawing worth a preview (by its content, or a long enough html block). */
 export function isPreviewable(code: string, lang: string): boolean {
   const l = lang.toLowerCase().trim();
-  if (['html', 'htm', 'svg', 'xhtml', 'web', 'webapp', 'xml'].includes(l)) return true;
   const t = code.trim().toLowerCase();
-  return t.startsWith('<!doctype html') || t.startsWith('<html') || t.startsWith('<svg') || (t.includes('<script') && t.includes('</script>')) || (t.includes('<style') && t.includes('</style>'));
+  // a whole page or drawing, or markup with its own script or style: always worth a preview
+  const whole = t.startsWith('<!doctype html') || t.startsWith('<html') || t.startsWith('<svg') || (t.includes('<script') && t.includes('</script>')) || (t.includes('<style') && t.includes('</style>'));
+  if (whole) return true;
+  // a drawing often starts with its xml header, a comment or a doctype before the <svg> tag
+  if (l === 'svg') return t.includes('<svg');
+  // a short snippet (a tag or two in an explanation) and plain xml (a config, a layout) stay plain code blocks
+  if (['html', 'htm', 'xhtml', 'web', 'webapp'].includes(l)) return t.includes('<body') || t.split('\n').length >= PREVIEW_MIN_LINES;
+  return false;
 }
 
 /** CodeBlock.kt prepareHtmlForPreview: an SVG centered on a plain page, a snippet wrapped in a responsive page. */
@@ -108,18 +117,15 @@ export function CodeBlock(props: { code: string; lang: string; complete: boolean
           <span class="code-lines">•&nbsp; {lines().n} lines</span>
         </Show>
         <span class="flex1" />
-        {/* [Code | Preview] for HTML / SVG */}
+        {/* one button that shows where a tap goes: the eye opens the preview, </> goes back to the code */}
         <Show when={canPreview()}>
-          <div class="code-tabs">
-            <button class="code-tab" classList={{ on: tab() === 'code' }} onClick={() => setTab('code')}>
-              <Icon name="code" size={13} />
-              Code
-            </button>
-            <button class="code-tab" classList={{ on: tab() === 'preview' }} onClick={() => setTab('preview')}>
-              <Icon name="play_arrow" size={13} />
-              Preview
-            </button>
-          </div>
+          <IconButton
+            icon={tab() === 'preview' ? 'code' : 'visibility'}
+            iconSize={15}
+            color={tab() === 'preview' ? 'var(--claude)' : 'color-mix(in srgb, var(--code-text) 70%, transparent)'}
+            title={tab() === 'preview' ? 'Show code' : 'Show preview'}
+            onClick={() => setTab(tab() === 'preview' ? 'code' : 'preview')}
+          />
           <Show when={tab() === 'preview'}>
             <IconButton icon="refresh" iconSize={15} color="color-mix(in srgb, var(--code-text) 70%, transparent)" title="Reload preview" onClick={() => setReload((n) => n + 1)} />
           </Show>

@@ -12,7 +12,9 @@ const PATTERN = new RegExp(
     String.raw`(conversation://[a-zA-Z0-9_./\-#]+)`, // 8: bare conversation link
     String.raw`(` + '`' + String.raw`([^` + '`' + String.raw`\n]+)` + '`' + `)`, // 9: `code`
     String.raw`(<code>(.*?)</code>)`, // 11
-    String.raw`([$]{1,2}([^$\n]+)[$]{1,2})`, // 13: $math$
+    // 13: $math$ (MarkdownContent.kt): an opening "$" is not followed by a space, a closing one not preceded by a space
+    // nor followed by a digit, so "$5 and $6" stays money
+    String.raw`((?:[$]{2}|[$](?!\s))([^$\n]+)(?:[$]{2}|(?<!\s)[$](?!\d)))`,
     String.raw`(\\\((.*?)\\\))`, // 15: \(math\)
     String.raw`(\*{3}(.+?)\*{3})`, // 17
     String.raw`(___([^_\n]+)___)`, // 19

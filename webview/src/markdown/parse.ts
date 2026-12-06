@@ -645,8 +645,69 @@ function normalizeToolName(n: string): string {
 }
 
 export function cleanContent(raw: string): string {
-  if (!raw.includes('<')) return raw;
-  return raw.replace(CHAT_TITLE_G, '').replace(INFLIGHT_CHAT_TITLE, '');
+  const text = raw.includes('<') ? raw.replace(CHAT_TITLE_G, '').replace(INFLIGHT_CHAT_TITLE, '') : raw;
+  // footnotes: [^1] references become superscript numbers, their definitions a numbered list at the end
+  return resolveFootnotes(text);
+}
+
+const FOOTNOTE_DEF = /^\[\^([^\]\s]+)\]:\s?(.*)$/;
+const FOOTNOTE_REF = /\[\^([^\]\s]+)\](?!:)/g;
+const SUPERSCRIPT_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+
+/**
+ * Markdown footnotes (MarkdownContent.kt resolveFootnotes): each `[^label]: text` definition (with its indented
+ * continuation lines) leaves the text, each `[^label]` reference becomes a superscript number (in order of first use),
+ * and the definitions follow at the end as a numbered list under a rule. Code fences are left as they are; text
+ * without definitions comes back unchanged.
+ */
+export function resolveFootnotes(text: string): string {
+  if (!text.includes('[^')) return text;
+  const defs = new Map<string, string>();
+  const body: string[] = [];
+  let inFence = false;
+  let current: string | null = null;
+  for (const line of text.split('\n')) {
+    if (line.trimStart().startsWith('```')) {
+      inFence = !inFence;
+      current = null;
+      body.push(line);
+      continue;
+    }
+    if (!inFence) {
+      const def = FOOTNOTE_DEF.exec(line);
+      if (def) {
+        current = def[1];
+        defs.set(current, def[2].trim());
+        continue;
+      }
+      if (current != null && line.trim() && (line.startsWith('    ') || line.startsWith('\t'))) {
+        defs.set(current, `${defs.get(current)} ${line.trim()}`);
+        continue;
+      }
+      current = null;
+    }
+    body.push(line);
+  }
+  if (!defs.size) return text;
+  const order: string[] = [];
+  inFence = false;
+  const out = body.map((line) => {
+    if (line.trimStart().startsWith('```')) {
+      inFence = !inFence;
+      return line;
+    }
+    if (inFence) return line;
+    return line.replace(FOOTNOTE_REF, (whole, label: string) => {
+      if (!defs.has(label)) return whole;
+      if (!order.includes(label)) order.push(label);
+      return String(order.indexOf(label) + 1)
+        .split('')
+        .map((d) => SUPERSCRIPT_DIGITS[Number(d)])
+        .join('');
+    });
+  });
+  for (const k of defs.keys()) if (!order.includes(k)) order.push(k);
+  return `${out.join('\n').trimEnd()}\n\n---\n\n${order.map((label, n) => `${n + 1}. ${defs.get(label)}`).join('\n')}`;
 }
 
 export function parseBlocks(raw: string, calls: ToolCall[] = []): Block[] {

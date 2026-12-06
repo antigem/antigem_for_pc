@@ -37,8 +37,36 @@ function collect(code: string, re: RegExp, cls: string, p: number, out: Span[]) 
   }
 }
 
+const DIFF_LANGS = new Set(['diff', 'patch', 'udiff']);
+const DIFF_META = /^(diff --git |index [0-9a-f]|new file mode|deleted file mode|similarity index|rename (from|to) |Binary files )/;
+
+/**
+ * A ```diff block coloured like a file edit's card (CodeBlock.kt highlightDiff): added lines green, removed red, hunk
+ * headers in the accent, file headers muted ("---" / "+++" count as headers only before a file's first hunk).
+ */
+function highlightDiff(code: string): string {
+  let inHunk = false;
+  return code
+    .split('\n')
+    .map((line) => {
+      let cls: string | null = null;
+      if (line.startsWith('diff --git ')) {
+        inHunk = false;
+        cls = 'meta';
+      } else if (line.startsWith('@@')) {
+        inHunk = true;
+        cls = 'hunk';
+      } else if (DIFF_META.test(line) || (!inHunk && /^(---|\+\+\+)( |$)/.test(line))) cls = 'meta';
+      else if (line.startsWith('+')) cls = 'add';
+      else if (line.startsWith('-')) cls = 'del';
+      return cls ? `<span class="cd-${cls}">${esc(line) || ' '}</span>` : esc(line);
+    })
+    .join('\n');
+}
+
 export function highlight(code: string, language: string): string {
   const lang = language.toLowerCase().trim();
+  if (DIFF_LANGS.has(lang)) return highlightDiff(code);
   const spans: Span[] = [];
   const comment =
     ['python', 'py', 'bash', 'sh', 'shell', 'yaml', 'yml', 'dockerfile', 'zsh', 'toml'].includes(lang)

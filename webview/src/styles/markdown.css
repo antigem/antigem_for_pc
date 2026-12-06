@@ -769,3 +769,25 @@ a.md-link:hover,
   font-weight: 600;
   cursor: pointer;
 }
+
+/* ```diff code blocks (CodeBlock.kt highlightDiff): whole lines coloured like an edit card */
+.code-body .cd-add,
+.code-body .cd-del {
+  display: inline-block;
+  min-width: 100%;
+}
+.code-body .cd-add {
+  background: var(--editor-added-bg);
+  color: var(--editor-added-text);
+}
+.code-body .cd-del {
+  background: var(--editor-removed-bg);
+  color: var(--editor-removed-text);
+}
+.code-body .cd-hunk {
+  color: var(--claude);
+}
+.code-body .cd-meta {
+  color: var(--editor-muted);
+  font-weight: 600;
+}

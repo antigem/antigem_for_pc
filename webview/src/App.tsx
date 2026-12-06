@@ -23,7 +23,7 @@ import { themePanelOpen, setThemePanelOpen } from './state/settings';
 import { clearToolExpansion } from './components/ToolCallCard';
 import { clearThoughtState } from './components/Thinking';
 import { clearCodeState } from './components/CodeBlock';
-import { chooseFirstAgents, firstRun, openLinkedConversation, send, setState, state } from './state/store';
+import { chooseFirstAgents, firstRun, inputExpanded, openLinkedConversation, send, setState, state } from './state/store';
 import { FirstRunAgents } from './components/AgentSetup';
 import { NotesScreen, setNotesOpen } from './components/Notes';
 import { GroupsScreen } from './components/Groups';
@@ -95,7 +95,7 @@ export function App() {
     <div class="app" classList={{ wide: state.viewKind !== 'sidebar' }} onClick={onClick}>
       <div class="screen">
         <TopBar onMenu={() => setDrawerOpen(true)} />
-        <main class="column">
+        <main class="column" classList={{ 'input-expanded': inputExpanded() }}>
           {/* a crew bot's DM: the bot's face, role and access */}
           <CrewChatHeader />
           <div class="feed-area">

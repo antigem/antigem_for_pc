@@ -8,6 +8,7 @@ import {
   editorContext,
   focusTick,
   incomingAttachments,
+  inputExpanded,
   pickAttachments,
   searchFiles,
   send,
@@ -16,6 +17,7 @@ import {
   sendMessage,
   setComposerInsert,
   setIncomingAttachments,
+  setInputExpanded,
   showToast,
   state,
   stop,
@@ -269,12 +271,19 @@ export function InputBar() {
     return (!st || st.state === 'online') && !agentNeed(st);
   };
 
+  // the expand button shows from the third line on (or while the box is expanded)
+  const [tall, setTall] = createSignal(false);
   const autosize = () => {
     if (!ta) return;
     ta.style.height = 'auto';
-    ta.style.height = `${ta.scrollHeight}px`;
+    const lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 21;
+    // (the box has 16px of padding above and below its text)
+    setTall(ta.scrollHeight - 32 >= lineHeight * 2.5);
+    // expanded: the box fills the chat (CSS), its own height is not set
+    ta.style.height = inputExpanded() ? '' : `${ta.scrollHeight}px`;
     syncMirror();
   };
+  createEffect(on(inputExpanded, () => queueMicrotask(autosize), { defer: true }));
 
   // ---- the highlight layer behind the box: picked `@name`s marked, their path as the box's tooltip on hover
   const mirrorParts = createMemo(() => (mentions().length ? splitPicked(text(), mentions()) : null));
@@ -487,6 +496,12 @@ export function InputBar() {
         return;
       }
     }
+    // Escape shrinks an expanded box back (the app's back gesture)
+    if (e.key === 'Escape' && inputExpanded()) {
+      e.preventDefault();
+      setInputExpanded(false);
+      return;
+    }
     // Ctrl+Enter (Cmd+Enter on a Mac) makes a new line, like Shift+Enter; Enter alone sends
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
       e.preventDefault();
@@ -567,6 +582,20 @@ export function InputBar() {
             onBlur={() => setTimeout(() => setPopup(null), 150)}
             onPaste={onPaste}
           />
+          {/* expand / shrink, in the top-right corner beside the first line (from the third line on) */}
+          <Show when={inputExpanded() || tall()}>
+            <button
+              class="composer-expand"
+              title={inputExpanded() ? 'Shrink the text box (Esc)' : 'Expand the text box'}
+              aria-label={inputExpanded() ? 'Shrink the text box' : 'Expand the text box'}
+              onClick={() => {
+                setInputExpanded(!inputExpanded());
+                ta?.focus();
+              }}
+            >
+              <Icon name={inputExpanded() ? 'close_fullscreen' : 'open_in_full'} size={14} />
+            </button>
+          </Show>
           </div>
           <Show when={attachments().length || editorContext()}>
             <div class="composer-atts">

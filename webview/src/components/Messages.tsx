@@ -9,7 +9,7 @@ import { setArtifactsOpen } from './Artifacts';
 import { attKind, openAttachment, SelectionChip, useImageSrc } from './Attachments';
 import { ContextCompactedBanner, SummarizingCard } from './ContextCards';
 import { openTokenDetails } from './TokenDetails';
-import { FullPromptDialog } from './FullPrompt';
+import { FullPromptDialog, fullPromptOf } from './FullPrompt';
 import { EditRestoreLink, RestorePointButton, RestorePointChip } from './Checkpoints';
 import { checkpointOf } from '../state/checkpoints';
 import { stripMemoryBlocks } from '../state/memory';
@@ -42,6 +42,8 @@ export function UserBubble(props: { msg: ChatMessage }) {
   const [confirmEdit, setConfirmEdit] = createSignal(false);
   // the prompt as it was sent, hidden parts included (for debugging)
   const [fullPrompt, setFullPrompt] = createSignal(false);
+  // how many hidden blocks AntiGem added to this prompt (memory, app context, an expanded command)
+  const contextBlocks = createMemo(() => (fullPromptOf(props.msg).match(/<antigem-expansion\b/g) ?? []).length);
   const [restoreFiles, setRestoreFiles] = createSignal(false);
   const agent = () => state.chat.agent;
   const canRestore = () => agent() === 'CLAUDE' || agent() === 'OPENCODE';
@@ -175,13 +177,27 @@ export function UserBubble(props: { msg: ChatMessage }) {
           <IconButton
             icon="visibility"
             iconSize={15}
-            color="color-mix(in srgb, var(--on-surface) 50%, transparent)"
+            // coloured when AntiGem added context to this prompt
+            color={contextBlocks() ? 'var(--claude)' : 'color-mix(in srgb, var(--on-surface) 50%, transparent)'}
             title="View full prompt"
             onClick={() => {
               setFullPrompt(true);
               setActions(false);
             }}
           />
+          {/* "+2 context": the hidden blocks sent along (the eye shows them) */}
+          <Show when={contextBlocks() > 0}>
+            <button
+              class="context-sent"
+              title="View full prompt"
+              onClick={() => {
+                setFullPrompt(true);
+                setActions(false);
+              }}
+            >
+              +{contextBlocks()} context
+            </button>
+          </Show>
           <Show when={!props.msg.id.startsWith('local-')}>
             <IconButton
               icon="edit_o"
@@ -447,6 +463,7 @@ export function TokenPill(props: { usage: TokenUsage }) {
 /** ActiveContextSummaryCard (compact: header, expandable text). */
 export function SummaryCard(props: { msg: ChatMessage }) {
   const [open, setOpen] = createSignal(false);
+  const [copied, setCopied] = createSignal(false);
   // the summary being written: the app's LiveSummarizingCard (model, and the prompt waiting behind it)
   return (
     <Show
@@ -471,6 +488,22 @@ export function SummaryCard(props: { msg: ChatMessage }) {
             {open() ? 'Tap to collapse' : (props.msg.id.startsWith('checkpoint_') && props.msg.rawContent?.trim()) || 'Older turns compressed • Tap to view'}
           </span>
         </span>
+        {/* the copy button (open only): its own target, so it doesn't close the card */}
+        <Show when={open() && props.msg.content.trim()}>
+          <span
+            class="summary-copy"
+            role="button"
+            title="Copy"
+            onClick={(e) => {
+              e.stopPropagation();
+              copyText(props.msg.content, 'Copied');
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            }}
+          >
+            <Icon name={copied() ? 'check' : 'copy'} size={15} color={copied() ? 'var(--success)' : 'color-mix(in srgb, var(--on-surface) 60%, transparent)'} />
+          </span>
+        </Show>
         <Icon name={open() ? 'chevron_up' : 'chevron_down'} size={18} color="var(--on-surface-variant)" />
       </button>
       <Collapse when={open()}>

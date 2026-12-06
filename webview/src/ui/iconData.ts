@@ -54,6 +54,7 @@ import i_expand_more from '@material-design-icons/svg/filled/expand_more.svg?raw
 import i_expand_more_o from '@material-design-icons/svg/outlined/expand_more.svg?raw';
 import i_expand_less from '@material-design-icons/svg/filled/expand_less.svg?raw';
 import i_open_in_full from '@material-design-icons/svg/outlined/open_in_full.svg?raw';
+import i_close_fullscreen from '@material-design-icons/svg/outlined/close_fullscreen.svg?raw';
 import i_error_o from '@material-design-icons/svg/outlined/error_outline.svg?raw';
 import i_info_o from '@material-design-icons/svg/outlined/info.svg?raw';
 import i_lightbulb_o from '@material-design-icons/svg/outlined/lightbulb.svg?raw';
@@ -263,6 +264,7 @@ const raw = {
   expand_more_o: i_expand_more_o,
   expand_less: i_expand_less,
   open_in_full: i_open_in_full,
+  close_fullscreen: i_close_fullscreen,
   error_o: i_error_o,
   info_o: i_info_o,
   lightbulb_o: i_lightbulb_o,

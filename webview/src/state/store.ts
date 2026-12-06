@@ -422,7 +422,11 @@ export function goBackConversation() {
   openConversation(prev, true);
 }
 
+/** The input box fills the chat (ChatScreen.kt inputExpanded); another chat closes it. */
+export const [inputExpanded, setInputExpanded] = createSignal(false);
+
 export function openConversation(id: string, keepBackStack = false) {
+  setInputExpanded(false);
   if (!keepBackStack) setChatBackStack([]);
   setJarvisDraft(null);
   if (id === state.chat.conversationId) return;
@@ -436,6 +440,7 @@ export function openConversation(id: string, keepBackStack = false) {
 }
 
 export function newChat(agent?: AgentKind) {
+  setInputExpanded(false);
   setChatBackStack([]);
   const a = agent ?? state.chat.agent ?? state.defaultAgent;
   batch(() => {

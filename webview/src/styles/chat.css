@@ -442,6 +442,20 @@
   gap: 4px;
   padding: 4px 2px 0 0;
 }
+/* "+2 context" beside the eye (MessageBubble.kt contextSent) */
+.user-actions .context-sent {
+  align-self: center;
+  border: 0;
+  background: none;
+  color: var(--claude);
+  font-size: 10.5px;
+  padding: 2px 3px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.user-actions .context-sent:hover {
+  background: color-mix(in srgb, var(--claude) 12%, transparent);
+}
 
 /* ------------------------------------------------------------------ assistant footer + token pill */
 
@@ -1157,6 +1171,18 @@
   gap: 10px;
   width: 100%;
   padding: 10px 14px;
+}
+.summary-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+}
+.summary-copy:hover {
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
 }
 .summary-icon {
   width: 24px;
