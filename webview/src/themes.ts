@@ -1,6 +1,9 @@
 // The app's themes (theme/AppTheme.kt: ThemeTokens + BuiltInThemes, theme/ThemeManager.kt: resolve), ported as data:
 // every built-in theme, the rules that work out dependent colors from a few seeds (Compose's lerp is in Oklab, so is
 // this one), Material 3's baseline schemes for the slots a theme leaves unset, and custom themes (theme_mcp's JSON).
+// The app's theme list itself is generated: scripts/gen-app-themes.mjs reads AppTheme.kt into themes.app.ts.
+import { APP_RECOMMENDED_COUNT, APP_THEMES, type AppThemeSeed } from './themes.app';
+import { hasArt } from './wallpaper/art';
 
 export interface AppTheme {
   id: string;
@@ -12,6 +15,15 @@ export interface AppTheme {
   base?: string | null;
   /** token → 0xAARRGGBB */
   colors: Record<string, number>;
+  /**
+   * A custom theme's wallpaper: "art:<id>" (the drawn wallpaper of the built-in theme <id>) or "image" (its own
+   * picture). Unset: none (a built-in theme's art goes by its id).
+   */
+  wallpaper?: string | null;
+  /** How much the theme's background covers its wallpaper, 0..0.95 (raised to what readability needs). */
+  wallpaperFade?: number | null;
+  /** A custom theme's own picture ("image"): its file, kept by the host (theme_mcp wallpaper_image). */
+  wallpaperImage?: string | null;
 }
 
 /** A custom theme as theme_mcp / the host stores it: hex colors. */
@@ -22,6 +34,9 @@ export interface CustomThemeJson {
   about?: string;
   base?: string | null;
   colors: Record<string, string>;
+  wallpaper?: string | null;
+  wallpaper_image?: string | null;
+  wallpaper_fade?: number | null;
 }
 
 export const LIGHT_DEFAULT = 'antigem_light';
@@ -292,98 +307,114 @@ function seeded(
   return { id, name, about, dark, builtIn: true, colors: m };
 }
 
-export const BUILT_IN: AppTheme[] = [
-  // light, best first: the first is the default
-  antigem(false),
-  seeded('lavender', 'Lavender', 'Soft lilac with a violet accent', false,
-    [0xfff8f6fd, 0xfff8f6fd, 0xffffffff, 0xffece7f8, 0xff241b3a, 0xff655b7f, 0xff7c3aed, 0xffa855f7, 0xffdb2777, 0xff15803d, 0xffb45309, 0xffdc2626, 0xff2563eb, 0xff1e1830],
-    [0xffd8b4fe, 0xfffde68a, 0xffa7f3d0, 0xfffdba74, 0xff7e7396, 0xff93c5fd, 0xfffde68a, 0xffe4ddf5]),
-  seeded('sky', 'Sky', 'Crisp, airy light blue', false,
-    [0xfff5f8fc, 0xfff5f8fc, 0xffffffff, 0xffe3ebf5, 0xff0f1b2d, 0xff52637a, 0xff2563eb, 0xff0ea5e9, 0xff7c3aed, 0xff16a34a, 0xffb45309, 0xffdc2626, 0xff0284c7, 0xff0f172a],
-    [0xffc792ea, 0xffffcb6b, 0xffa3e4a1, 0xfff9a87a, 0xff64748b, 0xff82aaff, 0xffffcb6b, 0xffcbd5e1]),
-  seeded('sakura', 'Sakura', 'Soft cherry-blossom pink with a magenta accent', false,
-    [0xfffff7f9, 0xfffff7f9, 0xffffffff, 0xfffbe4ea, 0xff3b1f2b, 0xff7f5a68, 0xffdb2777, 0xffc026d3, 0xff7c3aed, 0xff15803d, 0xffb45309, 0xffdc2626, 0xff2563eb, 0xff2a1520],
-    [0xfff472b6, 0xfffcd34d, 0xff86efac, 0xfffdba74, 0xff9c7b88, 0xff93c5fd, 0xfffcd34d, 0xfff3e8ee]),
-  seeded('mint', 'Mint', 'Fresh, clean light green', false,
-    [0xfff4fbf8, 0xfff4fbf8, 0xffffffff, 0xffddf2ea, 0xff10231b, 0xff4b6858, 0xff059669, 0xff0d9488, 0xff7c3aed, 0xff15803d, 0xffb45309, 0xffdc2626, 0xff0369a1, 0xff0f1e19],
-    [0xffc4b5fd, 0xfffde68a, 0xffa7f3d0, 0xfffdba74, 0xff6b8a7a, 0xff7dd3fc, 0xfffde68a, 0xffd1e7dd]),
-  seeded('linen', 'Linen', 'Warm minimal off-white with a burnt-orange accent', false,
-    [0xfffbf8f3, 0xfffbf8f3, 0xffffffff, 0xfff0ebe3, 0xff26211c, 0xff6f6861, 0xffc2410c, 0xffea580c, 0xff7c3aed, 0xff15803d, 0xffb45309, 0xffdc2626, 0xff1d4ed8, 0xff1f1b18],
-    [0xffe4a7f0, 0xfff2cc8f, 0xffb7d99a, 0xfff5a97f, 0xff8a8078, 0xff8fc2f0, 0xfff2cc8f, 0xffe6ded5]),
-  seeded('paper', 'Paper', 'Warm sepia paper with a rust accent, easy on the eyes', false,
-    [0xfff7f1e3, 0xfff7f1e3, 0xfffffaef, 0xffece3ce, 0xff2b2418, 0xff6e6250, 0xff9a3412, 0xffb45309, 0xff4d7c0f, 0xff4d7c0f, 0xffb45309, 0xffb91c1c, 0xff1d4ed8, 0xff2b2418],
-    [0xfff0a6ca, 0xfff2d58a, 0xffb5d49a, 0xfff4b183, 0xff8c7f67, 0xff9cc3e6, 0xfff2d58a, 0xffe8dfcc]),
-  seeded('solarized_light', 'Solarized Light', 'The classic low-glare cream palette', false,
-    [0xfffdf6e3, 0xfffdf6e3, 0xfffffbef, 0xffeee8d5, 0xff073642, 0xff586e75, 0xff268bd2, 0xff2aa198, 0xff6c71c4, 0xff859900, 0xffb58900, 0xffdc322f, 0xff268bd2, 0xff002b36],
-    [0xff859900, 0xffb58900, 0xff2aa198, 0xffd33682, 0xff657b83, 0xff268bd2, 0xffcb4b16, 0xff93a1a1]),
-  // dark: the same (Dark Modern, VS Code's default dark, is the default). Then Obsidian, the looks of VS Code's other
-  // dark themes (most people want the chat to match their editor), other popular editor themes, then AntiGem's own.
-  seeded('vs_dark_modern', 'Dark Modern', "VS Code's default dark: near-black side bar with a bright blue accent", true,
+/**
+ * Themes only VS Code has: the looks of VS Code's own dark themes and other popular editor themes (most people want
+ * the chat to match their editor). Dark Modern, VS Code's default dark, is the default dark here (user decision).
+ */
+const VSCODE_ONLY: Record<string, AppTheme> = {
+  vs_dark_modern: seeded('vs_dark_modern', 'Dark Modern', "VS Code's default dark: near-black side bar with a bright blue accent", true,
     [0xff181818, 0xff181818, 0xff1f1f1f, 0xff2b2b2b, 0xffcccccc, 0xff9d9d9d, 0xff4daafc, 0xff0078d4, 0xffc586c0, 0xff2ea043, 0xffcca700, 0xfff85149, 0xff4daafc, 0xff1f1f1f],
     [0xffc586c0, 0xff4ec9b0, 0xffce9178, 0xffb5cea8, 0xff6a9955, 0xffdcdcaa, 0xff9cdcfe, 0xffcccccc]),
-  seeded('obsidian', 'Obsidian', 'Refined deep black with layered surfaces and a soft periwinkle glow', true,
-    [0xff0d0e12, 0xff0d0e12, 0xff16181d, 0xff1f2229, 0xffecedf0, 0xff9297a3, 0xff8b9cff, 0xff6e7ff3, 0xffc4a1ff, 0xff4ade80, 0xfff5b454, 0xfff87171, 0xff60a5fa, 0xff111318],
-    [0xffc4a1ff, 0xff7dd3fc, 0xff9fe2b0, 0xfff9b98a, 0xff5e6573, 0xff8bb4ff, 0xfff5d08a, 0xffb8bdc8]),
-  seeded('vs_dark', 'Visual Studio Dark', "VS Code's Dark (Visual Studio): grey side bar, classic blue accents", true,
+  vs_dark: seeded('vs_dark', 'Visual Studio Dark', "VS Code's Dark (Visual Studio): grey side bar, classic blue accents", true,
     [0xff252526, 0xff252526, 0xff2d2d2d, 0xff3c3c3c, 0xffcccccc, 0xff9d9d9d, 0xff3794ff, 0xff007acc, 0xffc586c0, 0xff89d185, 0xffcca700, 0xfff48771, 0xff75beff, 0xff1e1e1e],
     [0xff569cd6, 0xff4ec9b0, 0xffce9178, 0xffb5cea8, 0xff6a9955, 0xffd4d4d4, 0xffdcdcaa, 0xffd4d4d4]),
-  seeded('vs_dark_plus', 'Dark+', "VS Code's Dark+: grey side bar with Dark+ code colors", true,
+  vs_dark_plus: seeded('vs_dark_plus', 'Dark+', "VS Code's Dark+: grey side bar with Dark+ code colors", true,
     [0xff252526, 0xff252526, 0xff2d2d2d, 0xff37373d, 0xffcccccc, 0xff9d9d9d, 0xff3794ff, 0xff0e639c, 0xffc586c0, 0xff89d185, 0xffcca700, 0xfff48771, 0xff75beff, 0xff1e1e1e],
     [0xffc586c0, 0xff4ec9b0, 0xffce9178, 0xffb5cea8, 0xff6a9955, 0xffdcdcaa, 0xff9cdcfe, 0xffd4d4d4]),
-  seeded('one_dark_pro', 'One Dark Pro', "Atom's One Dark: soft blue-grey with pastel accents", true,
+  one_dark_pro: seeded('one_dark_pro', 'One Dark Pro', "Atom's One Dark: soft blue-grey with pastel accents", true,
     [0xff21252b, 0xff21252b, 0xff282c34, 0xff3e4451, 0xffabb2bf, 0xff7f848e, 0xff61afef, 0xffc678dd, 0xffe5c07b, 0xff98c379, 0xffe5c07b, 0xffe06c75, 0xff56b6c2, 0xff282c34],
     ONE_DARK),
-  seeded('github_dark', 'GitHub Dark', "GitHub's dark default: deep blue-black with GitHub's blue", true,
+  github_dark: seeded('github_dark', 'GitHub Dark', "GitHub's dark default: deep blue-black with GitHub's blue", true,
     [0xff010409, 0xff010409, 0xff0d1117, 0xff161b22, 0xffe6edf3, 0xff8d96a0, 0xff4493f8, 0xffa371f7, 0xfff778ba, 0xff3fb950, 0xffd29922, 0xfff85149, 0xff58a6ff, 0xff0d1117],
     [0xffff7b72, 0xffffa657, 0xffa5d6ff, 0xff79c0ff, 0xff8b949e, 0xffd2a8ff, 0xffffa657, 0xffe6edf3]),
-  seeded('monokai', 'Monokai', 'The classic olive-black with neon pink, green and yellow', true,
+  monokai: seeded('monokai', 'Monokai', 'The classic olive-black with neon pink, green and yellow', true,
     [0xff1e1f1c, 0xff1e1f1c, 0xff272822, 0xff3e3d32, 0xfff8f8f2, 0xffa59f85, 0xff66d9ef, 0xfff92672, 0xffae81ff, 0xffa6e22e, 0xffe6db74, 0xfff92672, 0xff66d9ef, 0xff272822],
     [0xfff92672, 0xff66d9ef, 0xffe6db74, 0xffae81ff, 0xff88846f, 0xffa6e22e, 0xfffd971f, 0xfff8f8f2]),
-  midnightAurora(),
-  seeded('graphite', 'Graphite', "Warm charcoal with a glowing amber accent: AntiGem's look, refined", true,
-    [0xff121212, 0xff121212, 0xff1b1b1c, 0xff262628, 0xffedebe8, 0xffa29e98, 0xfff0a04b, 0xffd9822b, 0xffb794f4, 0xff5bd18a, 0xfff4c152, 0xffef6b6b, 0xff6cb4f2, 0xff161616],
-    [0xffc678dd, 0xffe5c07b, 0xff98c379, 0xffd19a66, 0xff6b717d, 0xff61afef, 0xffe5c07b, 0xffabb2bf]),
-  seeded('midnight', 'Midnight', 'Pure black for OLED screens, with an electric cyan accent', true,
-    [0xff000000, 0xff000000, 0xff0f1115, 0xff1a1d24, 0xffeceff4, 0xff9aa3b2, 0xff22d3ee, 0xff0891b2, 0xffa78bfa, 0xff22c55e, 0xfff59e0b, 0xfff43f5e, 0xff60a5fa, 0xff0a0c10],
-    [0xffc792ea, 0xffffcb6b, 0xffc3e88d, 0xfff78c6c, 0xff5c6370, 0xff82aaff, 0xffffcb6b, 0xffa6accd]),
-  seeded('high_contrast', 'High Contrast', 'Maximum readability: white on black with bold yellow', true,
-    [0xff000000, 0xff000000, 0xff0d0d0d, 0xff1f1f1f, 0xffffffff, 0xffd4d4d4, 0xffffd60a, 0xff00e5ff, 0xffff6eff, 0xff00e676, 0xffffc400, 0xffff5252, 0xff40c4ff, 0xff000000],
-    [0xffff6eff, 0xffffd60a, 0xff00e676, 0xffff9e40, 0xffbdbdbd, 0xff40c4ff, 0xffffd60a, 0xffffffff]),
-  antigem(true),
-  seeded('mocha', 'Mocha', 'Cozy pastel dark: lavender, pink and sky on deep cocoa-blue', true,
-    [0xff1e1e2e, 0xff1e1e2e, 0xff252536, 0xff313244, 0xffcdd6f4, 0xffa6adc8, 0xffcba6f7, 0xfff5c2e7, 0xff89b4fa, 0xffa6e3a1, 0xfff9e2af, 0xfff38ba8, 0xff89dceb, 0xff181825],
-    [0xffcba6f7, 0xfff9e2af, 0xffa6e3a1, 0xfffab387, 0xff7f849c, 0xff89b4fa, 0xfff5c2e7, 0xffbac2de]),
-  seeded('neon_city', 'Neon City', 'Night-time city blues with electric violet', true,
-    [0xff1a1b26, 0xff1a1b26, 0xff1f2335, 0xff292e42, 0xffc0caf5, 0xff8b93b8, 0xff7aa2f7, 0xffbb9af7, 0xff7dcfff, 0xff9ece6a, 0xffe0af68, 0xfff7768e, 0xff7dcfff, 0xff16161e],
-    [0xffbb9af7, 0xff2ac3de, 0xff9ece6a, 0xffff9e64, 0xff6a72a0, 0xff7aa2f7, 0xffe0af68, 0xffa9b1d6]),
-  seeded('aurora', 'Aurora', 'Northern-lights teal and violet over a deep night sky', true,
-    [0xff0b1118, 0xff0b1118, 0xff121a23, 0xff1a2530, 0xffe3ecf2, 0xff8da2b3, 0xff2dd4bf, 0xff34d399, 0xffa78bfa, 0xff4ade80, 0xfffbbf24, 0xfffb7185, 0xff67e8f9, 0xff0a1016],
-    [0xffa78bfa, 0xfffde68a, 0xff86efac, 0xfffdba74, 0xff5b6f80, 0xff67e8f9, 0xfffde68a, 0xffcbd9e3]),
-  seeded('nord', 'Nord', 'Calm arctic blue-grey', true,
-    [0xff2e3440, 0xff2e3440, 0xff3b4252, 0xff434c5e, 0xffeceff4, 0xffa3adc2, 0xff88c0d0, 0xff81a1c1, 0xffb48ead, 0xffa3be8c, 0xffebcb8b, 0xffbf616a, 0xff5e81ac, 0xff272c36],
-    [0xff81a1c1, 0xff8fbcbb, 0xffa3be8c, 0xffb48ead, 0xff6e7a94, 0xff88c0d0, 0xffd08770, 0xffeceff4]),
-  seeded('dracula', 'Dracula', 'Dark purple with vivid pink, green and cyan', true,
-    [0xff282a36, 0xff282a36, 0xff303241, 0xff44475a, 0xfff8f8f2, 0xffa9adcb, 0xffbd93f9, 0xffff79c6, 0xff8be9fd, 0xff50fa7b, 0xffffb86c, 0xffff5555, 0xff8be9fd, 0xff21222c],
-    [0xffff79c6, 0xff8be9fd, 0xfff1fa8c, 0xffbd93f9, 0xff7282b5, 0xff50fa7b, 0xffffb86c, 0xfff8f8f2]),
-  seeded('velvet', 'Velvet', 'Dusky rose and soft violet on deep plum', true,
-    [0xff191724, 0xff191724, 0xff1f1d2e, 0xff26233a, 0xffe0def4, 0xff9a96b5, 0xffebbcba, 0xffc4a7e7, 0xff9ccfd8, 0xff95d5a7, 0xfff6c177, 0xffeb6f92, 0xff9ccfd8, 0xff16141f],
-    [0xffc4a7e7, 0xff9ccfd8, 0xfff6c177, 0xffebbcba, 0xff6e6a86, 0xffea9a97, 0xfff6c177, 0xffbdb9d6]),
-  seeded('ocean', 'Deep Ocean', 'Deep navy with a sky-blue accent', true,
-    [0xff0b1426, 0xff0b1426, 0xff111d33, 0xff1a2942, 0xffe2e8f0, 0xff94a3b8, 0xff38bdf8, 0xff6366f1, 0xfff472b6, 0xff34d399, 0xfffbbf24, 0xfffb7185, 0xff38bdf8, 0xff070e1c],
-    [0xffc084fc, 0xfffcd34d, 0xff86efac, 0xfffdba74, 0xff64748b, 0xff7dd3fc, 0xfffcd34d, 0xffcbd5e1]),
-  seeded('ember', 'Ember', 'Retro warm dark: toasted browns with orange and gold', true,
-    [0xff1d2021, 0xff1d2021, 0xff282828, 0xff32302f, 0xffebdbb2, 0xffa89984, 0xfffe8019, 0xfffabd2f, 0xffd3869b, 0xffb8bb26, 0xfffabd2f, 0xfffb4934, 0xff83a598, 0xff1a1c1d],
-    [0xfffb4934, 0xfffabd2f, 0xffb8bb26, 0xffd3869b, 0xff928374, 0xff8ec07c, 0xfffe8019, 0xffebdbb2]),
-  seeded('forest', 'Forest', 'Dark pine green with a fresh leaf accent', true,
-    [0xff0f1a14, 0xff0f1a14, 0xff16241c, 0xff1e3127, 0xffe6f0e9, 0xff9db5a6, 0xff4ade80, 0xff2dd4bf, 0xfffacc15, 0xff4ade80, 0xfffbbf24, 0xfff87171, 0xff60a5fa, 0xff0a120e],
-    [0xffc4b5fd, 0xfffde68a, 0xffa7f3d0, 0xfffdba74, 0xff6a8777, 0xff7dd3fc, 0xfffde68a, 0xffcbd5d1]),
-  seeded('sunset', 'Sunset', 'Warm plum dusk with an orange glow', true,
-    [0xff1c1020, 0xff1c1020, 0xff26162b, 0xff342036, 0xfff6e7ef, 0xffc2a3b4, 0xfffb923c, 0xfff472b6, 0xffc084fc, 0xff4ade80, 0xfffbbf24, 0xfff43f5e, 0xff818cf8, 0xff140a17],
-    [0xfff472b6, 0xfffde047, 0xffbef264, 0xfffb923c, 0xff8a7083, 0xff93c5fd, 0xfffde047, 0xffe5d4de]),
-  seeded('solarized_dark', 'Solarized Dark', 'The classic low-glare teal-black palette', true,
-    [0xff002b36, 0xff002b36, 0xff073642, 0xff0b4452, 0xffeee8d5, 0xff93a1a1, 0xff268bd2, 0xff2aa198, 0xff6c71c4, 0xff859900, 0xffb58900, 0xffdc322f, 0xff2aa198, 0xff00212b],
-    [0xff859900, 0xffb58900, 0xff2aa198, 0xffd33682, 0xff6c8288, 0xff268bd2, 0xffcb4b16, 0xff93a1a1]),
-];
+};
+
+/** Red buttons (Exit, Delete) with white text on a deep red (BuiltInThemes.whiteOnRedButtons). */
+function whiteOnRedButtons(t: AppTheme): AppTheme {
+  return { ...t, colors: { ...t.colors, error: 0xffda373c, on_error: 0xffffffff } };
+}
+
+/**
+ * A light terminal for the light themes with a wallpaper (BuiltInThemes.lightTerminal): the theme's background and
+ * text, and program colors from the theme's own red, green, yellow, blue and teal (and a magenta), darkened until they
+ * read on that background.
+ */
+function lightTerminal(t: AppTheme): AppTheme {
+  const c = t.colors;
+  const bg = c.background;
+  const fg = c.on_background;
+  const readable = (color: number) => {
+    let out = color;
+    let step = 0;
+    // (Kotlin adds 0.04f to a float: the same steps)
+    while (contrast(out, bg) < 5 && step < 1) {
+      step = Math.fround(step + Math.fround(0.04));
+      out = lerp(color, PURE_BLACK, step);
+    }
+    return out;
+  };
+  const red = readable(c.danger);
+  const green = readable(c.success);
+  const yellow = readable(c.warning);
+  const blue = readable(c.info);
+  const magenta = readable(0xffa626a4);
+  const cyan = readable(c.accent_teal);
+  const ansi = [fg, red, green, yellow, blue, magenta, cyan, readable(c.on_surface_variant), lerp(fg, bg, 0.45), red, green, yellow, blue, magenta, cyan, fg];
+  const m: Record<string, number> = { ...c, terminal_bg: c.background, terminal_fg: c.on_background, terminal_cursor: c.primary };
+  ansi.forEach((v, i) => (m[`ansi_${i}`] = v >>> 0));
+  return { ...t, colors: m };
+}
+
+const hexes = (list: string[] | undefined) => (list ?? []).map((h) => parseHex(h)!);
+
+/** One of the app's built-in themes from its generated seeds (themes.app.ts, made from AppTheme.kt). */
+function fromApp(s: AppThemeSeed): AppTheme {
+  let t: AppTheme;
+  if (s.kind === 'antigem') t = antigem(!!s.dark);
+  else if (s.kind === 'midnightAurora') t = midnightAurora();
+  else if (s.kind === 'seeded') t = seeded(s.id!, s.name!, s.about ?? '', !!s.dark, hexes(s.seeds), hexes(s.syntax));
+  else {
+    // hand-set colors (Discord): everything else worked out from them
+    const m: Record<string, number> = {};
+    for (const [k, v] of Object.entries(s.colors ?? {})) m[k] = parseHex(v)!;
+    derive(m, new Set(Object.keys(m)), !!s.dark);
+    t = { id: s.id!, name: s.name!, about: s.about ?? '', dark: !!s.dark, builtIn: true, colors: m };
+  }
+  if (s.whiteOnRed) t = whiteOnRedButtons(t);
+  if (s.lightTerminal) t = lightTerminal(t);
+  return t;
+}
+
+/**
+ * Every built-in theme: the app's (in its order: light best first, then dark) with VS Code's own: Dark Modern first
+ * among the dark ones (the default), the other VS Code looks after the app's dark themes with a wallpaper.
+ */
+export const BUILT_IN: AppTheme[] = (() => {
+  const app = APP_THEMES.map(fromApp);
+  const light = app.filter((t) => !t.dark);
+  const dark = app.filter((t) => t.dark);
+  // after the last of the app's dark "worlds" (themes with a drawn wallpaper)
+  let at = 0;
+  dark.forEach((t, i) => {
+    if (hasArt(t.id)) at = i + 1;
+  });
+  const { vs_dark_modern, ...others } = VSCODE_ONLY;
+  return [...light, vs_dark_modern, ...dark.slice(0, at), ...Object.values(others), ...dark.slice(at)];
+})();
+
+/** The app's three recommended themes per side (BuiltInThemes.recommendedRank): the first of each side is its default. */
+export const APP_RECOMMENDED = APP_RECOMMENDED_COUNT;
+
+/** Whether a theme has a wallpaper of its own: a built-in one's drawn art, or a custom theme's "art:<id>" or picture. */
+export function themeWallpaper(t: AppTheme): { art: string } | { image: true } | null {
+  if (t.wallpaper?.startsWith('art:') && hasArt(t.wallpaper.slice(4))) return { art: t.wallpaper.slice(4) };
+  if (t.wallpaper === 'image') return { image: true };
+  if (t.builtIn && hasArt(t.id)) return { art: t.id };
+  return null;
+}
 
 // ------------------------------------------------------------------------------------------------ the VS Code theme
 
@@ -476,7 +507,19 @@ export function customFromJson(j: CustomThemeJson): AppTheme | null {
     const c = parseHex(String(v));
     if (c !== null) colors[k] = c;
   }
-  return { id: j.id || `custom_${j.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`, name: j.name.slice(0, 40), dark: !!j.dark, about: j.about ?? '', base: j.base ?? null, builtIn: false, colors };
+  const fade = typeof j.wallpaper_fade === 'number' && Number.isFinite(j.wallpaper_fade) ? Math.max(0, Math.min(0.95, j.wallpaper_fade)) : null;
+  return {
+    id: j.id || `custom_${j.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+    name: j.name.slice(0, 40),
+    dark: !!j.dark,
+    about: j.about ?? '',
+    base: j.base ?? null,
+    builtIn: false,
+    colors,
+    ...(j.wallpaper ? { wallpaper: j.wallpaper } : {}),
+    ...(j.wallpaper === 'image' && j.wallpaper_image ? { wallpaperImage: j.wallpaper_image } : {}),
+    ...(fade != null ? { wallpaperFade: fade } : {}),
+  };
 }
 
 // ------------------------------------------------------------------------------------------------ resolving
