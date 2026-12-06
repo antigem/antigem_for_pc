@@ -261,52 +261,94 @@
   background: color-mix(in srgb, var(--on-surface) 6%, transparent);
 }
 
-/* AgentPicker: pill segmented control */
+/* AgentPicker (AgentPicker.kt): round badges, pinned at the bottom of an empty chat */
 .agent-picker-box {
   width: 100%;
   display: flex;
   justify-content: center;
-  margin-bottom: 20px;
+  padding-top: 16px;
 }
 .agent-picker {
   display: flex;
   min-width: 0;
-  align-items: center;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 20px;
-  border: 1px solid color-mix(in srgb, var(--outline) 30%, transparent);
+  max-width: 100%;
+  gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
-  max-width: 100%;
+  padding: 2px;
 }
 .agent-picker::-webkit-scrollbar {
   display: none;
 }
-.agent-picker-chip {
+.agent-badge {
+  flex: none;
+  width: 58px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  flex-shrink: 0;
-  padding: 7px 14px;
-  border-radius: 17px;
-  color: var(--on-surface-variant);
-  white-space: nowrap;
-  transition: background-color 120ms;
+  gap: 2px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
 }
-.agent-picker-chip:hover {
+.agent-badge:hover {
   background: color-mix(in srgb, var(--on-surface) 5%, transparent);
 }
-.agent-picker-chip.on {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-  font-weight: 600;
-}
-.agent-picker-dot {
-  width: 7px;
-  height: 7px;
+.agent-badge-ring {
+  position: relative;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
-  margin-right: 7px;
-  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid transparent;
+}
+.agent-badge.on .agent-badge-ring {
+  border-color: var(--accent);
+}
+.agent-badge-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.agent-badge.on .agent-badge-circle {
+  color: #fff;
+  background: var(--accent);
+}
+/* the dot sits on the circle's edge, cut out of it by a ring of the page's color */
+.agent-badge-dot {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--background);
+}
+.agent-badge-name {
+  max-width: 58px;
+  line-height: 12px;
+  text-align: center;
+  /* up to two lines ("Claude Code"), like the app */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--on-surface-variant);
+}
+.agent-badge.on .agent-badge-name {
+  color: var(--on-surface);
+  font-weight: 600;
 }
 
 /* ------------------------------------------------------------------ feed */
@@ -1242,9 +1284,17 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 24px;
+  padding: 24px 24px 12px;
   text-align: center;
+}
+/* the greeting / setup card, centred in the space above the pinned agent picker */
+.empty-main {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 .empty-title {
   font-size: calc(22 * var(--sp));

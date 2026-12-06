@@ -194,7 +194,8 @@ export function InputBar() {
   const [text, setText] = createSignal('');
   const [mentions, setMentions] = createSignal<Mention[]>([]);
   const [confirmStop, setConfirmStop] = createSignal(false);
-  const draftKey = () => state.chat.conversationId ?? `new:${state.chat.agent}`;
+  // a new chat's draft is the same for every agent: the text carries over when another agent is picked
+  const draftKey = () => state.chat.conversationId ?? 'new';
 
   // drafts per chat (with the files their `@` names stand for)
   createEffect(

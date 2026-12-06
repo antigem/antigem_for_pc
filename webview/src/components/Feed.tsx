@@ -449,11 +449,8 @@ function EmptyChat() {
   return (
     <div class="empty-scroll">
       <div class="empty">
-        <Show when={fresh()}>
-          <div class="agent-picker-box">
-            <AgentPicker selected={agent()} agents={enabledAgents()} onSelect={pickAgent} />
-          </div>
-        </Show>
+        {/* the greeting or setup card centred in the space above the agent picker (CenteredAbovePinnedLast) */}
+        <div class="empty-main">
         <Show
           when={notReady()}
           fallback={
@@ -472,6 +469,13 @@ function EmptyChat() {
           }
         >
           <AgentNotReady />
+        </Show>
+        </div>
+        {/* pinned at the bottom: it stays put when the card above changes */}
+        <Show when={fresh()}>
+          <div class="agent-picker-box">
+            <AgentPicker selected={agent()} agents={enabledAgents()} onSelect={pickAgent} />
+          </div>
         </Show>
       </div>
     </div>

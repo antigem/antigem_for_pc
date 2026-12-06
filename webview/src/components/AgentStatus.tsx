@@ -168,26 +168,45 @@ export function AgentStatusMenu(props: { anchor: () => HTMLElement | undefined; 
 }
 
 /** Segmented picker for the agent of a new chat, with each agent's status dot. */
+/** The letters on an agent's badge (AgentPicker.kt badgeLetters). */
+const BADGE_LETTERS: Record<AgentKind, string> = { AGY: 'AGY', CLAUDE: 'CC', OPENCODE: 'OC', CODEX: 'CX' } as Record<AgentKind, string>;
+
+/**
+ * Picker for the agent of a new chat (AgentPicker.kt): a row of round badges, the agent's letters in its color with its
+ * name below, a ring on the chosen one and a status dot cut out of the circle's edge. Nothing with a single agent; more
+ * than fit scroll sideways.
+ */
 export function AgentPicker(props: { selected: AgentKind; agents: AgentKind[]; onSelect: (a: AgentKind) => void }) {
   return (
     <Show when={props.agents.length > 1}>
-      <div class="agent-picker">
+      <div class="agent-picker" role="tablist" aria-label="Agent">
         <For each={props.agents}>
           {(a) => {
             const on = () => a === props.selected;
+            const status = () => agentStatus(a);
+            const label = () => (status()?.detail && status()?.state !== 'online' ? `${agentLabel(a)}, ${status()!.detail}` : agentLabel(a));
             return (
               <button
-                class="agent-picker-chip"
+                class="agent-badge"
                 classList={{ on: on() }}
                 style={{ '--accent': agentAccent(a) }}
+                role="tab"
+                aria-selected={on()}
+                aria-label={label()}
+                title={label()}
                 // the picked agent stays in view when the row scrolls (four agents in a narrow sidebar)
                 ref={(el) => createEffect(() => on() && requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', inline: 'nearest' })))}
                 onClick={() => props.onSelect(a)}
               >
-                <Show when={agentStatus(a)}>
-                  <span class="agent-picker-dot" style={{ background: stateColor(agentStatus(a)?.state) }} />
-                </Show>
-                <span style={{ 'font-size': sp(13) }}>{agentLabel(a)}</span>
+                <span class="agent-badge-ring">
+                  <span class="agent-badge-circle">{BADGE_LETTERS[a] ?? a.slice(0, 2)}</span>
+                  <Show when={status()}>
+                    <span class="agent-badge-dot" style={{ background: stateColor(status()?.state) }} />
+                  </Show>
+                </span>
+                <span class="agent-badge-name" style={{ 'font-size': sp(10.5) }}>
+                  {agentLabel(a)}
+                </span>
               </button>
             );
           }}
