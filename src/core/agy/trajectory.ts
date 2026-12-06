@@ -401,6 +401,8 @@ export class TrajectoryEngine {
   isWaitingInteraction = false;
   fullyIdle = true;
   totalStepsLength = 0;
+  /** The hub's latest context window reading for the chat (ContextWindowUsage, the context chip); null until sent. */
+  contextUsage: any = null;
 
   readonly userRespondedStepIndices = new Set<number>();
 
@@ -605,6 +607,7 @@ export class TrajectoryEngine {
     this.totalStepsLength = 0;
     this.pendingAgentMessages = [];
     this.seenClientTags.clear();
+    this.contextUsage = null;
     this.activeTurnStartStep = 0;
     this.userRespondedStepIndices.clear();
     this.completedTurns = [];
@@ -694,6 +697,7 @@ export class TrajectoryEngine {
     this.fullyIdle = update.fully_idle === true;
 
     if (update.pending_agent_messages_update) this.applyPendingMessagesUpdate(update.pending_agent_messages_update);
+    if (update.context_window_usage) this.contextUsage = update.context_window_usage;
 
     const stepsUpdate = update.main_trajectory_update?.steps_update;
     const effectiveSteps: Step[] = stepsUpdate?.steps ?? [];

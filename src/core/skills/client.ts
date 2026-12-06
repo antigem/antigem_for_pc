@@ -20,6 +20,8 @@ export interface AgentSkill {
   path: string;
   kind: string;
   source?: SkillSource | null;
+  /** false: turned off, the agent does not load it (a bridge from before the switch sends nothing: on). */
+  enabled?: boolean;
 }
 
 /** One skill found in a GitHub repository; `exists`: the agent already has a folder with this id. */
@@ -92,6 +94,31 @@ export class AgentSkillsClient {
   async remove(agent: AgentKind, id: string): Promise<void> {
     const res = await this.post('/remove', { agent: AGENT_IDS[agent], id }, false);
     if (!res.success) throw new Error(res.error || `Could not remove ${id}`);
+  }
+
+  /**
+   * Turns skill [id] off or on for every new chat, the agent's own way (Claude Code's settings, Codex's config,
+   * OpenCode's policies; Antigravity's skill folder is moved aside).
+   */
+  async setEnabled(agent: AgentKind, id: string, enabled: boolean): Promise<void> {
+    const res = await this.post('/toggle', { agent: AGENT_IDS[agent], id, enabled }, false);
+    if (!res.success) throw new Error(res.error || `Could not change ${id}`);
+  }
+
+  /** Antigravity's plugin switches (plugin name → on; ~/.gemini/config/config.json); a plugin missing here is on. */
+  async agyPluginStates(): Promise<Record<string, boolean>> {
+    const res = await this.send<{ plugins?: Record<string, boolean> }>('/agy-plugins', {}, FAST_MS);
+    if (!res.success) throw new Error(res.error || 'Could not read the plugin switches');
+    return res.plugins ?? {};
+  }
+
+  /** `agy plugin enable|disable <name>`. */
+  async setAgyPluginEnabled(name: string, enabled: boolean): Promise<void> {
+    const res = await this.post<{ output?: string }>('/agy-plugin-toggle', { id: name, enabled }, false);
+    if (!res.success) {
+      const out = (res.output ?? '').trim();
+      throw new Error([res.error, out && !(res.error ?? '').includes(out) ? out : null].filter(Boolean).join('\n') || `Could not change ${name}`);
+    }
   }
 
   /** Downloads the repository and runs `agy plugin install <folder>`; returns agy's output. */

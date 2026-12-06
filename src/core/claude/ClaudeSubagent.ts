@@ -30,6 +30,8 @@ export interface SubagentWire {
   created_at?: number;
   updated_at?: number;
   size_bytes?: number;
+  /** The name the user gave it (Rename in the drawer); absent = none. */
+  title?: string;
 }
 
 export const toSubagentInfo = (w: SubagentWire): SubagentInfo => ({

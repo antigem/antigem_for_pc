@@ -1217,9 +1217,11 @@ export class ClaudeBackend implements AgentBackend {
         if (!w?.agent_id) continue;
         const id = subagentConversationId(sessionId, w.agent_id);
         const running = w.running === true && this.subagentCanRun(sessionId, parent, w);
+        // a renamed subagent is listed under its new name (its role is what the drawer shows)
+        const named = w.title?.trim() || null;
         next.set(id, {
           id,
-          title: (w.description || w.agent_type || 'Subagent').trim(),
+          title: (named || w.description || w.agent_type || 'Subagent').trim(),
           modelId: '',
           createdAt: num(w.created_at) || parent.createdAt,
           updatedAt: num(w.updated_at) || parent.updatedAt,
@@ -1233,8 +1235,9 @@ export class ClaudeBackend implements AgentBackend {
           agent: 'CLAUDE',
           archived: parent.archived,
           parentConversationId: w.parent_agent_id ? subagentConversationId(sessionId, w.parent_agent_id) : sessionId,
-          subagentRole: w.description || null,
+          subagentRole: named || w.description || null,
           subagentTypeName: w.agent_type || null,
+          readOnly: true,
         });
       }
     }
@@ -1368,10 +1371,11 @@ export class ClaudeBackend implements AgentBackend {
   }
 
   async conversationAction(id: string, action: 'delete' | 'fork' | 'rename' | 'archive' | 'unarchive', value?: string): Promise<string | void> {
-    if (parseSubagentId(id)) throw new Error('A subagent is part of its parent chat: change the parent chat instead');
     const check = (r: any) => {
       if (!r?.success) throw new Error(r?.error ?? 'the bridge refused');
     };
+    const sub = parseSubagentId(id);
+    if (sub) return this.subagentAction(sub.sessionId, sub.agentId, action, value, check);
     switch (action) {
       case 'delete': {
         this.sessions.get(id)?.close();
@@ -1423,6 +1427,37 @@ export class ClaudeBackend implements AgentBackend {
         return newId;
       }
     }
+  }
+
+  /**
+   * A subagent's transcript can be renamed and deleted (the bridge's `agent-<id>` routes; deleting takes the subagents
+   * it started too, and is refused while it runs). It cannot be forked or archived: it is part of its parent chat.
+   */
+  private async subagentAction(sessionId: string, agentId: string, action: string, value: string | undefined, check: (r: any) => void) {
+    const transcript = `agent-${agentId}`;
+    if (action === 'rename') {
+      const clean = value?.trim();
+      if (!clean) return;
+      check(await this.bridgeSend('POST', `/api/claude/sessions/${transcript}/title`, { title: clean }));
+      const list = this.subLists.get(sessionId);
+      if (list) this.applySessionSubagents(sessionId, list.map((w) => (w.agent_id === agentId ? { ...w, title: clean } : w)));
+    } else if (action === 'delete') {
+      if (this.subConvs.get(subagentConversationId(sessionId, agentId))?.isRunning)
+        throw new Error('The subagent is still running: delete it once it has finished');
+      check(await this.bridgeSend('DELETE', `/api/claude/sessions/${transcript}`, undefined, 30_000));
+      // it goes with the subagents it started (the bridge deleted them too)
+      const list = this.subLists.get(sessionId) ?? [];
+      const gone = new Set([agentId]);
+      for (let added = true; added; ) {
+        added = false;
+        for (const w of list) if (w.parent_agent_id && gone.has(w.parent_agent_id) && !gone.has(w.agent_id)) added = !!gone.add(w.agent_id);
+      }
+      this.applySessionSubagents(sessionId, list.filter((w) => !gone.has(w.agent_id)));
+    } else {
+      throw new Error('A subagent is part of its parent chat: it cannot be forked or archived');
+    }
+    // the bridge's own list follows (a refused delete brings the row back)
+    this.pollSubagentsSoon(sessionId);
   }
 
   // ------------------------------------------------------------------ sessions

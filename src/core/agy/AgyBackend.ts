@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AiModel, ChatAttachment, ChatMessage, Conversation, QueuedMessage, ToolCall } from '../../../shared/model';
-import type { AgentStatus, ApprovalChoiceView, ApprovalView, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
+import type { AgentStatus, ApprovalChoiceView, ApprovalView, ChipDetailsView, ControlChipView, DetailTone, ModelsState, QuestionView, SlashCommandView } from '../../../shared/protocol';
+import { compactTokens, usageTone } from '../claude/protocol';
 import type { AgentBackend, BackendChange, ChatState, HiddenPlacement, KeyValueStore, Logger, SendRequest, ThreadSetup } from '../types';
 import { AGY_CREW_SERVER, softPreamble } from '../crew/engines/agy';
 import type { BridgeManager } from '../bridge/BridgeManager';
@@ -17,6 +18,7 @@ import { baseName, pathToUri, uriToPath } from '../paths';
 import { agySlashCommands, applyQuota, modelKey, parseQuotaSummary, type QuotaGroup } from './quota';
 import { AgySettings } from './AgySettings';
 import { AgyAccounts } from './accounts';
+import { contextLimitOf, groupedModels, levelRank, type ModelFamilyGroup } from './modelGroups';
 import { checkpoints } from '../checkpoints/client';
 
 const EMIT_INTERVAL_MS = 33;
@@ -34,6 +36,32 @@ const LEADING_COMMAND = /^\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/;
 const tsMillis = (ts: any): number | null => (ts ? Number(ts.seconds ?? 0) * 1000 + Math.floor(Number(ts.nanos ?? 0) / 1e6) : null);
 const toFileUri = pathToUri;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The oldest agy AntiGem supports well (the app's BridgeInfo.AGY_MIN_VERSION): an older one gets the Update agy chip. */
+const AGY_MIN_VERSION = '1.5.20';
+
+/** "1.5.4" is older than "1.5.20" (each part compared as a number; "1.5.20-beta" counts as 1.5.20). */
+function olderVersion(v: string, min: string): boolean {
+  const parts = (x: string) => x.split('.').map((p) => Number(/^\d+/.exec(p)?.[0] ?? 0));
+  const a = parts(v);
+  const b = parts(min);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
+  return false;
+}
+
+/** The Custom preset option: opens Settings → Antigravity → Commands & Permissions (the host follows "settings:"). */
+const CUSTOM_PRESET = 'settings:agy.permissions';
+
+/** The preset chip's looks (the app's AgyChatControls: labels, descriptions, icons, the badges' colours as tones). */
+const PRESET_CHIP: Record<string, { label: string; description: string; icon: string; tone: ControlChipView['tone'] }> = {
+  default: { label: 'Default', description: 'Terminal commands require confirmation. Files outside workspace require confirmation.', icon: 'shield', tone: null },
+  machine: { label: 'Full machine', description: 'Terminal commands require confirmation. Full read/write access to all files on this computer.', icon: 'folder_open', tone: 'warn' },
+  turbo: { label: 'Turbo', description: 'Full auto-run: terminal commands execute immediately and all files can be accessed.', icon: 'bolt', tone: 'success' },
+  custom: { label: 'Custom', description: 'Configure terminal command execution and external filesystem permissions separately.', icon: 'tune', tone: 'accent' },
+};
+
+/** The context card's bar colours, one per part of the context. */
+const CONTEXT_COLORS = ['#6A9BCC', '#D97757', '#9C87D9', '#5BB98C', '#D9A84E', '#C96F9E', '#5FB3C2', '#8A8F98'];
 const stamp = () => {
   const now = Date.now();
   return { seconds: Math.floor(now / 1000), nanos: (now % 1000) * 1e6 };
@@ -319,6 +347,7 @@ class AgySession {
       artifacts: this.engine.artifacts,
       workingLabel: this.compacting ? 'Compacting the conversation…' : null,
       notice: this.backend.noticeFor(this),
+      controls: this.backend.controls(this.id),
       modelId,
     };
   }
@@ -606,6 +635,8 @@ export class AgyBackend implements AgentBackend {
   private slash: SlashCommandView[] = agySlashCommands(null);
   /** The hub's commands and skills by lowercase name, as the hub described them (a sent command carries its info back). */
   private slashInfos = new Map<string, any>();
+  /** The Update agy chip was answered: hidden until VS Code starts again ("don't ask again" is saved). */
+  private agyUpdateSnoozed = false;
   /** The folder of the chat the "/" list is read for (its skills depend on it). */
   private slashFolderPath: string | null = null;
   private countdownTimer: NodeJS.Timeout | null = null;
@@ -1136,6 +1167,243 @@ export class AgyBackend implements AgentBackend {
     return `${what} still running: new messages wait until ${info?.subagents || (info?.backgroundTasks ?? 0) > 1 ? 'they finish' : 'it finishes'}`;
   }
 
+  // ---------- controls strip (the app's AgyControlsStrip) ----------
+
+  /** The hub's settings, agy's version or a chat's model changed: every strip shows it. */
+  notifyControls() {
+    this.changed('controls');
+    for (const s of this.sessions.values()) if (s.listeners.size) s.scheduleEmit();
+  }
+
+  /** The model a chat's strip is about: the chat's own, else the picker's. */
+  private stripModel(conversationId: string | null): AiModel | undefined {
+    const id = (conversationId ? this.chatModels.get(conversationId) : null) ?? this.selectedId();
+    return id ? this.modelList.find((m) => m.id === id || m.key === id) : undefined;
+  }
+
+  /** A model's thinking levels, low to high, when the hub groups it by level (Gemini 4 Hydrogen: Low … Extra High). */
+  private levelsOf(m: AiModel | undefined): AiModel[] {
+    if (!m?.groupKey) return [];
+    return this.modelList.filter((x) => x.groupKey === m.groupKey).sort((a, b) => levelRank(a.levelKey) - levelRank(b.levelKey));
+  }
+
+  /** A chat's context reading: tokens used of the model's window (the chosen model's own limit wins: a switch shows at once). */
+  private contextOf(s: AgySession | undefined): { used: number; max: number; usage: any } | null {
+    const u = s?.engine.contextUsage;
+    if (!s || !u || !(Number(u.max_context_tokens) > 0)) return null;
+    const max = this.stripModel(s.id)?.contextLimit || Number(u.max_context_tokens);
+    return { used: Number(u.estimated_tokens_used ?? 0), max, usage: u };
+  }
+
+  /** agy is older than AGY_MIN_VERSION and the user has not answered the update chip for this minimum. */
+  private agyOutdated(): string | null {
+    const v = this.settings.cliVersion();
+    if (!v || this.agyUpdateSnoozed || this.store.get<string>('agy.updateDeclinedFor') === AGY_MIN_VERSION) return null;
+    return olderVersion(v, AGY_MIN_VERSION) ? v : null;
+  }
+
+  /**
+   * The chat's chips: the command permission preset (the hub's own setting; not for a cloud chat, the hub's presets
+   * don't apply there), the thinking level of a model the hub groups by level, the context window once the hub sent
+   * a reading, Browser (agy's own web page) and, while agy is too old, Update agy. A chip whose value is not known yet
+   * is left out.
+   */
+  controls(conversationId: string | null): ControlChipView[] {
+    const chips: ControlChipView[] = [];
+    const s = conversationId ? this.sessions.get(conversationId) : undefined;
+    const conv = conversationId ? (this.convs.get(conversationId) ?? s?.localConversation ?? null) : null;
+    const cloud = conv?.cloudProjectId != null;
+    const old = this.hubState === 'online' ? this.agyOutdated() : null;
+    if (old)
+      chips.push({
+        id: 'agyUpdate',
+        label: `Update agy`,
+        title: 'Update Antigravity CLI',
+        note: `agy ${old} is installed on this computer. AntiGem needs agy ${AGY_MIN_VERSION} or newer for better support.`,
+        kind: 'select',
+        value: '',
+        options: [
+          { value: 'settings:agy.cli', label: 'Update', description: 'Opens Account & CLI: press Check for updates there' },
+          { value: 'later', label: 'Not now', description: 'Asks again the next time VS Code starts' },
+          { value: 'never', label: "No, don't ask again", description: `Until AntiGem needs a newer agy than ${AGY_MIN_VERSION}` },
+        ],
+        icon: 'warning',
+        tone: 'warn',
+      });
+    const preset = cloud ? null : this.settings.chipPreset();
+    if (preset) {
+      const p = PRESET_CHIP[preset] ?? PRESET_CHIP.custom;
+      chips.push({
+        id: 'preset',
+        label: p.label,
+        title: 'Commands & Permissions',
+        note: this.settings.projectsWithOwnPreset()
+          ? 'For every Antigravity chat. A project with its own preset (Settings → Commands & Permissions) uses that instead.'
+          : 'For every Antigravity chat.',
+        kind: 'select',
+        value: preset === 'custom' ? CUSTOM_PRESET : preset,
+        options: (['default', 'machine', 'turbo', 'custom'] as const).map((k) => ({
+          value: k === 'custom' ? CUSTOM_PRESET : k,
+          label: PRESET_CHIP[k].label,
+          description: PRESET_CHIP[k].description,
+        })),
+        icon: p.icon,
+        tone: p.tone,
+      });
+    }
+    const model = this.stripModel(conversationId);
+    const levels = this.levelsOf(model);
+    if (model && levels.length > 1)
+      chips.push({
+        id: 'thinking',
+        label: `Thinking · ${model.tier || model.levelKey}`,
+        title: 'Thinking',
+        note: `How long ${model.baseName || model.displayName} thinks`,
+        kind: 'select',
+        value: model.id,
+        options: levels.map((m) => ({ value: m.id, label: m.tier || m.levelKey || m.displayName, description: m.description || m.displayName })),
+        icon: 'psychology',
+        tone: 'accent',
+      });
+    const ctx = this.contextOf(s);
+    if (ctx)
+      chips.push({
+        id: 'context',
+        label: `Context ${Math.floor((ctx.used * 100) / ctx.max)}%`,
+        title: 'Context window',
+        kind: 'info',
+        value: String(ctx.used),
+        icon: 'data_usage',
+        tone: usageTone(ctx.used / ctx.max),
+      });
+    if (!cloud)
+      chips.push({ id: 'browser', label: 'Browser', title: 'Open in a browser', kind: 'info', value: '', icon: 'language', tone: 'muted' });
+    return chips;
+  }
+
+  /** The context chip's card (`/context`) and the Browser chip's. */
+  async chipDetails(conversationId: string | null, id: string): Promise<ChipDetailsView | null> {
+    if (id === 'browser') return this.browserCard(conversationId);
+    if (id !== 'context') return null;
+    const s = conversationId ? this.sessions.get(conversationId) : undefined;
+    const model = conversationId ? this.stripModel(conversationId) : undefined;
+    const base = { chipId: id, conversationId, title: 'Context window', subtitle: model ? `Antigravity · ${model.displayName}` : 'Antigravity' };
+    const ctx = this.contextOf(s);
+    if (!s || !ctx) return { ...base, note: 'Context usage shows once this chat has a reply.' };
+    const { used, max, usage } = ctx;
+    const fraction = used / max;
+    const tone: DetailTone = fraction >= 0.9 ? 'error' : fraction >= 0.7 ? 'warn' : 'ok';
+    const groups = ((usage.token_groups ?? []) as any[]).filter((g) => Number(g.num_tokens) > 0).sort((a, b) => Number(b.num_tokens) - Number(a.num_tokens));
+    const rows: { label: string; value: string }[] = [];
+    for (const g of groups)
+      for (const c of ((g.children ?? []) as any[]).filter((c) => Number(c.num_tokens) > 0).sort((a, b) => Number(b.num_tokens) - Number(a.num_tokens)))
+        rows.push({ label: `${g.name} › ${c.name}`, value: compactTokens(Number(c.num_tokens)) });
+    const canCompact = this.slashInfos.has('compact') && !s.compacting && !s.busy().running;
+    const notes = [
+      usage.estimated_after_compaction ? 'Estimated after the last compaction: exact once the next reply comes.' : null,
+      canCompact ? 'Compact now summarizes the conversation so far to free up context: from then on the model works from that summary instead of the full history.' : null,
+    ].filter(Boolean);
+    return {
+      ...base,
+      headline: { value: `${compactTokens(used)} / ${compactTokens(max)} tokens`, caption: `${Math.floor(fraction * 100)}% used`, tone },
+      breakdown: {
+        total: Math.max(max, used),
+        parts: [
+          ...groups.map((g, i) => ({ label: String(g.name), value: Number(g.num_tokens), text: compactTokens(Number(g.num_tokens)), color: CONTEXT_COLORS[i % CONTEXT_COLORS.length] })),
+          { label: 'Free space', value: Math.max(0, max - used), text: compactTokens(Math.max(0, max - used)), free: true },
+        ],
+      },
+      rows,
+      note: notes.join(' ') || null,
+      actions: canCompact ? [{ id: 'compact', label: 'Compact now' }] : [],
+    };
+  }
+
+  /** Browser chip: a one-time sign-in link to agy's own web page on this chat (the bridge's /api/agy/web). */
+  private async browserCard(conversationId: string | null): Promise<ChipDetailsView> {
+    const base = { chipId: 'browser', conversationId, title: 'Open in a browser' };
+    const link = await this.webLink(conversationId);
+    if (!link.web_enabled)
+      return {
+        ...base,
+        note: "Browser access is off. Turn it on to open Antigravity's own web page, with the same chats, in a browser on this computer.",
+        actions: [{ id: 'enable', label: 'Turn on and open', primary: true }],
+      };
+    if (!link.success) return { ...base, error: link.hub_online === false ? 'The Antigravity hub is not running. Start it and try again.' : link.error || 'Could not get the link' };
+    return {
+      ...base,
+      note: `Antigravity's web page opens ${this.webCascade(conversationId) ? 'on this chat' : 'on its home page'}. The link works once, for 2 minutes; the browser then stays signed in for 30 days.`,
+      actions: [{ id: 'open', label: 'Open in your browser', primary: true }],
+    };
+  }
+
+  /** The chat the web page opens on: one the hub knows (with messages); a new chat opens the home page. */
+  private webCascade(conversationId: string | null): string | null {
+    if (!conversationId) return null;
+    const s = this.sessions.get(conversationId);
+    return this.convs.has(conversationId) || s?.knownOnHub ? conversationId : null;
+  }
+
+  private async webLink(conversationId: string | null): Promise<{ success?: boolean; web_enabled?: boolean; hub_online?: boolean; url?: string; error?: string }> {
+    const cascade = this.webCascade(conversationId);
+    const res = await this.bridge.fetch(`/api/agy/web${cascade ? `?cascade=${encodeURIComponent(cascade)}` : ''}`, { signal: AbortSignal.timeout(15_000) });
+    const text = await res.text();
+    if (!text.trimStart().startsWith('{')) {
+      if (res.status === 404) throw new Error('The bridge is older than the extension: restart it (Settings → Bridge & connection).');
+      throw new Error(text.trim().slice(0, 200) || `The bridge answered HTTP ${res.status}`);
+    }
+    return JSON.parse(text);
+  }
+
+  async setControl(conversationId: string | null, id: string, value: string) {
+    const s = conversationId ? this.sessions.get(conversationId) : undefined;
+    if (id === 'context' && value === 'action:compact') {
+      if (!conversationId || !s) return;
+      await this.send({ conversationId, isNew: false, text: '/compact', attachments: [], modelId: null, workspaceUri: null });
+      return;
+    }
+    if (id === 'browser' && (value === 'action:open' || value === 'action:enable')) {
+      try {
+        if (value === 'action:enable') {
+          const res = await this.bridge.fetch('/api/agy/web/settings', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ enabled: true }),
+            signal: AbortSignal.timeout(15_000),
+          });
+          const o = (await res.json().catch(() => ({}))) as { success?: boolean; enabled?: boolean; error?: string };
+          if (!o.success || !o.enabled) throw new Error(o.error || 'the bridge did not turn it on');
+        }
+        const link = await this.webLink(conversationId);
+        if (!link.success || !link.url) throw new Error(link.hub_online === false ? 'The Antigravity hub is not running. Start it and try again.' : link.error || 'Could not get the link');
+        this.openUrl(link.url);
+      } catch (e) {
+        this.notify('error', `Browser: ${errText(e)}`);
+      }
+      return;
+    }
+    if (value === 'details' || value === 'run' || value.startsWith('action:')) return;
+    if (id === 'preset') {
+      try {
+        await this.settings.setChipPreset(value);
+      } catch (e) {
+        this.notify('error', `Could not change the preset: ${errText(e)}`);
+      }
+      return;
+    }
+    if (id === 'thinking') {
+      this.selectModel(conversationId, value);
+      this.notifyControls();
+      return;
+    }
+    if (id === 'agyUpdate') {
+      if (value === 'never') this.store.set('agy.updateDeclinedFor', AGY_MIN_VERSION);
+      this.agyUpdateSnoozed = true;
+      this.notifyControls();
+      // (Update: the host opens Account & CLI, the option's value is "settings:agy.cli")
+    }
+  }
+
   // ---------- models ----------
 
   /** The picker's model: the saved pick (by id, key or name, as the app restores it), else a Flash model, else the first. */
@@ -1327,8 +1595,11 @@ export class AgyBackend implements AgentBackend {
 
   private async loadModels(force = false) {
     try {
-      const res = await this.call('GetAvailableModels', { force_refresh: force });
+      // raw, for the thinking-level families (a field this proto copy does not know)
+      const raw = await this.callHubRaw('GetAvailableModels', encodeAs('GetAvailableModelsRequest', { force_refresh: force }));
+      const res = decodeAs('GetAvailableModelsResponse', raw);
       const r = res.response ?? {};
+      const families = groupedModels(raw);
       const map: Record<string, any> = r.models ?? {};
       const sorts: any[] = r.agent_model_sorts?.length ? r.agent_model_sorts : (r.battle_mode_model_sorts ?? []);
       const ids: string[] = [];
@@ -1347,17 +1618,31 @@ export class AgyBackend implements AgentBackend {
         if (!d || d.disabled || d.is_internal) continue;
         const displayName: string = d.display_name || key;
         const id = d.model && d.model !== 'MODEL_UNSPECIFIED' ? String(d.model) : key;
-        const tm = /^(.*?)\s*\((High|Medium|Low|Med|Thinking)\)$/i.exec(displayName);
+        // the hub's own family and thinking level ("gemini-4-hydrogen" + "xhigh" = Extra High) when it groups them;
+        // an older hub without groups: read from the name ("Gemini 3.8 Flash (Low)")
+        let grouped: { family: ModelFamilyGroup; level: { key: string; name: string } } | null = null;
+        for (const g of families) {
+          const level = g.levels.find((l) => key === `${g.key}-${l.key}`);
+          if (level) {
+            grouped = { family: g, level };
+            break;
+          }
+        }
+        const tm = grouped || families.length ? null : /^(.*?)\s*\((High|Medium|Low|Med|Thinking)\)$/i.exec(displayName);
         list.push({
           id,
           key,
           displayName,
           family: /claude/i.test(displayName + key) ? 'CLAUDE' : 'GEMINI',
           description: d.description ?? '',
-          isDefault: false,
-          baseName: tm ? tm[1].trim() : displayName,
-          tier: tm ? tm[2].charAt(0).toUpperCase() + tm[2].slice(1) : null,
+          // the hub's default model: a family's row picks this level when there is no other to keep
+          isDefault: key === r.default_agent_model_id,
+          baseName: grouped ? grouped.family.name || displayName : tm ? tm[1].trim() : displayName,
+          tier: grouped ? grouped.level.name : tm ? tm[2].charAt(0).toUpperCase() + tm[2].slice(1) : null,
           group: groupOf.get(key) ?? null,
+          groupKey: grouped?.family.key ?? null,
+          levelKey: grouped?.level.key ?? null,
+          contextLimit: contextLimitOf(d),
         });
       }
       if (!list.length) return;

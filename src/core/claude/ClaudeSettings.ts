@@ -542,8 +542,9 @@ export class ClaudeSettings implements AgentSettingsProvider {
         error: srv.error || null,
         tools: Array.isArray(srv.tools) ? srv.tools.length : null,
         toolNames: (srv.tools ?? []).map((t: any) => str(t.name)).filter(Boolean),
-        // Claude Code switches servers per chat (/mcp): there is no saved on/off to set from here
-        enabled: null,
+        // off for every chat (Claude's deniedMcpServers, set by the bridge): Claude neither starts nor lists it, the
+        // bridge lists it back as "disabled"; servers of plugins and the like have no switch here
+        enabled: own || srv.status === 'disabled' ? srv.status !== 'disabled' : null,
         reconnect: true,
         editForm: own ? this.mcpFormFor(srv) : null,
         removable: own,
@@ -1080,7 +1081,17 @@ export class ClaudeSettings implements AgentSettingsProvider {
 
   async change(page: string, id: string, value: unknown, rowId?: string): Promise<void> {
     if (page === 'claude.skills') {
-      this.skills.change(id, value);
+      await this.skills.change(id, value, rowId);
+      return;
+    }
+    if (page === 'claude.mcp' && id === MCP_LIST && rowId) {
+      const on = value === true;
+      const cwd = this.b.workspaceDir();
+      // cwd: where Claude itself may have turned it off (/mcp disable), so turning it on there works too
+      const r = await this.mcpChange(rowId, on ? 'Turning on…' : 'Turning off…', () =>
+        this.b.bridgeSend('PATCH', '/api/claude/mcp', { name: rowId, enabled: on, ...(cwd ? { cwd } : {}) }, SLOW),
+      );
+      if (!r?.success) throw new Error(`Could not change ${rowId}: ${r?.error ?? 'the bridge refused'}`);
       return;
     }
     switch (page) {

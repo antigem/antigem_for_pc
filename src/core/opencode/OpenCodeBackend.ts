@@ -46,7 +46,7 @@ import { MAX_RETRIES, OpenCodeTranscript, formToolId, permissionOf, questionnair
 import { OpenCodeSettings } from './OpenCodeSettings';
 import { checkpoints } from '../checkpoints/client';
 import { OPENCODE_CREW_SERVER, OPENCODE_CREW_TOOLS, opencodeAgent, opencodeAgentId } from '../crew/engines/opencode';
-import { compactTokens, usageTone } from '../claude/protocol';
+import { compactTokens, effortDescription, effortLabel, usageTone } from '../claude/protocol';
 
 const EMIT_INTERVAL_MS = 33;
 /** Silence while waiting for the model before the notice shows, and before the turn is stopped. */
@@ -72,6 +72,8 @@ class OpenCodeSession {
   /** Agent of this chat (build / plan / …) and its "provider/model". */
   agent: string;
   model: string | null = null;
+  /** Thinking level of this chat (a variant of its model: "high", "none"…); null = the model's default. */
+  variant: string | null = null;
   /** When the turn last started (performance.now()) and when its last event came (Date.now()). */
   turnStartedAt = 0;
   lastActivityAt = 0;
@@ -271,6 +273,10 @@ export class OpenCodeBackend implements AgentBackend {
   agents: OpenCodeAgent[] = [];
   /** "provider/model" → its context window in tokens (OpenCode's model limit). */
   private contextLimits = new Map<string, number>();
+  /** "provider/model" → its thinking levels (OpenCode's variant ids: "low", "high", "none"…), from the model list. */
+  private modelVariants = new Map<string, string[]>();
+  /** Models that reason (capabilities.reasoning, or a reasoning field in their API). */
+  private thinkingModels = new Set<string>();
   private defaultModelId: string | null = null;
   private selectedModel: string;
   private refreshing = false;
@@ -585,6 +591,16 @@ export class OpenCodeBackend implements AgentBackend {
         if (str(m, 'providerID') && str(m, 'id') && ctx && ctx > 0) limits.set(`${str(m, 'providerID')}/${str(m, 'id')}`, ctx);
       }
       this.contextLimits = limits;
+      const variants = new Map<string, string[]>();
+      const thinking = new Set<string>();
+      for (const m of arr(res, 'data')) {
+        const key = `${str(m, 'providerID')}/${str(m, 'id')}`;
+        const v = arr(m, 'variants').map((x) => (x && typeof x === 'object' ? str(x, 'id') : null)).filter((x): x is string => !!x);
+        if (v.length) variants.set(key, v);
+        if (bool(obj(m, 'capabilities'), 'reasoning') === true || str(obj(m, 'compatibility'), 'reasoningField')) thinking.add(key);
+      }
+      this.modelVariants = variants;
+      this.thinkingModels = thinking;
       const list: AiModel[] = arr(res, 'data')
         .filter((m) => m && typeof m === 'object' && (str(m, 'type') ?? 'chat') === 'chat' && bool(m, 'enabled') !== false && str(m, 'status') !== 'deprecated')
         .map((m) => {
@@ -644,10 +660,12 @@ export class OpenCodeBackend implements AgentBackend {
     const s = ses ? this.sessions.get(ses) : undefined;
     if (s) {
       s.model = modelId;
+      // the level last picked for this model (else its default)
+      s.variant = this.rememberedVariant(modelId);
       s.scheduleEmit();
     }
     if (!ses || !this.isServerSession(ses)) return;
-    const ref = modelRefJson(modelId);
+    const ref = modelRefJson(modelId, s?.variant ?? this.rememberedVariant(modelId));
     if (!ref) return;
     this.serverList = this.serverList.map((c) => (c.id === ses ? { ...c, modelId } : c));
     void this.client.post(`/session/${ses}/model`, { model: ref }).catch((e) => {
@@ -721,6 +739,38 @@ export class OpenCodeBackend implements AgentBackend {
     }
   }
 
+  // ------------------------------------------------------------------ thinking level (model variants)
+
+  /** The level last picked for [modelId] (saved per model for new chats), while the model still has it. */
+  private rememberedVariant(modelId: string): string | null {
+    const v = this.store.get<Record<string, string>>('opencode.variants')?.[modelId] ?? null;
+    const known = this.modelVariants.get(modelId);
+    return v && (!known || known.includes(v)) ? v : null;
+  }
+
+  /**
+   * How much a chat's model thinks: one of its variants, "none" for no thinking where the model has it, null for its
+   * default. Remembered per model for new chats; applies to the chat's next message.
+   */
+  private setVariant(ses: string | null, variant: string | null) {
+    const s = ses ? this.sessions.get(ses) : undefined;
+    const modelId = s?.model ?? this.models().selectedId;
+    if (!modelId) return;
+    const saved = { ...(this.store.get<Record<string, string>>('opencode.variants') ?? {}) };
+    if (variant) saved[modelId] = variant;
+    else delete saved[modelId];
+    this.store.set('opencode.variants', saved);
+    if (s) {
+      s.variant = variant;
+      s.scheduleEmit();
+    }
+    this.changed('controls');
+    if (!ses || !this.isServerSession(ses)) return;
+    const ref = modelRefJson(modelId, variant);
+    if (!ref) return;
+    void this.client.post(`/session/${ses}/model`, { model: ref }).catch((e) => this.toast(`Could not change thinking: ${errMsg(e)}`, 'error', s));
+  }
+
   // ------------------------------------------------------------------ controls (agent, approvals)
 
   controls(conversationId: string | null): ControlChipView[] {
@@ -755,6 +805,28 @@ export class OpenCodeBackend implements AgentBackend {
         tone: mode === MODE_AUTO ? 'warn' : null,
       },
     ];
+    // the model's thinking levels: "none" (where the model has it) is the Thinking switch, the rest are Effort
+    const modelId = s?.model ?? this.models().selectedId;
+    const variants = (modelId && this.modelVariants.get(modelId)) || [];
+    const levels = variants.filter((v) => v !== 'none');
+    const variant = s ? s.variant : modelId ? this.rememberedVariant(modelId) : null;
+    const thinkingOff = variant === 'none';
+    if (levels.length) {
+      const level = variant && variant !== 'none' && levels.includes(variant) ? variant : null;
+      chips.push({
+        id: 'effort',
+        label: `Effort · ${effortLabel(level)}`,
+        title: 'Effort',
+        note: `How hard ${modelId ? this.modelName(modelId) : 'the model'} thinks on each reply. Applies to the next message of this chat and to new chats with this model.`,
+        kind: 'select',
+        value: level ?? 'default',
+        options: ['default', ...levels].map((l) => ({ value: l, label: effortLabel(l === 'default' ? null : l), description: effortDescription(l === 'default' ? null : l) || null })),
+        icon: 'speed',
+        tone: level ? 'accent' : null,
+      });
+    }
+    if (variants.length || (modelId && this.thinkingModels.has(modelId)))
+      chips.push({ id: 'thinking', label: thinkingOff ? 'No thinking' : 'Thinking', title: 'Thinking', kind: 'toggle', value: thinkingOff ? 'off' : 'on', icon: 'lightbulb', tone: thinkingOff ? 'muted' : 'accent' });
     // the context window as of the last reply step (click: the details card)
     const ctx = s ? this.contextOf(s) : null;
     if (ctx)
@@ -831,6 +903,18 @@ export class OpenCodeBackend implements AgentBackend {
     // the rest of OpenCode's strip are pickers (the context chip's card comes from chipDetails)
     if (value === 'details' || value === 'run' || value.startsWith('action:')) return;
     const onServer = !!ses && this.isServerSession(ses);
+    if (id === 'effort') return this.setVariant(ses, value === 'default' ? null : value);
+    if (id === 'thinking') {
+      const modelId = s?.model ?? this.models().selectedId;
+      const variants = (modelId && this.modelVariants.get(modelId)) || [];
+      // back on: the model's default level
+      if (value === 'on') return this.setVariant(ses, null);
+      if (variants.includes('none')) return this.setVariant(ses, 'none');
+      this.toast(`${modelId ? this.modelName(modelId) : 'This model'} always thinks; it can't be turned off.`, 'info', s);
+      this.changed('controls');
+      s?.scheduleEmit();
+      return;
+    }
     if (id === 'agent') {
       this.store.set('opencode.agent', value);
       if (s) s.agent = value;
@@ -1005,6 +1089,7 @@ export class OpenCodeBackend implements AgentBackend {
       s = new OpenCodeSession(ses, this);
       const c = this.serverList.find((x) => x.id === ses);
       if (c?.modelId) s.model = c.modelId;
+      if (s.model) s.variant = this.rememberedVariant(s.model);
       this.sessions.set(ses, s);
     }
     return s;
@@ -1081,7 +1166,10 @@ export class OpenCodeBackend implements AgentBackend {
       const d = obj(info, 'data');
       if (d) {
         const m = modelRef(obj(d, 'model'));
-        if (m) s.model = m;
+        if (m) {
+          s.model = m;
+          s.variant = str(obj(d, 'model'), 'variant') ?? null;
+        }
         const a = str(d, 'agent');
         if (a) s.agent = a;
         this.created.add(id);
@@ -1152,6 +1240,7 @@ export class OpenCodeBackend implements AgentBackend {
     if (!onServer) {
       // a new chat: listed at once (OpenCode lists it once created)
       s.model = req.modelId ?? this.models().selectedId;
+      s.variant = s.model ? this.rememberedVariant(s.model) : null;
       s.agent = setup ? opencodeAgentId(setup) : this.prefAgent();
       const first = collapseExpansions(cleanTitle(text) || 'Attachment').split('\n').find((l) => l.trim())?.trim() ?? 'Chat';
       this.localConvs.set(ses, {
@@ -1189,7 +1278,7 @@ export class OpenCodeBackend implements AgentBackend {
 
     if (!onServer) {
       const dir = absPath(workspaceUri);
-      const ref = modelRefJson(s.model);
+      const ref = modelRefJson(s.model, s.variant);
       // a crew bot's own agent has its rules (session rules would override them)
       const perms = setup ? null : rules(this.prefMode(), s.agent);
       const body: Record<string, unknown> = { id: ses };
@@ -1752,6 +1841,7 @@ export class OpenCodeBackend implements AgentBackend {
         const m = modelRef(obj(d, 'model'));
         if (m) {
           s.model = m;
+          s.variant = str(obj(d, 'model'), 'variant') ?? null;
           this.serverList = this.serverList.map((c) => (c.id === s.id ? { ...c, modelId: m } : c));
         }
         break;

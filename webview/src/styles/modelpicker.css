@@ -63,6 +63,53 @@
 .mp-search:focus-within {
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
 }
+/* provider chips under the search (the app's ProviderFilterRow): one row, scrolling sideways */
+.mp-providers {
+  display: flex;
+  gap: 6px;
+  margin: 0 10px 6px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+.mp-providers::-webkit-scrollbar {
+  display: none;
+}
+.mp-provider {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  border: 1px solid color-mix(in srgb, var(--on-surface) 10%, transparent);
+  background: var(--surface);
+  color: color-mix(in srgb, var(--on-surface) 80%, transparent);
+  font: inherit;
+  font-size: calc(12.5 * var(--sp));
+  cursor: pointer;
+}
+.mp-provider:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.mp-provider.on {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.mp-provider-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.mp-provider-count {
+  font-size: calc(11 * var(--sp));
+  font-weight: 400;
+  color: color-mix(in srgb, var(--on-surface) 45%, transparent);
+}
 .mp-search input {
   flex: 1;
   min-width: 0;
@@ -234,6 +281,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* a family with more than three levels (Antigravity's Low … Extra High): the switch goes on its own line under the
+   name, so the name stays readable */
+.mp-row.many-tiers {
+  flex-wrap: wrap;
+}
+.mp-row.many-tiers .mp-row-text {
+  flex-basis: calc(100% - 30px);
+}
+.mp-row.many-tiers .mp-tiers {
+  margin-left: 24px;
 }
 
 /* Low · Med · High */

@@ -1513,6 +1513,8 @@ export class AppHost {
             return;
           }
         }
+        // an option that opens a settings page ("settings:agy.permissions"): the view goes there, the agent may note it
+        if (msg.value.startsWith('settings:')) v.port.post({ type: 'jarvisNavigate', screen: 'settings', settingsPage: msg.value.slice('settings:'.length) });
         await b?.setControl?.(msg.conversationId, msg.id, msg.value);
         return;
       }

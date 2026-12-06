@@ -41,10 +41,13 @@ export function chatMenuItems(c: Conversation, sub = false): MenuItem[] {
     setPinned(c.id, !pinned);
     showToast(!pinned ? 'Chat pinned' : 'Chat unpinned', 'success');
   };
+  // a read-only chat (a Claude Code subagent) gets a shorter menu: copy id, rename, open, export and delete (not while
+  // it runs: it is still being written, the bridge refuses)
+  const ro = !!c.readOnly;
   return [
     ...(sub ? [] : [{ label: pinned ? 'Unpin' : 'Pin to top', icon: 'push_pin' as const, onClick: togglePin }]),
     { label: 'Copy Conversation ID', icon: 'copy', onClick: () => conversationAction(c.id, 'copyId') },
-    { label: 'Fork Conversation', icon: 'call_split', iconColor: 'var(--primary)', onClick: () => conversationAction(c.id, 'fork') },
+    ...(ro ? [] : [{ label: 'Fork Conversation', icon: 'call_split' as const, iconColor: 'var(--primary)', onClick: () => conversationAction(c.id, 'fork') }]),
     { label: 'Rename', icon: 'edit_o', onClick: () => askRename(c) },
     {
       label: 'Open in editor tab',
@@ -56,13 +59,19 @@ export function chatMenuItems(c: Conversation, sub = false): MenuItem[] {
     },
     { label: 'Export Markdown (.md)', icon: 'description_o', iconColor: 'var(--agy)', divider: true, onClick: () => exportChat(c.id, 'md') },
     { label: 'Export Standalone HTML', icon: 'code', iconColor: 'var(--success)', onClick: () => exportChat(c.id, 'html') },
-    {
-      label: c.archived ? 'Unarchive' : 'Archive',
-      icon: c.archived ? 'unarchive' : 'archive',
-      divider: true,
-      onClick: () => conversationAction(c.id, c.archived ? 'unarchive' : 'archive'),
-    },
-    { label: 'Delete Conversation', icon: 'delete', iconColor: 'var(--error)', color: 'var(--error)', onClick: () => setToDelete(c) },
+    ...(ro
+      ? []
+      : [
+          {
+            label: c.archived ? 'Unarchive' : 'Archive',
+            icon: (c.archived ? 'unarchive' : 'archive') as 'unarchive' | 'archive',
+            divider: true,
+            onClick: () => conversationAction(c.id, c.archived ? 'unarchive' : 'archive'),
+          },
+        ]),
+    ...(ro && c.isRunning
+      ? []
+      : [{ label: 'Delete Conversation', icon: 'delete' as const, iconColor: 'var(--error)', color: 'var(--error)', divider: ro, onClick: () => setToDelete(c) }]),
   ];
 }
 

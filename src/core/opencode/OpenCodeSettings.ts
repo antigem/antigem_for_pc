@@ -730,7 +730,7 @@ export class OpenCodeSettings implements AgentSettingsProvider {
 
   async change(page: string, id: string, value: unknown, rowId?: string): Promise<void> {
     if (page === 'opencode.skills') {
-      this.skills.change(id, value);
+      await this.skills.change(id, value, rowId);
       return;
     }
     if (page === 'opencode.mcp' && id === MCP_LIST && rowId) {

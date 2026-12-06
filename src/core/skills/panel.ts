@@ -50,8 +50,8 @@ const ID = {
 
 export class AgentSkillsPanel {
   private list: Cached<{ dir: string; skills: AgentSkill[] }>;
-  /** skill id → 'update' | 'remove' while it runs */
-  private busy = new Map<string, 'update' | 'remove'>();
+  /** skill id → 'update' | 'remove' | 'toggle' while it runs */
+  private busy = new Map<string, 'update' | 'remove' | 'toggle'>();
   private source = '';
   private inspecting = false;
   private found: RepoInspect | null = null;
@@ -152,8 +152,10 @@ export class AgentSkillsPanel {
       id: s.id,
       title: s.name || s.id,
       subtitle: [desc || null, from].filter(Boolean).join('\n'),
-      status: op ? (op === 'update' ? 'Updating…' : 'Removing…') : s.kind === 'plugin' ? 'Plugin' : null,
+      status: op ? (op === 'update' ? 'Updating…' : op === 'remove' ? 'Removing…' : 'Working…') : s.enabled === false ? 'Off' : s.kind === 'plugin' ? 'Plugin' : null,
       statusTone: op ? 'warn' : 'muted',
+      // the switch: off = the agent stops loading it (the folder stays)
+      toggle: op ? null : s.enabled !== false,
       actions: op
         ? []
         : [
@@ -187,18 +189,42 @@ export class AgentSkillsPanel {
       id: 'skills-list',
       title: '',
       agent: this.agent,
-      description: 'The agent reads its skills when a chat starts: start a new chat after adding, updating or removing one.',
+      description:
+        'The agent reads its skills when a chat starts: start a new chat after adding, updating or removing one. Turn a skill off to stop the agent loading it: it stays here to turn on again.',
       items,
     };
   }
 
   // ------------------------------------------------------------------ edits
 
-  /** The picked skills (checklist). True when it was this panel's. */
-  change(id: string, value: unknown): boolean {
+  /** The picked skills (checklist) or a skill's switch. True when it was this panel's. */
+  async change(id: string, value: unknown, rowId?: string): Promise<boolean> {
+    if (id === ID.list && rowId) {
+      await this.toggle(rowId, value === true);
+      return true;
+    }
     if (id !== ID.pick) return false;
     this.picked = new Set(Array.isArray(value) ? value.map(String) : []);
     return true;
+  }
+
+  /** Turns a skill off (the agent stops loading it) or on again, the agent's own way (the bridge knows it). */
+  private async toggle(id: string, on: boolean) {
+    const s = this.list.value?.skills.find((x) => x.id === id);
+    const name = s?.name || id;
+    if (this.busy.has(id)) throw new Error(`${name} is busy`);
+    this.busy.set(id, 'toggle');
+    this.hooks.changed();
+    try {
+      await this.client.setEnabled(this.agent, id, on);
+      this.hooks.skillsChanged();
+    } catch (e) {
+      throw new Error(errText(e) || `Could not change ${name}`);
+    } finally {
+      this.busy.delete(id);
+      await this.list.reload();
+      this.hooks.changed();
+    }
   }
 
   async action(id: string, rowId?: string, actionId?: string, values?: Record<string, string>): Promise<string | void> {

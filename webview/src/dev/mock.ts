@@ -260,12 +260,16 @@ const MODELS: Record<AgentKind, ModelsState> = {
   CLAUDE: {
     agent: 'CLAUDE',
     selectedId: 'default',
-    groups: [{ name: 'All models', windows: [{ label: '5h', remaining: 0.91, resetText: '2h 20m' }, { label: '7d', remaining: 0.68, resetText: '2d 17h' }] }],
+    // (a custom provider is its own group, as ClaudeBackend lists it)
+    groups: [{ name: 'All models', windows: [{ label: '5h', remaining: 0.91, resetText: '2h 20m' }, { label: '7d', remaining: 0.68, resetText: '2d 17h' }] }, { name: 'OpenRouter' }],
     models: [
       model({ id: 'default', displayName: 'Default (Sonnet 5.5)', baseName: 'Default (recommended)', family: 'CLAUDE', description: 'Sonnet 5.5 · Efficient for routine tasks', isDefault: true, quotaRemaining: 0.9, quotaText: '90%', group: 'All models' }),
       model({ id: 'opus', displayName: 'Opus 5.5', baseName: 'Opus 5.5', family: 'CLAUDE', description: 'For complex work and everyday tasks', quotaRemaining: 0.9, group: 'All models' }),
       model({ id: 'sonnet', displayName: 'Sonnet 5.5', baseName: 'Sonnet 5.5', family: 'CLAUDE', description: 'Most efficient for simpler tasks', quotaRemaining: 0.9, group: 'All models' }),
       model({ id: 'haiku', displayName: 'Haiku 4.5', baseName: 'Haiku 4.5', family: 'CLAUDE', description: 'Fastest model for quick answers', quotaRemaining: 0.9, group: 'All models' }),
+      // a custom provider (Settings → Claude Code → Custom providers): the model sheet's provider chips
+      model({ id: '@openrouter/deepseek/deepseek-v4', displayName: 'DeepSeek V4', baseName: 'DeepSeek V4', family: 'OTHER', description: 'OpenRouter', group: 'OpenRouter' }),
+      model({ id: '@openrouter/qwen/qwen3-coder', displayName: 'Qwen3 Coder', baseName: 'Qwen3 Coder', family: 'OTHER', description: 'OpenRouter', group: 'OpenRouter' }),
     ],
   },
   AGY: {
@@ -276,6 +280,17 @@ const MODELS: Record<AgentKind, ModelsState> = {
       { name: 'Claude & GPT', windows: [{ label: '5h', remaining: 0.15, resetText: '58m' }, { label: '7d', remaining: 0.81, resetText: '4d 2h' }] },
     ],
     models: [
+      // a family the hub groups by thinking level (grouped_models): one row, Low … Extra High
+      ...(
+        [
+          ['low', 'Low'],
+          ['medium', 'Medium'],
+          ['high', 'High'],
+          ['xhigh', 'Extra High'],
+        ] as const
+      ).map(([lk, name]) =>
+        model({ id: `gemini-4-hydrogen-${lk}`, displayName: `Gemini 4 Hydrogen (${name})`, baseName: 'Gemini 4 Hydrogen', tier: name, groupKey: 'gemini-4-hydrogen', levelKey: lk, contextLimit: 512_000, family: 'GEMINI', description: 'Our most capable model', isDefault: lk === 'high', quotaRemaining: 0.42, group: 'Gemini' }),
+      ),
       model({ id: 'gemini-3-pro-high', displayName: 'Gemini 3 Pro (High)', baseName: 'Gemini 3 Pro', tier: 'High', family: 'GEMINI', description: 'Deep reasoning for hard problems', quotaRemaining: 0.42, group: 'Gemini' }),
       model({ id: 'gemini-3-pro-low', displayName: 'Gemini 3 Pro (Low)', baseName: 'Gemini 3 Pro', tier: 'Low', family: 'GEMINI', description: 'Deep reasoning for hard problems', quotaRemaining: 0.42, group: 'Gemini' }),
       model({ id: 'gemini-3-flash', displayName: 'Gemini 3 Flash', baseName: 'Gemini 3 Flash', family: 'GEMINI', description: 'Fast and light', quotaRemaining: 0.42, group: 'Gemini' }),

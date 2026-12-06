@@ -216,6 +216,11 @@ export interface Conversation {
   parentConversationId?: string | null;
   subagentRole?: string | null;
   subagentTypeName?: string | null;
+  /**
+   * Can only be read (a Claude Code subagent's transcript): no sending, fork, archive or rewind; the drawer can still
+   * copy its id, rename, export and delete it (delete not while it runs).
+   */
+  readOnly?: boolean;
   nestingDepth: number;
   agent: AgentKind;
   archived: boolean;
@@ -270,6 +275,12 @@ export interface AiModel {
   quotaText?: string | null;
   /** Grouping label in the model picker (e.g. quota group). */
   group?: string | null;
+  /** Antigravity: the hub's family of this model when it groups it by thinking level ("gemini-4-hydrogen"). */
+  groupKey?: string | null;
+  /** That thinking level's id ("xhigh"); `tier` is its name ("Extra High"). */
+  levelKey?: string | null;
+  /** Antigravity: the most context a chat with this model may use before it is compacted (tokens; 0 / absent = unknown). */
+  contextLimit?: number | null;
 }
 
 export interface ArtifactSnapshot {

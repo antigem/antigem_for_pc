@@ -11,7 +11,7 @@ import { DropdownMenu, Icon, IconButton, nextFrame } from '../ui/primitives';
 import { AgentMark } from './AgentStatus';
 import { agentAccent, agentLabel } from '../util/format';
 import { modelPillEl, modelSheetOpen, setModelSheetOpen } from './InputBar';
-import { quotaPillWindow } from '../theme';
+import { quotaPillWindow, uiPrefs } from '../theme';
 import { openSettings, setUiPref } from '../state/settings';
 
 interface Family {
@@ -21,7 +21,9 @@ interface Family {
   variants: { model: AiModel; tier: string }[];
 }
 
-const tierRank = (t: string) => ({ low: 1, medium: 2, med: 2, high: 3 })[t.toLowerCase()] ?? 4;
+// low to high; Antigravity's grouped families also have Minimal, Extra High and Max (one not known here goes last)
+const tierRank = (t: string) =>
+  ({ minimal: 0, low: 1, medium: 2, med: 2, high: 3, xhigh: 4, 'extra high': 4, max: 5 } as Record<string, number>)[t.toLowerCase()] ?? 6;
 
 function tierOf(m: AiModel): string {
   if (m.tier) return m.tier.toLowerCase() === 'med' ? 'Medium' : m.tier;
@@ -32,18 +34,19 @@ function tierOf(m: AiModel): string {
   return '';
 }
 
-/** "Medium" → "Med" on the small tier chips. */
-const shortTier = (t: string) => (/^medium$/i.test(t) ? 'Med' : t);
+/** "Medium" → "Med" (and "Extra High" → "X-High", "Minimal" → "Min") on the small tier chips. */
+const shortTier = (t: string) => (/^medium$/i.test(t) ? 'Med' : /^extra high$/i.test(t) ? 'X-High' : /^minimal$/i.test(t) ? 'Min' : t);
 
 /**
  * Models that come in tiers (Low / Medium / High, or a Codex reasoning effort) share one row with a tier switch.
  * Only models with a tier are merged: OpenCode sends the provider as baseName, and its models stay one row each.
+ * Antigravity's hub names its families itself (groupKey: "gemini-4-hydrogen" with Low … Extra High).
  */
 function families(models: AiModel[], agent: AgentKind): Family[] {
   const map = new Map<string, AiModel[]>();
   for (const m of models) {
     const tiered = !!m.tier || (agent === 'AGY' && !!tierOf(m));
-    const k = tiered && m.baseName?.trim() ? `t:${m.baseName.trim()}` : `m:${m.id}`;
+    const k = m.groupKey ? `g:${m.groupKey}` : tiered && m.baseName?.trim() ? `t:${m.baseName.trim()}` : `m:${m.id}`;
     map.set(k, [...(map.get(k) ?? []), m]);
   }
   return [...map.entries()].map(([key, list]) => {
@@ -67,6 +70,27 @@ function groupAccent(agent: AgentKind, name: string | null): string {
   if (/claude|gpt/i.test(name)) return 'var(--claude)';
   if (/gemini/i.test(name)) return 'var(--agy)';
   return '#14B8A6';
+}
+
+/** Provider chips (the app's ProviderFilterRow): every model, and the agent's own plan (Claude, Codex). */
+const ALL = 'all';
+const PLAN = 'plan';
+
+/**
+ * A model's provider chip: OpenCode's provider id ("openrouter"); for the others "@provider" for a custom provider's
+ * model ("@openrouter/x"), PLAN for the agent's own.
+ */
+function providerKey(agent: AgentKind, m: AiModel): string {
+  if (agent === 'OPENCODE') return m.id.includes('/') ? m.id.slice(0, m.id.indexOf('/')) : m.id;
+  return m.id.startsWith('@') ? `@${m.id.slice(1).split('/')[0]}` : PLAN;
+}
+
+interface ProviderChip {
+  key: string;
+  label: string;
+  count: number;
+  /** Holds the chat's model (a dot marks it). */
+  current: boolean;
 }
 
 const quotaColor = (left: number) => (left > 0.5 ? 'var(--success)' : left > 0.2 ? 'var(--warning)' : 'var(--danger)');
@@ -96,11 +120,52 @@ export function ModelSheet() {
   const editableGroups = () => (ms()?.groups ?? []).filter((g) => !!g);
   const [query, setQuery] = createSignal('');
 
+  // provider chips: OpenCode once it has two providers; Claude (Codex) once a custom provider has models: All, the
+  // agent's own plan, then each provider. The pick is remembered per agent; the search looks inside the picked one.
+  const providerChips = createMemo<ProviderChip[]>(() => {
+    const s0 = ms();
+    if (!s0 || s0.agent === 'AGY') return [];
+    const sel = selectedId();
+    const by = new Map<string, AiModel[]>();
+    for (const m of s0.models) {
+      const k = providerKey(s0.agent, m);
+      by.set(k, [...(by.get(k) ?? []), m]);
+    }
+    // (All never carries the dot: it marks the provider that holds the chat's model)
+    const chip = (key: string, label: string, list: AiModel[]): ProviderChip => ({ key, label, count: list.length, current: key !== ALL && list.some((m) => m.id === sel) });
+    if (s0.agent === 'OPENCODE') {
+      if (by.size < 2) return [];
+      return [chip(ALL, 'All', s0.models), ...[...by].map(([k, list]) => chip(k, list[0].baseName?.trim() || k, list))];
+    }
+    const custom = [...by].filter(([k]) => k !== PLAN);
+    if (!custom.length) return [];
+    return [
+      chip(ALL, 'All', s0.models),
+      chip(PLAN, agentLabel(s0.agent).replace(/ Code$/, ''), by.get(PLAN) ?? []),
+      ...custom.map(([k, list]) => chip(k, list[0].group?.trim() || k.slice(1), list)),
+    ];
+  });
+  const prefKey = () => `modelProvider.${agent()}`;
+  /** The chip shown: the remembered one while it exists, else All (OpenCode) or the plan's own models. */
+  const providerFilter = () => {
+    const chips = providerChips();
+    if (!chips.length) return ALL;
+    const saved = uiPrefs()?.[prefKey()];
+    if (typeof saved === 'string' && chips.some((c) => c.key === saved)) return saved;
+    return agent() === 'OPENCODE' || !chips.some((c) => c.key === PLAN && c.count) ? ALL : PLAN;
+  };
+  const pickProvider = (key: string) => {
+    setUiPref(prefKey(), key);
+    moveCursor(0);
+  };
+
   const sections = createMemo<Section[]>(() => {
     const s0 = ms();
     if (!s0) return [];
     const q = query().trim().toLowerCase();
-    const models = q ? s0.models.filter((m) => `${m.displayName} ${m.baseName} ${m.id} ${m.description} ${m.group ?? ''}`.toLowerCase().includes(q)) : s0.models;
+    const filter = providerFilter();
+    const inChip = filter === ALL ? s0.models : s0.models.filter((m) => providerKey(s0.agent, m) === filter);
+    const models = q ? inChip.filter((m) => `${m.displayName} ${m.baseName} ${m.id} ${m.description} ${m.group ?? ''}`.toLowerCase().includes(q)) : inChip;
     const groups: ModelGroupView[] = s0.groups?.length ? [...s0.groups] : [];
     const byGroup = new Map<string | null, AiModel[]>();
     for (const m of models) {
@@ -124,9 +189,17 @@ export function ModelSheet() {
   /** Every row in order (keyboard moves through them). */
   const rows = createMemo(() => sections().flatMap((sec) => sec.fams.map((fam) => ({ fam, accent: sec.accent }))));
   const activeVariant = (f: Family) => f.variants.findIndex((v) => v.model.id === selectedId());
+  // the chat's thinking level ("High"): picking another model keeps it when that model has it (the app's currentLevel)
+  const currentLevel = () => {
+    const m = ms()?.models.find((x) => x.id === selectedId());
+    return (m?.levelKey || m?.tier || '').toLowerCase();
+  };
   const defaultVariant = (f: Family) => {
     const a = activeVariant(f);
     if (a >= 0) return a;
+    const lvl = currentLevel();
+    const same = lvl && f.variants.length > 1 ? f.variants.findIndex((v) => (v.model.levelKey || v.tier).toLowerCase() === lvl) : -1;
+    if (same >= 0) return same;
     const d = f.variants.findIndex((v) => v.model.isDefault);
     if (d >= 0) return d;
     const m = f.variants.findIndex((v) => tierRank(v.tier) === 2);
@@ -309,6 +382,29 @@ export function ModelSheet() {
                 </button>
               </Show>
             </div>
+            <Show when={providerChips().length}>
+              <div class="mp-providers" role="tablist" aria-label="Providers">
+                <For each={providerChips()}>
+                  {(c) => (
+                    <button
+                      class="mp-provider"
+                      classList={{ on: c.key === providerFilter() }}
+                      role="tab"
+                      aria-selected={c.key === providerFilter()}
+                      title={`${c.label}: ${c.count} model${c.count === 1 ? '' : 's'}${c.current ? " (has the chat's model)" : ''}`}
+                      ref={(el) => c.key === providerFilter() && requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }))}
+                      onClick={() => pickProvider(c.key)}
+                    >
+                      <Show when={c.current}>
+                        <span class="mp-provider-dot" />
+                      </Show>
+                      <span class="mp-provider-name">{c.label}</span>
+                      <span class="mp-provider-count">{c.count}</span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
           </Show>
 
           <div class="mp-list">
@@ -451,7 +547,7 @@ function Row(props: {
     <div
       ref={props.ref}
       class="mp-row"
-      classList={{ active: active(), cursor: props.cursor }}
+      classList={{ active: active(), cursor: props.cursor, 'many-tiers': props.family.variants.length > 3 }}
       style={{ '--row-accent': props.accent }}
       role="option"
       aria-selected={active()}
@@ -476,7 +572,11 @@ function Row(props: {
           <div class="mp-tiers" onClick={(e) => e.stopPropagation()}>
             <For each={props.family.variants}>
               {(v, i) => {
+                // Low / Medium / High as 1–3 of 3 bars; a family with more levels (Minimal … Max) fills one more per level
+                const many = () => props.family.variants.length > 3;
+                const bars = () => (many() ? props.family.variants.map((_, k) => k + 1) : [1, 2, 3]);
                 const level = () => {
+                  if (many()) return i() + 1;
                   const r = tierRank(v.tier);
                   return r >= 1 && r <= 3 ? r : 0;
                 };
@@ -489,7 +589,7 @@ function Row(props: {
                   >
                     <Show when={level()}>
                       <span class="mp-tier-bars">
-                        <For each={[1, 2, 3]}>{(b) => <span style={{ height: `${2 + b * 2.5}px`, opacity: b <= level() ? 1 : 0.3 }} />}</For>
+                        <For each={bars()}>{(b) => <span style={{ height: `${2 + (b * 7.5) / bars().length}px`, opacity: b <= level() ? 1 : 0.3 }} />}</For>
                       </span>
                     </Show>
                     {shortTier(v.tier || v.model.displayName)}
