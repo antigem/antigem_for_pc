@@ -138,11 +138,12 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   custom provider whose id equals a built-in one (`openrouter` → `openrouter-custom`), VS Code does not pass `--no-dsh`
   (nothing runs until dsh is used).
 
-- Same "Always" key gap in the APP (not changed, the user's call): `Policy.keyOf` keeps the command's first two words
-  and is checked before the outward test, so Always on `git status && git push` saves `Bash(git status)` and later
-  `git status; <anything>` runs unasked (`cd /x && git push` → `Bash(cd /x)`). The app passes the whole command, so
-  it has no first-line problem. VS Code's Jarvis (`jarvis/controller.ts` `commandOf`) still reads only the first
-  line for its risk rule (a `git push` after a heredoc is not "risky" there): not Teams, not changed.
+- Fixed 2026-12-06 (user: "yes"): the APP had both holes too: the bridge's attention feed clips a request's text to
+  its first line and the app's Teams policy judged that line, and `Policy.keyOf` kept the first two words. App commit
+  012e18bf on `standalone`: bridge attention items keep the whole text in `full`, the broker judges / shows it, exact
+  Always keys (TeamsPhase4Test 5 pass, Go test). Not phone-tested. VS Code's Jarvis read only a card's first line for
+  its risk rule: fixed here (checks in test-teams-safety). VS Code's `bin/` bridges predate the `full` field (VS Code's
+  Teams judges the chat card's own preview, so it does not need it).
 - `dev/test-claude.ts(64,41)` has a type error from before this work (TS2366); `tsc -p tsconfig.json` reports it. Not
   touched.
 - `dev/test-jarvis.ts` fails at "newChat answers jarvisNewChat" (`TypeError … reading 'text'`); it fails the same on

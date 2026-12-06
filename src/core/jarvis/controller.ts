@@ -25,7 +25,8 @@ const NUMBER_WORDS: Record<string, number> = { one: 1, first: 1, '1': 1, two: 2,
 export function bashRisk(cmd: string | null | undefined): Risk {
   const c = cmd ?? '';
   if (RISKY_BASH.test(c)) return 'RISKY';
-  if (READ_BASH.test(c) && !UNSAFE_IN_READ.test(c)) return 'READ';
+  // (a read is one line: "cat a" + a second line could run anything)
+  if (READ_BASH.test(c) && !UNSAFE_IN_READ.test(c) && !c.includes('\n')) return 'READ';
   return 'NORMAL';
 }
 
@@ -35,10 +36,18 @@ export function isJarvisTool(name: string): boolean {
   return n.startsWith('mcp__jarvis_mcp') || n.startsWith('mcp_jarvis_mcp') || n.startsWith('jarvis_mcp') || n.startsWith('jarvis_') || n.includes('mcp · jarvis_mcp');
 }
 
-/** The command an approval card shows ("$ npm test" → "npm test"). */
+/**
+ * The whole command an approval card runs ("$ npm test" → "npm test"), every line of it: Claude's commit has its
+ * `&& git push` after the message's lines. Claude's card ends with "# <description>" (claude/approvals.ts): not the
+ * command. OpenCode lists one "$ cmd" a line.
+ */
 function commandOf(a: ApprovalView): string {
-  const p = a.preview ?? '';
-  return p.startsWith('$ ') ? p.slice(2).split('\n')[0] : p.split('\n')[0];
+  const lines = (a.preview ?? '').split('\n');
+  if (lines.length > 1 && /^# /.test(lines[lines.length - 1])) lines.pop();
+  return lines
+    .map((l) => l.replace(/^\s*\$\s/, ''))
+    .join('\n')
+    .trim();
 }
 
 const base = (p: string | null | undefined) => (p ? baseName(p) : '');
@@ -51,7 +60,9 @@ export function describeApproval(a: ApprovalView): { tool: string; summary: stri
   switch (a.icon) {
     case 'terminal': {
       const cmd = commandOf(a);
-      return { tool: tool || 'Bash', summary: `run the command: ${cmd.slice(0, 140)}`, risk: bashRisk(cmd) };
+      // (the summary is one line; the risk is the whole command's)
+      const first = cmd.split('\n')[0];
+      return { tool: tool || 'Bash', summary: `run the command: ${first.slice(0, 140)}${first !== cmd ? ' …' : ''}`, risk: bashRisk(cmd) };
     }
     case 'edit':
       return { tool, summary: `edit ${base(a.target) || 'files'}`, risk: 'NORMAL' };

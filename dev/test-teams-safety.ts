@@ -17,6 +17,7 @@ import { TeamDms, type DmHostApi } from '../src/core/teams/dms';
 import { TeamBroker, approvalPayload } from '../src/core/teams/safety/broker';
 import { budgetExhausted, today } from '../src/core/teams/safety/budget';
 import { addBudgetNeed, answerNeed } from '../src/core/teams/safety/needs';
+import { describeApproval } from '../src/core/jarvis/controller';
 import { decide } from '../src/core/teams/safety/policy';
 import { TeamCore } from '../src/core/teams/TeamCore';
 
@@ -234,6 +235,13 @@ await test('policy: levels, outward at every level, risky, folders, team tools, 
   // a read is one line
   assert.equal(d('read', bash('cat a.txt\nnode run.js')).verdict, 'deny');
   assert.equal(d('read', bash('cat a.txt\n# Show it')).verdict, 'allow');
+  // Jarvis' view of the same cards (its own risk rules): the whole command, a one-line summary
+  assert.equal(describeApproval(commit).risk, 'RISKY');
+  assert.equal(describeApproval(commit).summary, `run the command: git add a.ts && git commit -m "$(cat <<'EOF' …`);
+  assert.equal(describeApproval(bash('ls\nrm x')).risk, 'RISKY');
+  assert.equal(describeApproval(bash('ls\nnode x.js')).risk, 'NORMAL');
+  assert.equal(describeApproval(bash('git status\n# Show the status')).risk, 'READ');
+  assert.equal(describeApproval(bash('git status\n# Show the status')).summary, 'run the command: git status');
 });
 
 // ------------------------------------------------------------------ the broker
