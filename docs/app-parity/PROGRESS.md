@@ -25,18 +25,22 @@ Phases 0–7 done (7a pets 5905ff4, 7b attention c504609, 7c picture pets 0009a5
 build for the user: `antigem-vscode-extension-linux-x64-0.2.1-app-parity-phase7.vsix` (their VS Code still runs the
 2026-11-22 build).
 
-**Phase 8.0 and 8.1 done and committed.** 8.0 = 86359e9 (Crew removal; the 14 kept files moved into
+**Phase 8.0, 8.1 and 8.1b done and committed.** 8.0 = 86359e9 (Crew removal; the 14 kept files moved into
 `src/core/teams/{engine,run,safety,store}/`, `locks.ts`, `usage.ts`) + d1cd8e9 (Teams core, JSON store, Teams page
-shell). 8.1 = members' DMs + team_mcp (the commit after d1cd8e9, see the log). Nothing uncommitted.
+shell). 8.1 = 1a7bc58 (members' DMs + team_mcp), 8.1b = 6d2c3e2 (fresh chats + Settings → Teams), then the live test.
+Nothing uncommitted.
 
 Teams checks (each: `npx esbuild dev/<t>.ts --bundle --platform=node --target=node20 --format=esm
---outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 6, `test-teams-mcp` 20, all pass.
+--outfile=dist/<t>.mjs && node dist/<t>.mjs`): `test-teams` 9, `test-teams-dm` 7, `test-teams-mcp` 20, all pass.
+**Live** (`dev/test-teams-live.ts`, cjs build, env `ANTIGEM_BRIDGE_PORT=1254 ANTIGEM_HUB_PORT=1255
+ANTIGEM_MCP_PORT=1256`; temp Teams folder, test bridge + test MCP host, chat deleted, bridge stopped,
+launched-binary.json restored): a talk-only Claude member on haiku answered "[Zed] Colleague: Linnea (Reviewer). Saved:
+the user likes green tea." — team_info + team_note called with no approval asked, the note went to YOU.md ("added by
+Zed", journaled), life line + session bookkeeping written. All 11 checks pass (2026-12-06, ~8 s of haiku).
 Mock UI: `?mock&empty&teams=page` (`&member=m_raj` opens a member's page; `?teams` alone seeds members without opening
 the page). Browser-checked (8.0 only): the People list and a member page. Not looked at in the browser: the member
-editor and everything of 8.1 (member strip, faces under the agent picker, drawer faces, ⋮ entries, Message): the user
-took over the automated Chrome tab, so the browser was left alone. Not live-tested with a real agent yet (a member DM
-on the test ports 1254/1255/1256 is the next live check: Claude member answers in persona, calls team_info /
-team_note, the life line appears).
+editor, Settings → Teams and everything of 8.1 (member strip, faces under the agent picker, drawer faces, ⋮ entries,
+Message): the user took over the automated Chrome tab, so the browser was left alone.
 
 Fixture checks: `npx esbuild dev/test-fixtures.ts --bundle --platform=node --target=node20
 --outfile=dist/test-fixtures.js --log-level=warning && node dist/test-fixtures.js` → "all checks passed · 23
@@ -48,7 +52,8 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. A live member DM on the test ports (Claude member, haiku): persona, team_info, team_note, life line, drawer face.
+1. A browser look at the 8.1 screens in the mock (member strip, faces row, drawer faces, ⋮ entries, Settings → Teams)
+   when the user's Chrome tab is free (ask first).
 2. Then 8.2–8.7 per 06-phases.md (8.2 groups and team chats: the app's chats/ChatRouter, ChatEngine, ChatTurns,
    ui/teams/TeamChatScreen, TeamPage, TeamChatMenu), then 9–10 (dsh in 9 with its Browser chip).
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`;
