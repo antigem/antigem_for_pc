@@ -1,10 +1,12 @@
 // Dev-only pets gallery (webview/pets-gallery.html, served by the Vite dev server; NOT imported by the app): every
 // code-drawn pet × its 4 palettes (+ Kitsu with 1 / 9 tails, Frost with / without the axe, Mochi with / without the
-// bell), each on its own canvas with its own PetSim + PetLoop, drawn with drawPet, to compare with the phone.
+// bell), each on its own canvas with its own PetSim + PetLoop, drawn with drawPet, to compare with the phone. The last
+// rows are picture pets (the mock's test packs, pets/pack/testPack.ts): Bloop in its original colours, its two looks
+// and a custom hue, and Puff (one smooth picture); the label under each shows its state / animation.
 //
 // URL options (all optional):
 //   only=kitsu,frost   groups whose id starts with one of these (gemmy kitsu9 kitsu1 frost frost-noaxe beep mochi
-//                      mochi-nobell cinder mist lotl)
+//                      mochi-nobell cinder mist lotl pack-bloop pack-puff)
 //   pal=0,2            only these palettes
 //   d=2                pet size (canvases grow with it; default 1)
 //   bg=#ffffff         canvas background
@@ -26,6 +28,10 @@ import { LotlArt } from '../kinds/lotl';
 import { MistArt } from '../kinds/mist';
 import { MochiArt } from '../kinds/mochi';
 import { DEFAULT_TUNING, NEVER_S, PetLoop, PetSim, type Mood } from '../sim';
+import { DEFAULT_PACK_LOOK } from '../kinds';
+import { decodePack } from '../pack/packs';
+import { SpritePetArt, WorkMode } from '../pack/spriteArt';
+import { BLOOP_COLORS, makeBloop, makePuff } from '../pack/testPack';
 
 const q = new URLSearchParams(location.search);
 const D = Number(q.get('d')) || 1;
@@ -84,6 +90,17 @@ const GROUPS: Group[] = [
   { id: 'lotl', label: 'Lotl', make: (d, p) => new LotlArt(d, p) },
 ];
 
+// picture pets: decoded once, then one art per cell ("palette" 0 original, 1–2 the pack's looks, 3 a custom hue)
+const bloopFiles = makeBloop('bloop', 'Bloop', BLOOP_COLORS);
+const puffFiles = makePuff();
+const bloop = await decodePack('bloop', 1, bloopFiles.packJson, bloopFiles.sheets);
+const puff = await decodePack('puff', 1, puffFiles.packJson, puffFiles.sheets);
+const packLookFor = (p: number) => ({ ...DEFAULT_PACK_LOOK, look: p < 3 ? p : 0, hue: p === 3 ? 90 : 0 });
+GROUPS.push(
+  { id: 'pack-bloop', label: 'Picture pet · Bloop (original, Mint, Night, hue 90°)', make: (d, p) => new SpritePetArt(d, bloop, packLookFor(p), WorkMode.FULL) },
+  { id: 'pack-puff', label: 'Picture pet · Puff (one smooth picture; hue 0 / 90 / 180 / −90°)', make: (d, p) => new SpritePetArt(d, puff, { ...DEFAULT_PACK_LOOK, hue: [0, 90, 180, -90][p] }, WorkMode.FULL) },
+);
+
 interface Cell {
   sim: PetSim;
   art: PetArt;
@@ -103,7 +120,8 @@ function draw(c: Cell) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawPet(c.ds, c.sim, c.art, true);
-  c.say.textContent = c.sim.speechVisible ? c.sim.speechText : '';
+  const st = c.art instanceof SpritePetArt ? c.art.debugState() : null;
+  c.say.textContent = c.sim.speechVisible ? c.sim.speechText : st ? `${st.state} · ${st.anim}` : '';
 }
 
 function makeCell(group: Group, palette: number, parent: HTMLElement): Cell {

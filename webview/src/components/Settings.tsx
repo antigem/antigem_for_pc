@@ -11,6 +11,7 @@ import {
   closeSettings,
   LOCAL_APPEARANCE,
   LOCAL_PETS,
+  LOCAL_PETSTORE,
   LOCAL_THEMES,
   popPage,
   pushPage,
@@ -31,7 +32,8 @@ import { agentAccent, alpha, stateColor } from '../util/format';
 import { ThemesPage, themeName } from './Themes';
 import { fontScale, groupAgentSteps, groupStepsMin, showMessageStats, showReplyCost } from '../theme';
 import { gemmyEnabled, petSettings } from './Pet';
-import { PetEditPage, petPageKind, PetsPage } from './PetsPage';
+import { PackEditPage, packPageId, PetEditPage, petPageKind, PetsPage } from './PetsPage';
+import { PetStorePage } from './PetStorePage';
 import { petDisplayName } from '../pets/kinds';
 import { T as PET_TEXTS } from '../pets/texts';
 import { renderState } from '../state/render';
@@ -155,6 +157,12 @@ function PageBody(props: { entry: StackEntry }) {
       </Match>
       <Match when={petPageKind(props.entry.id)} keyed>
         {(kind) => <PetEditPage kind={kind} />}
+      </Match>
+      <Match when={packPageId(props.entry.id)} keyed>
+        {(id) => <PackEditPage packId={id} />}
+      </Match>
+      <Match when={props.entry.id === LOCAL_PETSTORE}>
+        <PetStorePage />
       </Match>
       {/* a guide the host writes in Markdown (STEM & diagrams, EGM) */}
       <Match when={props.entry.id.startsWith(DOC_PAGE_PREFIX)}>

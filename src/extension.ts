@@ -18,6 +18,7 @@ import { CrewEngine } from './core/crew/engine';
 import { watchEditorForCrew } from './crewEvents';
 import { themeMcp } from './core/mcp/theme';
 import { setPresetEnv } from './core/mcp/presets';
+import { Pets } from './core/pets';
 import { JarvisEngine } from './core/jarvis/engine';
 import { jarvisMcp } from './core/jarvis/mcp';
 import { AgentMemory } from './core/memory/memory';
@@ -402,6 +403,12 @@ export function activate(context: vscode.ExtensionContext) {
       const r = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: false, title: o.title, filters: o.filters, openLabel: 'Choose' });
       return r?.[0]?.fsPath ?? null;
     },
+    saveBytes: async (name, data, filters) => {
+      const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(homeDir(), name)), filters });
+      if (!target) return null;
+      await vscode.workspace.fs.writeFile(target, data);
+      return target.fsPath;
+    },
     choose: async (m, options) => {
       const [first, ...rest] = m.split('\n');
       return vscode.window.showInformationMessage(first, { modal: true, detail: rest.join('\n') || undefined }, ...options);
@@ -512,6 +519,10 @@ export function activate(context: vscode.ExtensionContext) {
   host.attachNotes(notes);
   mcp.register(notesMcp(notes));
   mcp.register(themeMcp({ get: () => host!.getUiPrefs(), set: (p) => host!.patchUiPrefs(p), pictureDir: path.join(context.globalStorageUri.fsPath, 'theme_wallpapers') }));
+  // picture pets (~/.antigem/pets): Settings → Pets' packs, the Pet Store, and pet_mcp at /pet
+  const pets = new Pets();
+  host.attachPets(pets);
+  mcp.register(pets.mcp());
   // Jarvis (the command center): the engine runs its loops only in the process that serves the MCP port
   const jarvis = new JarvisEngine({ host: host.jarvisApi(), store: kv, log, bridge, mcp });
   host.attachJarvis(jarvis);

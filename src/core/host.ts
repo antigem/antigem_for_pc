@@ -29,6 +29,10 @@ import { egmAction, egmChange, egmGuide, egmPage, egmRootItem } from './egm/sett
 import { setupChatRequest, slashFolderOf } from './skills';
 import { checkpoints, CheckpointsHost, isCheckpointPage } from './checkpoints';
 import type { CrewEngine } from './crew/engine';
+import type { Pets } from './pets';
+import { decodePng } from './pets/codec/png';
+import type { Rgba } from './pets/codec/image';
+import { PackError } from '../../shared/petPack';
 
 /** What the embedding environment (VS Code or the dev server) provides. */
 const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp' };
@@ -83,6 +87,8 @@ export interface Platform {
   downloadUrl?(url: string, name: string): Promise<void>;
   /** File chooser (absolute path, or null when cancelled); `filters` = label → extensions. */
   pickFile?(opts: { title?: string; filters?: Record<string, string[]> }): Promise<string | null>;
+  /** Saves bytes with a save dialog (a pet pack's zip): the saved path, or null when cancelled. */
+  saveBytes?(suggestedName: string, data: Uint8Array, filters?: Record<string, string[]>): Promise<string | null>;
   /** A modal choice between buttons: the picked label, undefined when cancelled. */
   choose?(message: string, options: string[]): Promise<string | undefined>;
   /** A system notification (VS Code toast), optionally with one action button. */
@@ -325,6 +331,163 @@ export class AppHost {
   attachNotes(store: NotesStore) {
     this.notes = store;
     store.onChange((all) => this.broadcast({ type: 'notes', notes: all }));
+  }
+
+  // ------------------------------------------------------------------ picture pets (src/core/pets)
+
+  private pets: Pets | null = null;
+  /** Views showing the Pet Store: they get its state on every change. */
+  private petStoreViews = new Set<string>();
+  private petStoreTimer: NodeJS.Timeout | null = null;
+  /** SVG frames (pet_create) waiting for a view to draw them. */
+  private rasterWaits = new Map<string, { resolve: (img: Rgba) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+
+  /** Picture pets: the packs (Settings → Pets), the Pet Store, and what pet_mcp needs from the views. */
+  attachPets(p: Pets) {
+    this.pets = p;
+    p.bind({
+      prefs: () => this.getUiPrefs(),
+      patchPrefs: (patch) => this.patchUiPrefs(patch),
+      play: (what, ms) => {
+        if (!this.views.size) return false;
+        this.broadcast({ type: 'petPlay', what, ms });
+        return this.uiPrefs().gemmyEnabled !== false;
+      },
+      rasterize: (svg, width, height) => this.rasterize(svg, width, height),
+    });
+    p.packs.onChange((packs) => {
+      this.broadcast({ type: 'petPacks', packs });
+      this.postPetStore();
+    });
+    p.store.onChange(() => this.postPetStore());
+    // another VS Code window may serve pet_mcp: its packs show here too
+    p.packs.watch();
+  }
+
+  /** The Pet Store's state to the views that show it (download progress ticks are batched). */
+  private postPetStore() {
+    if (!this.pets || !this.petStoreViews.size || this.petStoreTimer) return;
+    this.petStoreTimer = setTimeout(() => {
+      this.petStoreTimer = null;
+      if (!this.pets) return;
+      const store = this.pets.store.view();
+      for (const id of this.petStoreViews) this.views.get(id)?.port.post({ type: 'petStore', store });
+    }, 120);
+  }
+
+  /** An open view draws [svg] at width × height (the first answer wins); no answer in 10 s is an error. */
+  private rasterize(svg: string, width: number, height: number): Promise<Rgba> {
+    if (!this.views.size) {
+      return Promise.reject(new PackError('frames', 'SVG frames are drawn by an open AntiGem view and none is open: open AntiGem, or send PNG frames or pixel text'));
+    }
+    const reqId = randomUUID();
+    return new Promise<Rgba>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.rasterWaits.delete(reqId);
+        reject(new PackError('frames', 'no AntiGem view drew the SVG frame within 10 s: open AntiGem, or send PNG frames or pixel text'));
+      }, 10_000);
+      this.rasterWaits.set(reqId, { resolve, reject, timer });
+      this.broadcast({ type: 'petRasterize', reqId, svg, width, height });
+    });
+  }
+
+  private rasterized(reqId: string, dataUrl: string | null, error?: string) {
+    const w = this.rasterWaits.get(reqId);
+    if (!w) return;
+    this.rasterWaits.delete(reqId);
+    clearTimeout(w.timer);
+    const m = dataUrl ? /^data:image\/png;base64,(.*)$/s.exec(dataUrl) : null;
+    if (!m) {
+      w.reject(new PackError('frames', `an SVG frame could not be drawn: ${error || 'the view sent no picture'}`));
+      return;
+    }
+    try {
+      w.resolve(decodePng(Buffer.from(m[1], 'base64'), { maxSide: 4096 }));
+    } catch (e) {
+      w.reject(new PackError('frames', `an SVG frame could not be drawn: ${e instanceof Error ? e.message : String(e)}`));
+    }
+  }
+
+  /** Settings → Pets: import a zip, export a pack, delete one. */
+  private async petPackAction(v: ViewState, action: 'import' | 'export' | 'delete', id?: string) {
+    const pets = this.pets;
+    if (!pets) throw new Error('Picture pets are not available here');
+    const explain = (e: unknown) => (e instanceof PackError ? `${e.code}: ${e.detail}` : e instanceof Error ? e.message : String(e));
+    if (action === 'import') {
+      if (!this.platform.pickFile) throw new Error('Importing a pack is not available here');
+      const file = await this.platform.pickFile({ title: 'Import a pet pack', filters: { 'Pet pack (.zip)': ['zip'] } });
+      if (!file) {
+        v.port.post({ type: 'petImported', id: null });
+        return;
+      }
+      try {
+        // the view shows the result (stats, notes, Use), as the app's dialog does
+        const r = await pets.packs.importZip(file);
+        v.port.post({ type: 'petImported', id: r.info.id });
+      } catch (e) {
+        v.port.post({ type: 'petImported', id: null });
+        this.toast(v, 'error', `Could not import the pack: ${explain(e)}`);
+      }
+      return;
+    }
+    const info = id ? pets.packs.info(id) : undefined;
+    if (!id || !info) throw new Error(`No pack "${id ?? ''}"`);
+    if (action === 'export') {
+      if (!this.platform.saveBytes) throw new Error('Exporting a pack is not available here');
+      const saved = await this.platform.saveBytes(`${id}.zip`, pets.packs.exportZip(id), { 'Pet pack (.zip)': ['zip'] });
+      if (saved) this.toast(v, 'info', `Saved ${baseName(saved)}`);
+      return;
+    }
+    if (!(await this.platform.confirm(`Delete ${info.name}? It is removed from this computer. A zip you exported stays.`, 'Delete'))) return;
+    await pets.deletePack(id);
+  }
+
+  /** The Pet Store page. */
+  private async petStoreAction(v: ViewState, action: 'open' | 'close' | 'refresh' | 'install' | 'addSource' | 'removeSource', key?: string, link?: string) {
+    const pets = this.pets;
+    if (!pets) throw new Error('The Pet Store is not available here');
+    const store = pets.store;
+    const send = () => v.port.post({ type: 'petStore', store: store.view() });
+    switch (action) {
+      case 'open':
+        this.petStoreViews.add(v.id);
+        send();
+        // the app reads the lists each time the store opens; a quick reopen uses the last ones
+        if (store.age() > 2 * 60_000) await store.refresh();
+        return;
+      case 'close':
+        this.petStoreViews.delete(v.id);
+        return;
+      case 'refresh':
+        await store.refresh();
+        send();
+        return;
+      case 'install': {
+        const e = store.all().find((x) => `${x.source.key}#${x.id}` === key);
+        if (!e) throw new Error('That pet is not in the store lists any more: refresh and try again');
+        try {
+          const r = await store.install(e, pets.tmpDir);
+          this.toast(v, 'info', `${r.info.name} is ready`);
+        } catch (x) {
+          this.toast(v, 'error', `Could not get it: ${x instanceof PackError ? `${x.code}: ${x.detail}` : x instanceof Error ? x.message : String(x)}`);
+        }
+        return;
+      }
+      case 'addSource':
+        try {
+          await store.addSource(link ?? '');
+          send();
+        } catch (x) {
+          // the add dialog shows the reason it finds under the link it sent
+          const view = store.view();
+          v.port.post({ type: 'petStore', store: { ...view, errors: { ...view.errors, [(link ?? '').trim()]: x instanceof Error ? x.message : String(x) } } });
+        }
+        return;
+      case 'removeSource':
+        if (key) store.removeSource(key);
+        send();
+        return;
+    }
   }
 
   // ------------------------------------------------------------------ Jarvis (src/core/jarvis): hooks both ways
@@ -961,6 +1124,7 @@ export class AppHost {
     this.groups?.forgetView(id);
     this.crew?.forgetView(id);
     this.checkpoints.forgetView(id);
+    this.petStoreViews.delete(id);
   }
 
   /** Conversation shown by a view (for "Open in editor"). */
@@ -1092,7 +1256,8 @@ export class AppHost {
   async handle(viewId: string, msg: ViewToHost) {
     const v = this.views.get(viewId);
     if (!v) return;
-    if (msg.type !== 'ready') this.lastActive = viewId;
+    // (a view drawing an SVG frame or loading a pack's pictures is not the user acting there)
+    if (msg.type !== 'ready' && msg.type !== 'petRasterized' && msg.type !== 'petPackFiles') this.lastActive = viewId;
     const isSetting = msg.type === 'settingChange' || msg.type === 'settingAction';
     const done = (ok: boolean, error: string | null) => {
       if (!isSetting) return;
@@ -1124,6 +1289,7 @@ export class AppHost {
       case 'ready': {
         this.sendInit(v);
         if (this.attention) v.port.post({ type: 'attention', chats: this.attention.chats() });
+        if (this.pets) v.port.post({ type: 'petPacks', packs: this.pets.packs.packs() });
         // a reloaded webview (hidden editor tab shown again) gets back what it showed
         const target = v.conversationId ?? v.port.initialConversationId ?? null;
         if (target) this.show(v, target, v.conversationId ? v.agent : (this.agentOf(target) ?? v.agent));
@@ -1189,6 +1355,27 @@ export class AppHost {
         } catch (e) {
           this.toast(v, 'error', e instanceof Error ? e.message : String(e));
         }
+        return;
+      case 'petPackFiles': {
+        const pets = this.pets;
+        try {
+          if (!pets) throw new Error('Picture pets are not available here');
+          const f = pets.packs.files(msg.id);
+          v.port.post({ type: 'petPackFiles', id: msg.id, version: f.version, packJson: f.packJson, sheets: f.sheets, error: null });
+        } catch (e) {
+          const error = e instanceof PackError ? `${e.code}: ${e.detail}` : e instanceof Error ? e.message : String(e);
+          v.port.post({ type: 'petPackFiles', id: msg.id, version: 0, packJson: '', sheets: {}, error });
+        }
+        return;
+      }
+      case 'petPackAction':
+        await this.petPackAction(v, msg.action, msg.id);
+        return;
+      case 'petStore':
+        await this.petStoreAction(v, msg.action, msg.key, msg.link);
+        return;
+      case 'petRasterized':
+        this.rasterized(msg.reqId, msg.dataUrl, msg.error);
         return;
       case 'attentionStop':
         this.notifier.stopped(msg.chatId);
@@ -1716,6 +1903,10 @@ export class AppHost {
     this.plugins?.dispose();
     this.checkpoints.dispose();
     this.memory?.dispose();
+    this.pets?.dispose();
+    if (this.petStoreTimer) clearTimeout(this.petStoreTimer);
+    for (const w of this.rasterWaits.values()) clearTimeout(w.timer);
+    this.rasterWaits.clear();
     this.unsubs.forEach((u) => u());
     for (const b of Object.values(this.backends)) b?.dispose();
   }

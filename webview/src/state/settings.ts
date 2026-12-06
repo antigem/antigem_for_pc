@@ -12,6 +12,9 @@ export const LOCAL_APPEARANCE = 'local:appearance';
 /** Settings → Pets (the gallery and how the pet behaves) and one pet's own page (`local:pet:<kind>`). */
 export const LOCAL_PETS = 'local:pets';
 export const LOCAL_PET_PREFIX = 'local:pet:';
+/** A picture pet's own page (`local:pack:<id>`) and the Pet Store. */
+export const LOCAL_PACK_PREFIX = 'local:pack:';
+export const LOCAL_PETSTORE = 'local:petstore';
 
 export interface StackEntry {
   id: string;

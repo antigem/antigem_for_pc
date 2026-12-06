@@ -1285,7 +1285,9 @@ export type HostToView =
   /** The Pet Store page's state (after petStore {open | refresh | install…}, and on each change while open). */
   | { type: 'petStore'; store: PetStoreView }
   /** pet_create needs an SVG frame drawn: the view draws `svg` at width × height and answers petRasterized. */
-  | { type: 'petRasterize'; reqId: string; svg: string; width: number; height: number };
+  | { type: 'petRasterize'; reqId: string; svg: string; width: number; height: number }
+  /** Answer to petPackAction import: the pack it made (its result dialog), or null (cancelled, or failed: a toast says why). */
+  | { type: 'petImported'; id: string | null };
 
 /**
  * One thing a chat waits for (the app's AttentionHub.Item): an approval, a question or a plan review. `options`: a

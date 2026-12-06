@@ -271,3 +271,405 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ---------------------------------------------------------------------------------------------- picture pets */
+
+/* StoreBanner: the Pet Store's door above the gallery */
+.pets-store-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 18%, var(--card)), var(--card));
+  color: var(--on-surface);
+  text-align: left;
+  cursor: pointer;
+}
+.pets-store-banner-emoji {
+  font-size: calc(26 * var(--sp));
+  line-height: 1;
+}
+.pets-store-banner-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pets-store-banner-title {
+  font-size: calc(15 * var(--sp));
+  font-weight: 600;
+}
+.pets-store-banner-open {
+  font-size: calc(13 * var(--sp));
+  font-weight: 600;
+  color: var(--primary);
+}
+
+/* the packs' cards (as the drawn pets'), then Import / Make with AI */
+.pets-grid.pets-packs {
+  margin-bottom: 10px;
+}
+.pet-card.pack-card {
+  cursor: pointer;
+}
+.pets-pack-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pets-pack-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent);
+  background: var(--card);
+  color: var(--on-surface);
+  text-align: center;
+  cursor: pointer;
+}
+.pets-pack-action:hover {
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+}
+.pets-pack-action-emoji {
+  font-size: calc(24 * var(--sp));
+  line-height: 1.2;
+}
+.pets-pack-action-title {
+  margin-top: 4px;
+  font-size: calc(13.5 * var(--sp));
+  font-weight: 600;
+}
+.pets-pack-action-sub {
+  font-size: calc(11.5 * var(--sp));
+  line-height: calc(15 * var(--sp));
+  color: var(--on-surface-variant);
+}
+.pets-import-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: calc(13 * var(--sp));
+}
+.pets-import-notes {
+  margin-top: 8px;
+  font-weight: 600;
+}
+.pets-work-sub {
+  margin: -4px 0 4px;
+}
+
+/* Make a pet with AI */
+.pets-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pets-ai-label {
+  font-size: calc(13 * var(--sp));
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.pets-ai textarea {
+  min-height: 64px;
+}
+.pets-ai-mcp {
+  margin-top: 4px;
+}
+
+/* a picture pet's page */
+.pets-missing {
+  padding: 48px 24px;
+  text-align: center;
+  color: var(--on-surface-variant);
+  font-size: calc(13 * var(--sp));
+}
+.settings-card.pets-pack-info {
+  margin-top: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+.pets-pack-name {
+  font-size: calc(16 * var(--sp));
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.pets-pack-about {
+  margin: 6px 0 2px;
+  font-size: calc(13 * var(--sp));
+  line-height: calc(18 * var(--sp));
+  color: var(--on-surface);
+}
+.pets-pack-stats {
+  margin-top: 6px;
+}
+.text-btn.pets-link {
+  height: auto;
+  padding: 4px 0;
+  border-radius: 6px;
+  font-size: calc(12.5 * var(--sp));
+}
+.settings-card.pets-pack-colors {
+  margin-top: 8px;
+}
+.pets-pack-colors .text-btn {
+  margin-left: -12px;
+}
+.pets-state-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: calc(13 * var(--sp));
+  color: var(--on-surface);
+}
+.pets-state-row span:first-child {
+  flex: 1;
+}
+.pets-state-row span:last-child {
+  font-size: calc(12 * var(--sp));
+  color: var(--on-surface-variant);
+}
+.pets-state-row span.own {
+  color: var(--primary);
+}
+.pets-pack-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+.outlined-btn.danger,
+.text-btn.danger {
+  color: var(--danger);
+}
+
+/* ---------------------------------------------------------------------------------------------- the Pet Store */
+
+/* sources and tabs stay at the top while the pets scroll */
+.petstore-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--background);
+}
+.petstore-sources {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.petstore-source {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.petstore-source-x {
+  margin-left: -2px;
+  padding: 2px 6px;
+  border-radius: 10px;
+  font-size: calc(12 * var(--sp));
+  color: var(--on-surface-variant);
+}
+.petstore-source-x:hover {
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+}
+.petstore-sources .text-btn {
+  flex-shrink: 0;
+  height: 32px;
+  font-size: calc(13 * var(--sp));
+}
+.petstore-tabs {
+  display: flex;
+  border-bottom: 1px solid color-mix(in srgb, var(--on-surface) 10%, transparent);
+}
+.petstore-tab {
+  flex: 1;
+  height: 44px;
+  padding: 0 8px;
+  font-size: calc(13.5 * var(--sp));
+  font-weight: 500;
+  color: var(--on-surface-variant);
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+.petstore-tab.on {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+.settings-content.petstore-body {
+  gap: 10px;
+}
+.petstore-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.petstore-status .hint {
+  flex: 1;
+  font-size: calc(12.5 * var(--sp));
+  line-height: calc(17 * var(--sp));
+}
+.petstore-spinner {
+  width: 18px;
+  height: 18px;
+  margin: 0 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--primary) 25%, transparent);
+  border-top-color: var(--primary);
+  animation: spin 0.8s linear infinite;
+}
+.petstore-spinner.small {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+}
+.petstore-repo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px 8px 12px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.petstore-repo-emoji {
+  font-size: calc(22 * var(--sp));
+}
+.petstore-repo-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.petstore-repo-title {
+  font-size: calc(13.5 * var(--sp));
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.petstore-repo .text-btn,
+.petstore-status .text-btn {
+  flex-shrink: 0;
+  height: 34px;
+  font-size: calc(13 * var(--sp));
+}
+.petstore-error {
+  font-size: calc(12 * var(--sp));
+  line-height: calc(16 * var(--sp));
+  color: var(--warning);
+}
+.petstore-empty {
+  padding: 24px 0 8px;
+  text-align: center;
+  font-size: calc(13 * var(--sp));
+  color: var(--on-surface-variant);
+}
+.pet-card.petstore-card {
+  cursor: pointer;
+  overflow: hidden;
+}
+.petstore-pic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  background: linear-gradient(color-mix(in srgb, var(--primary) 14%, transparent), color-mix(in srgb, var(--primary) 3%, transparent));
+}
+.petstore-pic img {
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 16px);
+  object-fit: contain;
+}
+.petstore-pic img.pixel {
+  image-rendering: pixelated;
+}
+.petstore-pic-emoji {
+  font-size: calc(40 * var(--sp));
+}
+.petstore-card-pic {
+  height: 116px;
+  margin-bottom: 6px;
+}
+.petstore-detail-pic {
+  height: 170px;
+  border-radius: 16px;
+}
+.petstore-btn {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  margin: 8px 10px 0;
+}
+.petstore-btn .filled-btn,
+.petstore-btn .outlined-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: calc(12.5 * var(--sp));
+}
+.petstore-btn .pet-card-inuse {
+  margin-top: 0;
+  height: 34px;
+  text-align: center;
+}
+.petstore-progress {
+  height: 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  font-size: calc(11.5 * var(--sp));
+  color: var(--on-surface-variant);
+}
+.petstore-bar {
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.petstore-bar > div {
+  height: 100%;
+  background: var(--primary);
+  transition: width 200ms linear;
+}
+.petstore-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.petstore-detail-about {
+  margin: 10px 0 6px;
+  font-size: calc(13 * var(--sp));
+  line-height: calc(18 * var(--sp));
+  color: var(--on-surface);
+}
+.petstore-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: calc(12 * var(--sp));
+  color: var(--primary);
+}
+.petstore-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.petstore-add .outlined-field.error {
+  border-color: var(--danger);
+}

@@ -1,7 +1,10 @@
 // Every pet, its looks and the user's Settings → Pets choices: port of the app's ui/components/pet/PetKinds.kt
 // (PetKind, PetLook, PetPower, PetSettings with the same JSON as the phone's pet_settings_json, createPetArt, PetLines,
-// the menu labels). Texts are the app's English ones (texts.ts, generated from en.json).
+// the menu labels) and the picture-pet parts of it (PackLook, createArtFor / createPackArt, packLines). Texts are the
+// app's English ones (texts.ts, generated from en.json).
 import type { PetArt } from './art';
+import { SpritePetArt } from './pack/spriteArt';
+import { loadedPack, packInfo, requestPack } from './pack/packs';
 import { NEVER_S, type PetTuning } from './sim';
 import { T, fmt } from './texts';
 import { GemmyArt } from './kinds/gemmy';
@@ -160,8 +163,51 @@ export const withLook = (s: PetSettings, k: PetKindId, l: PetLook): PetSettings 
 export const petPower = (s: PetSettings): PetPowerId | null =>
   (Object.keys(PET_POWER) as PetPowerId[]).find((p) => PET_POWER[p].restAfter === s.restAfterS && PET_POWER[p].idleFps === s.idleFps && PET_POWER[p].moveFps === s.moveFps) ?? null;
 export const withPower = (s: PetSettings, p: PetPowerId): PetSettings => ({ ...s, restAfterS: PET_POWER[p].restAfter, idleFps: PET_POWER[p].idleFps, moveFps: PET_POWER[p].moveFps });
-/** The pet's name as shown (nickname or the pet's own). */
-export const petDisplayName = (s: PetSettings) => lookName(petLook(s), kindOf(s.kind));
+/** The pet's name as shown (nickname, the pack's name, or the pet's own). */
+export const petDisplayName = (s: PetSettings) =>
+  s.kind === 'pack' ? packLook(s).nickname.trim() || packInfo(s.packId)?.name || P.packs.kindName : lookName(petLook(s), kindOf(s.kind));
+
+/** The user's choices for one picture pet (Settings → Pets → its page): the phone's PackLook. */
+export interface PackLook {
+  /** 0 = the pictures as they are, 1… = the pack's own looks. */
+  look: number;
+  /** Extra colour on top: hue turn (degrees), saturation (×), brightness (−0.5…0.5). */
+  hue: number;
+  sat: number;
+  bright: number;
+  /** Animation speed (×). */
+  speed: number;
+  /** Faces the other way. */
+  mirror: boolean;
+  /** Body size on top of the pet size (×). */
+  size: number;
+  nickname: string;
+}
+export const DEFAULT_PACK_LOOK: PackLook = { look: 0, hue: 0, sat: 1, bright: 0, speed: 1, mirror: false, size: 1, nickname: '' };
+export const packLookCustomColor = (l: PackLook) => l.hue !== 0 || l.sat !== 1 || l.bright !== 0;
+
+/** Picture pet [id]'s look, read from packLooks as the phone writes it ({l, h, s, b, sp, m, z, n}). */
+export function packLook(s: PetSettings, id: string = s.packId): PackLook {
+  const l = s.packLooks[id] as Record<string, unknown> | undefined;
+  if (!l || typeof l !== 'object') return DEFAULT_PACK_LOOK;
+  return {
+    look: int(l.l, 0, 0, 8),
+    hue: num(l.h, 0, -180, 180),
+    sat: num(l.s, 1, 0, 2),
+    bright: num(l.b, 0, -0.5, 0.5),
+    speed: num(l.sp, 1, 0.25, 3),
+    mirror: bool(l.m, false),
+    size: num(l.z, 1, 0.5, 2),
+    nickname: String(l.n ?? '').slice(0, 24),
+  };
+}
+export const withPackLook = (s: PetSettings, id: string, l: PackLook): PetSettings => ({
+  ...s,
+  packLooks: { ...s.packLooks, [id]: { l: l.look, h: l.hue, s: l.sat, b: l.bright, sp: l.speed, m: l.mirror, z: l.size, n: l.nickname } },
+});
+/** Shows the picture pet [id]. */
+export const withPack = (s: PetSettings, id: string): PetSettings => ({ ...s, kind: 'pack', packId: id });
+export const usesPack = (s: PetSettings) => s.kind === 'pack' && !!s.packId;
 
 export function petTuning(s: PetSettings): PetTuning {
   return {
@@ -274,15 +320,35 @@ export function createPetArt(k: PetKindId, look: PetLook, d: number): PetArt {
     case 'lotl':
       return new LotlArt(d, p);
     default:
-      return new GemmyArt(d, p); // gemmy, and a picture pet until packs come (Phase 7c)
+      return new GemmyArt(d, p); // gemmy (a picture pet needs its pack: see createArtFor)
   }
 }
 
-/** The art for the pet in [s]. */
-export const createArtFor = (s: PetSettings, d: number): PetArt => createPetArt(s.kind, petLook(s), d);
+/**
+ * The art for the pet in [s]: a picture pet from its pack, or a code-drawn one. A pack that is missing (deleted) or
+ * still loading shows Gemmy meanwhile; the pets rebuild when it is ready (packsVersion).
+ */
+export function createArtFor(s: PetSettings, d: number): PetArt {
+  if (s.kind === 'pack') return createPackArt(s.packId, packLook(s), s.workAnim, d) ?? new GemmyArt(d, 0);
+  return createPetArt(s.kind, petLook(s), d);
+}
 
-/** What the pet in [s] says. */
-export const linesFor = (s: PetSettings): PetLines => new PetLines(kindOf(s.kind), petDisplayName(s), lookOption(petLook(s), kindOf(s.kind)) === 0);
+/** Picture pet [packId] in [look], or null while it is not ready (it is asked for). */
+export function createPackArt(packId: string, look: PackLook, workAnim: number, d: number): PetArt | null {
+  const lp = loadedPack(packId);
+  if (lp) return new SpritePetArt(d, lp, look, workAnim);
+  requestPack(packId);
+  return null;
+}
+
+/** What the pet in [s] says (a picture pet: its pack's lines, AntiGem's own where it has none). */
+export const linesFor = (s: PetSettings): PetLines =>
+  s.kind === 'pack' ? packLines(s.packId, petDisplayName(s)) : new PetLines(kindOf(s.kind), petDisplayName(s), lookOption(petLook(s), kindOf(s.kind)) === 0);
+
+export function packLines(packId: string, name: string): PetLines {
+  const ext = loadedPack(packId)?.manifest.ext;
+  return new PetLines(PET_KINDS.pack, name, true, ext?.lines ?? {}, ext?.emoji ?? PET_KINDS.pack.emoji, ext?.specialLine ?? '');
+}
 
 /** The menu's signature-move and treat chips. */
 export interface PetMenuLabels {
@@ -291,6 +357,10 @@ export interface PetMenuLabels {
   treatEmoji: string;
 }
 export function menuLabelsFor(s: PetSettings): PetMenuLabels {
+  if (s.kind === 'pack') {
+    const ext = loadedPack(s.packId)?.manifest.ext;
+    return { specialEmoji: ext?.specialEmoji ?? PET_KINDS.pack.specialEmoji, specialLabel: ext?.specialName || P.packs.special, treatEmoji: ext?.treat ?? PET_KINDS.pack.treatEmoji };
+  }
   const k = kindOf(s.kind);
   return { specialEmoji: k.specialEmoji, specialLabel: specialLabel(k, petLook(s)), treatEmoji: k.treatEmoji };
 }

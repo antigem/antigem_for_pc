@@ -30,8 +30,10 @@ import type {
   ViewToHost,
   WorkspaceFolder,
   AttentionChatView,
+  PetStoreView,
 } from '@shared/protocol';
 import { host } from '../host';
+import { receivePackFiles, setPetPacks } from '../pets/pack/packs';
 import { patchUiPrefs, setThemeSurface, setUiPrefsSignal, uiPrefs } from '../theme';
 import { jarvisDraft, setJarvisDraft } from './jarvis';
 import { fileLinkToPath } from '../util/paths';
@@ -183,6 +185,17 @@ export const [chipDetails, setChipDetails] = createSignal<ChipDetailsView | null
 
 /** What every chat needs the user for (the host's attention feed): the pet's badge, reactions and glance. */
 export const [attentionChats, setAttentionChats] = createSignal<AttentionChatView[]>([]);
+
+/** pet_play: a state, reaction, move or animation for the floating pet to show (each message a new value). */
+export const [petPlayCmd, setPetPlayCmd] = createSignal<{ what: string; ms: number } | null>(null, { equals: false });
+/** The Pet Store page's lists (the last the host sent). */
+export const [petStoreView, setPetStoreView] = createSignal<PetStoreView | null>(null);
+/** pet_create wants an SVG frame drawn (Pet.tsx answers petRasterized). */
+export const [petRasterizeReq, setPetRasterizeReq] = createSignal<{ reqId: string; svg: string; width: number; height: number } | null>(null, {
+  equals: false,
+});
+/** The answer to Import: the pack it made, or null (cancelled or failed); each answer a new value. */
+export const [petImported, setPetImported] = createSignal<{ id: string | null } | null>(null, { equals: false });
 
 export const send = (msg: ViewToHost) => host.send(msg);
 
@@ -386,6 +399,24 @@ function onHostMessage(msg: HostToView) {
       break;
     case 'attention':
       setAttentionChats(msg.chats);
+      break;
+    case 'petPacks':
+      setPetPacks(msg.packs);
+      break;
+    case 'petPackFiles':
+      void receivePackFiles(msg);
+      break;
+    case 'petPlay':
+      setPetPlayCmd({ what: msg.what, ms: msg.ms });
+      break;
+    case 'petStore':
+      setPetStoreView(msg.store);
+      break;
+    case 'petRasterize':
+      setPetRasterizeReq({ reqId: msg.reqId, svg: msg.svg, width: msg.width, height: msg.height });
+      break;
+    case 'petImported':
+      setPetImported({ id: msg.id });
       break;
   }
 }

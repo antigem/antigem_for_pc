@@ -11,6 +11,8 @@ const src = process.env.ANTIGEM_EN_JSON ?? here('../../app/src/main/assets/i18n/
 const out = here('../webview/src/pets/texts.ts');
 
 const strings = JSON.parse(readFileSync(src, 'utf8')).strings;
+/** The app's words are about a phone; here it is a computer ("on this phone" → "on this computer"). */
+const forPc = (t) => t.replace(/\b(this|your|the) phone\b/g, (_, w) => `${w === 'the' ? 'this' : w} computer`);
 const tree = {};
 for (const [key, value] of Object.entries(strings)) {
   let path;
@@ -20,7 +22,7 @@ for (const [key, value] of Object.entries(strings)) {
   else continue;
   let node = tree;
   for (const part of path.slice(0, -1)) node = node[part] ??= {};
-  node[path.at(-1)] = value;
+  node[path.at(-1)] = typeof value === 'string' ? forPc(value) : value;
 }
 
 const body = JSON.stringify(tree, null, 2);

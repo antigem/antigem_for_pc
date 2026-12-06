@@ -1,6 +1,7 @@
 // The floating pet (Gemmy and friends, Settings → Pets): port of the app's ui/components/FloatingMascot.kt (PetOverlay,
 // FloatingPet, the speech bubble, the long-press menu, PetPreview + its controller) and ui/onboarding/GemmyIntroDialog.kt.
-// The simulation is pets/sim.ts, the drawing pets/artDraw.ts + one file per pet in pets/kinds/.
+// The simulation is pets/sim.ts, the drawing pets/artDraw.ts + one file per pet in pets/kinds/; picture pets (pet
+// packs) are pets/pack/ (SpritePetArt on the same PetSim brain).
 //
 // PetLayer is mounted once at the app root and floats over every screen of the view, like the app's overlay in
 // MainActivity. The pet shows once the one-time "Meet Gemmy" intro was answered and while it is on in Settings → Pets:
@@ -12,7 +13,7 @@ import { Portal } from 'solid-js/web';
 import { host } from '../host';
 import { uiPrefs } from '../theme';
 import { closeSettings, LOCAL_PETS, openSettings, setUiPref } from '../state/settings';
-import { awaitingReply, firstRun, openConversation, state } from '../state/store';
+import { awaitingReply, firstRun, openConversation, petPlayCmd, petRasterizeReq, state } from '../state/store';
 import { bestChatToOpen, glanceChats, PetGlanceCard, titledChats } from './PetGlance';
 import { MAX_PARTICLES, PetLoop, PetSim, type PetTuning } from '../pets/sim';
 import type { PetArt } from '../pets/art';
@@ -20,21 +21,29 @@ import { drawPet } from '../pets/artDraw';
 import { DrawScope } from '../pets/draw';
 import {
   createArtFor,
+  createPackArt,
   createPetArt,
   DEFAULT_LOOK,
+  DEFAULT_PACK_LOOK,
   linesFor,
   menuLabelsFor,
+  packLines,
+  packLook,
   PetLines,
+  petDisplayName,
   petSettingsFromJson,
   petSettingsToJson,
   petTuning,
   PET_KINDS,
   lookOption,
   lookName,
+  type PackLook,
   type PetKindId,
   type PetLook,
   type PetSettings,
 } from '../pets/kinds';
+import { loadedPack, packInfo, packsVersion } from '../pets/pack/packs';
+import { SpritePetArt } from '../pets/pack/spriteArt';
 import { fmt, T } from '../pets/texts';
 import { nextFrame } from '../ui/primitives';
 import { MSwitch } from './Settings';
@@ -131,6 +140,9 @@ export function PetLayer() {
   // the chat on screen is running (isCurrentChatActivelyRunning; a prompt just sent counts, like agy's optimistic send)
   const working = () => state.chat.isStreaming || awaitingReply();
 
+  // pet_create: the host has no canvas, so a view draws the SVG frames it makes (whether a pet shows or not)
+  createEffect(on(petRasterizeReq, (r) => r && void rasterizeSvg(r), { defer: true }));
+
   return (
     <>
       <Show when={ready() && gemmyEnabled() && gemmyIntroSeen() && !hidden()}>
@@ -160,12 +172,14 @@ export function PetLayer() {
  * Where the pet and its particles were painted, in view px (the canvas covers the whole view: only this part is
  * cleared next frame). Generous around the body: ears, tails, axe, wings and effects reach past it.
  */
-function petBounds(s: PetSim, out: { x0: number; y0: number; x1: number; y1: number }) {
+function petBounds(s: PetSim, a: PetArt, out: { x0: number; y0: number; x1: number; y1: number }) {
   const r = s.r;
-  out.x0 = s.x - r * 3.2;
-  out.x1 = s.x + r * 3.2;
-  out.y0 = s.y + s.hop - r * 3.6;
-  out.y1 = s.y + Math.max(0, s.hop) + r * 2.2;
+  // a picture pet reaches as far as its biggest picture (a thought cloud, a laptop), turned any way
+  const e = a instanceof SpritePetArt ? Math.max(a.reach, r * 3.6) : 0;
+  out.x0 = s.x - Math.max(r * 3.2, e);
+  out.x1 = s.x + Math.max(r * 3.2, e);
+  out.y0 = s.y + s.hop - Math.max(r * 3.6, e);
+  out.y1 = s.y + Math.max(0, s.hop) + Math.max(r * 2.2, e);
   for (let i = 0; i < MAX_PARTICLES; i++) {
     if (s.pLife[i] <= 0) continue;
     const e = s.pSize[i] * 2.5;
@@ -213,6 +227,8 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
   const size = () => settingsNow().size;
   const artKey = () => {
     const s = settingsNow();
+    // a picture pet: rebuilt when its pack is ready or replaced (packsVersion), or its look or work mode change
+    if (s.kind === 'pack') return `pack|${s.packId}|${loadedPack(s.packId)?.version ?? -1}|${JSON.stringify(packLook(s))}|${s.workAnim}|${s.size}`;
     const look = s.looks[s.kind] ?? DEFAULT_LOOK;
     return `${s.kind}|${look.palette}|${lookOption(look, PET_KINDS[s.kind])}|${s.size}`;
   };
@@ -224,10 +240,16 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
       artKey,
       () => {
         const s = settingsNow();
+        const waited = s.kind === 'pack' && !(art instanceof SpritePetArt);
         sim.d = s.size;
         art = createArtFor(s, s.size);
         sim.art = art;
         if (sim.x >= 0) sim.place(sim.x, sim.y); // a bigger pet keeps clear of the edges
+        // the picture pet came in while Gemmy stood in for it and said hello: hello again, in the pet's own words
+        if (waited && art instanceof SpritePetArt && sim.speechVisible && sim.time < 4) {
+          sim.lines = linesFor(s);
+          sim.say(sim.lines.hello(), 2);
+        }
         sim.poke(); // redraw now in the new look
       },
       { defer: true },
@@ -235,15 +257,18 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
   );
   createEffect(
     on(
-      settingsNow,
-      (s) => {
+      [settingsNow, packsVersion],
+      ([s]) => {
         sim.tuning = petTuning(s);
-        sim.lines = linesFor(s);
+        sim.lines = linesFor(s); // a picture pet's lines come from its pack
         sim.poke();
       },
       { defer: true },
     ),
   );
+
+  // pet_play: the pet shows a state, reaction, move or animation for a while
+  createEffect(on(petPlayCmd, (c) => c && sim.remote(c.what, Math.min(60_000, Math.max(300, c.ms))), { defer: true }));
 
   let ctx: CanvasRenderingContext2D | null = null;
   let dpr = 1;
@@ -255,13 +280,16 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
   let menuH = 0;
   let hideTimer: number | undefined;
   let placed = false;
+  const hit = [0, 0, 0, 0];
 
   /** Centers a popup above the head, kept in the view; drops below it when there is no room above (anchorAboveHead). */
   const PAD = 6;
   const anchor = (el: HTMLElement, w: number, h: number) => {
     const px = Math.round(Math.min(Math.max(sim.x - w / 2, PAD), Math.max(PAD, sim.boundsW - w - PAD)));
     let px2 = px;
-    let py = Math.round(sim.y - sim.r * 1.8 - h);
+    // a picture pet's head may be far above the body center (a big pack, a bigger size)
+    const top = art instanceof SpritePetArt ? Math.min(-sim.r * 1.8, (art.face.headTop - 0.8) * sim.r) : -sim.r * 1.8;
+    let py = Math.round(sim.y + top - h);
     if (py < PAD) py = Math.round(sim.y + sim.r * 1.45);
     if (py + h > sim.boundsH - PAD) {
       // the glance is taller than the room above or below the pet: beside it (the side with more room), in the view
@@ -281,7 +309,7 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
     const box = sim.half * 2;
     ctx.translate(sim.x - box / 2, sim.y - box / 2);
     drawPet(new DrawScope(ctx, box, box), sim, art);
-    petBounds(sim, dirty);
+    petBounds(sim, art, dirty);
     hasDirty = true;
   };
 
@@ -291,9 +319,19 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
       placed = true;
       body.style.visibility = '';
     }
-    const half = sim.half;
-    body.style.width = body.style.height = `${half * 2}px`;
-    body.style.transform = `translate(${sim.x - half}px, ${sim.y - half}px)`;
+    if (art instanceof SpritePetArt) {
+      // a picture pet takes touches on its body and where its picture now reaches (the app's hitFrame)
+      art.hitFrame(sim, hit);
+      body.style.width = `${hit[2] - hit[0]}px`;
+      body.style.height = `${hit[3] - hit[1]}px`;
+      body.style.transform = `translate(${sim.x + hit[0]}px, ${sim.y + hit[1]}px)`;
+      body.style.borderRadius = '22%';
+    } else {
+      const half = sim.half;
+      body.style.width = body.style.height = `${half * 2}px`;
+      body.style.transform = `translate(${sim.x - half}px, ${sim.y - half}px)`;
+      body.style.borderRadius = '';
+    }
     if (sim.speechVisible && (sim.speechText !== speech() || !speechOn())) {
       setSpeech(sim.speechText);
       bubbleW = bubbleBox.offsetWidth;
@@ -319,6 +357,7 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
   };
 
   const loop = new PetLoop(sim, onFrame);
+  devTrack(sim);
 
   /** The view's size (and the screen's pixel ratio) changed: new bounds, a sharp canvas, and a wake so it gets pushed
    *  back inside (the sidebar is narrow and resizable). */
@@ -410,7 +449,8 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
     if (!document.hidden) loop.start();
 
     const unbind = bindGestures(body, {
-      onPress: (x) => sim.onPress(x < body.getBoundingClientRect().left + body.offsetWidth / 2 ? -1 : 1),
+      // which half of the body: left or right of its center (a picture pet's touch box is not centered on it)
+      onPress: (x) => sim.onPress(x - layer.getBoundingClientRect().left < sim.x ? -1 : 1),
       onTap: () => sim.onTap(),
       // a chat waits for the user: it opens (the longest waiting); else a spin
       onDoubleTap: () => {
@@ -457,6 +497,7 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
       dprQuery?.removeEventListener('change', onDpr);
       document.removeEventListener('visibilitychange', onVisibility);
       loop.stop();
+      sim.art = null; // a picture pet stops listening to the agents
       clearTimeout(hideTimer);
       savePosition();
     });
@@ -476,7 +517,7 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
         ref={body}
         style={{ visibility: 'hidden', width: `${64 * size()}px`, height: `${64 * size()}px` }}
         role="img"
-        aria-label={lookName(settingsNow().looks[settingsNow().kind] ?? DEFAULT_LOOK, PET_KINDS[settingsNow().kind])}
+        aria-label={petDisplayName(settingsNow())}
       />
       <div class="gemmy-anchor" ref={bubbleBox}>
         <div class="gemmy-pop gemmy-bubble" classList={{ in: speechOn(), out: !speechOn() && speech() !== '' }}>
@@ -751,6 +792,37 @@ function bindGestures(el: HTMLElement, h: GestureHandlers): () => void {
   };
 }
 
+/** Dev only: the live pets in `__antigem.petSims` (the mock's and the gallery's checks read their state). */
+function devTrack(sim: PetSim) {
+  if (!import.meta.env.DEV) return;
+  const g = ((globalThis as any).__antigem ??= {}) as { petSims?: Set<PetSim> };
+  const set = (g.petSims ??= new Set<PetSim>());
+  set.add(sim);
+  onCleanup(() => set.delete(sim));
+}
+
+// ------------------------------------------------------------------------------------------------ pet_create's pictures
+
+/** Draws pet_create's SVG at width × height and answers with a PNG data URL (or why it could not). */
+async function rasterizeSvg(r: { reqId: string; svg: string; width: number; height: number }) {
+  try {
+    const w = Math.max(1, Math.min(4096, Math.round(r.width)));
+    const h = Math.max(1, Math.min(4096, Math.round(r.height)));
+    const img = new Image();
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(r.svg)}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('no canvas');
+    ctx.drawImage(img, 0, 0, w, h);
+    host.send({ type: 'petRasterized', reqId: r.reqId, dataUrl: c.toDataURL('image/png') });
+  } catch (e) {
+    host.send({ type: 'petRasterized', reqId: r.reqId, dataUrl: null, error: e instanceof Error ? e.message || e.name : String(e) });
+  }
+}
+
 // ------------------------------------------------------------------------------------------------ preview
 
 /** Lets Settings make a preview pet do things ("Try it" buttons): PetPreviewController. */
@@ -772,6 +844,16 @@ export class PetPreviewController {
   celebrate = () => this.sim?.celebrate();
   /** Acts as if the agent were working (true) or stops and celebrates (false). */
   toggleThinking = (): boolean => this.sim?.toggleThinking() ?? false;
+  /** Picture pets: a state, reaction, move or animation by name for [ms]; false when it has nothing by that name. */
+  play = (what: string, ms = 5000): boolean => {
+    const s = this.sim;
+    return !!s && !!s.art?.onRemote(s, what, ms);
+  };
+  /** Picture pets: a tap on one half ([side] -1 left, 1 right). */
+  tapSide = (side: number) => {
+    this.sim?.onPress(side);
+    this.sim?.onTap();
+  };
 }
 
 /** The preview's calm pace (the app's PetTuning(restAfterS = 4, sleepAfterS = 45, wander = false)). */
@@ -797,6 +879,10 @@ const PREVIEW_TUNING: PetTuning = {
 export function PetPreview(props: {
   kind: PetKindId;
   look?: PetLook;
+  /** A picture pet (its pack, its look, what it does while an agent works); Gemmy shows until it is ready. */
+  packId?: string;
+  packLook?: PackLook;
+  workAnim?: number;
   zoom?: number;
   controller?: PetPreviewController;
   interactive?: boolean;
@@ -826,17 +912,27 @@ export function PetPreview(props: {
   sim.tuning = { ...PREVIEW_TUNING };
   const look = () => props.look ?? DEFAULT_LOOK;
   const kindNow = () => PET_KINDS[props.kind] ?? PET_KINDS.gemmy;
-  let art: PetArt = createPetArt(props.kind, look(), 1);
+  const pLook = () => props.packLook ?? DEFAULT_PACK_LOOK;
+  const makeArt = (): PetArt =>
+    props.packId ? (createPackArt(props.packId, pLook(), props.workAnim ?? 1, 1) ?? createPetArt('gemmy', DEFAULT_LOOK, 1)) : createPetArt(props.kind, look(), 1);
+  const makeLines = (): PetLines =>
+    props.packId
+      ? packLines(props.packId, pLook().nickname.trim() || packInfo(props.packId)?.name || kindNow().displayName)
+      : new PetLines(kindNow(), lookName(look(), kindNow()), lookOption(look(), kindNow()) === 0);
+  let art: PetArt = makeArt();
   sim.art = art;
-  sim.lines = new PetLines(kindNow(), lookName(look(), kindNow()), lookOption(look(), kindNow()) === 0);
+  sim.lines = makeLines();
   if (props.controller) props.controller.sim = sim;
   createEffect(
     on(
-      () => `${props.kind}|${look().palette}|${lookOption(look(), kindNow())}|${look().nickname}`,
+      () =>
+        props.packId
+          ? `pack|${props.packId}|${loadedPack(props.packId)?.version ?? -1}|${JSON.stringify(pLook())}|${props.workAnim ?? 1}|${packInfo(props.packId)?.name}`
+          : `${props.kind}|${look().palette}|${lookOption(look(), kindNow())}|${look().nickname}`,
       () => {
-        art = createPetArt(props.kind, look(), 1);
+        art = makeArt();
         sim.art = art;
-        sim.lines = new PetLines(kindNow(), lookName(look(), kindNow()), lookOption(look(), kindNow()) === 0);
+        sim.lines = makeLines();
         sim.poke();
       },
       { defer: true },
@@ -866,6 +962,7 @@ export function PetPreview(props: {
     }
   };
   const loop = new PetLoop(sim, draw);
+  devTrack(sim);
 
   onMount(() => {
     dpr = window.devicePixelRatio || 1;
@@ -925,6 +1022,7 @@ export function PetPreview(props: {
       clearTimeout(delay);
       document.removeEventListener('visibilitychange', sync);
       loop.stop();
+      sim.art = null; // a picture pet stops listening to the agents
       if (props.controller?.sim === sim) props.controller.sim = null;
     });
   });

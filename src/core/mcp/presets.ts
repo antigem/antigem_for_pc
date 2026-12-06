@@ -90,6 +90,7 @@ export function mcpPresets(): McpPreset[] {
     builtIn('groups', 'Group Chat', 'Create AI group chats & characters', 'forum', '#F59E0B', 'groups_mcp', '/groups'),
     builtIn('crew_admin', 'AntiGem Crew', 'Send work to your crew, wait for its reports, import crews', 'account_tree', '#6366F1', 'crew_admin', '/crew-admin'),
     builtIn('theme', 'Theme', 'Create & switch app themes', 'palette', 'tertiary', 'theme_mcp', '/theme'),
+    builtIn('pet', 'Pets', 'Make, change and choose the floating pet', 'pets', '#EC4899', 'pet_mcp', '/pet'),
     {
       id: 'stitch',
       name: 'Stitch',

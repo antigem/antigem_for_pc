@@ -3,8 +3,29 @@
 // replays a realistic turn — prompt with attachments → thinking → markdown → tool calls (RUNNING → SUCCESS/FAILED,
 // output, a diff) → a pending approval → a question → a queued message → final reply with token usage.
 // URL options: ?mock&view=panel (editor tab layout) · &empty (start on a new chat) · &theme=light|dark · &fast
+// Picture pets: &pets (no intros; =settings|pack|store opens that page) · &usepack[=id] (the floating pet is that pack;
+// &workanim=0|1|2 full / calm / still while an agent works)
+// · &petplay=what (pet_play after 2.5 s) · &rasterize (a petRasterize request, answered with a toast)
 import type { AgentKind, AiModel, ArtifactSnapshot, ChatAttachment, ChatMessage, Conversation, QueuedMessage, ToolCall } from '@shared/model';
-import type { AgentStatus, ApprovalView, AttentionChatView, ChatPatch, ChipDetailsView, ControlChipView, HostToView, JarvisState, ModelsState, NoteView, QuestionView, SlashCommandView, ViewToHost } from '@shared/protocol';
+import type {
+  AgentStatus,
+  ApprovalView,
+  AttentionChatView,
+  ChatPatch,
+  ChipDetailsView,
+  ControlChipView,
+  HostToView,
+  JarvisState,
+  ModelsState,
+  NoteView,
+  PetPackInfo,
+  PetStoreEntryView,
+  PetStoreView,
+  QuestionView,
+  SlashCommandView,
+  ViewToHost,
+} from '@shared/protocol';
+import { BLOOP_COLORS, makeBloop, makePuff, PEBBLE_COLORS, SPROUT_COLORS, type TestPackFiles } from '../pets/pack/testPack';
 import { createMockSettings } from './mockSettings';
 import { createMockGroups } from './mockGroups';
 import { createMockCrew } from './mockCrew';
@@ -978,6 +999,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
 
   // ---------------------------------------------------------------- view → host
   const mockSettings = createMockSettings(post);
+  const mockPets = createMockPets(post, (key, value) => mockSettings.handle({ type: 'setUiPref', key, value }));
   const mockGroups = createMockGroups(post);
   const mockCrew = createMockCrew(post);
   let savedProjects = [WS.api, 'file:///home/dev/projects/old-blog'];
@@ -1022,6 +1044,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
   return (m: ViewToHost) => {
     if (fakeSignIn(m)) return;
     if (mockSettings.handle(m)) return;
+    if (mockPets.handle(m)) return;
     if (mockGroups(m)) return;
     if (mockCrew(m)) return;
     switch (m.type) {
@@ -1106,6 +1129,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
               }),
             2500 * SPEED,
           );
+        mockPets.ready();
         // shared view prefs arrive a moment later (the view starts on its defaults)
         setTimeout(mockSettings.sendPrefs, 300 * SPEED);
         setTimeout(sendConversations, 700 * SPEED);
@@ -1810,3 +1834,285 @@ function subagentsHistory(cid: string): ChatMessage[] {
     { id: `${cid}-a2`, conversationId: cid, role: 'ASSISTANT', content: '_Agent "Port app UI to SolidJS webview" finished_\n\nThe UI port is in. Waiting for the integration study before merging.', toolCalls: [], isStreaming: false, attachments: [], createdAt: t0 + 4 * MIN },
   ] as ChatMessage[];
 }
+
+// ------------------------------------------------------------------------------------------------ picture pets
+
+/**
+ * Picture pets and the Pet Store: two packs drawn at runtime (pets/pack/testPack.ts), Import adds a third, Delete removes
+ * one (the real host asks first), the store lists a few pets (installed, an update, new ones, one whose picture link
+ * is broken) and installs with a progress bar.
+ */
+function createMockPets(post: Post, setPref: (key: string, value: unknown) => void) {
+  const files = new Map<string, TestPackFiles>();
+  const versions = new Map<string, number>();
+  const origins = new Map<string, { origin: string; storeSource: string; storeSha: string; storeVersion: string; importedAt: number }>();
+  let made = false;
+  const make = () => {
+    if (made) return;
+    made = true;
+    for (const f of [makeBloop('bloop', 'Bloop', BLOOP_COLORS), makePuff(), makeBloop('sprout', 'Sprout', SPROUT_COLORS, '🌱'), makeBloop('pebble', 'Pebble', PEBBLE_COLORS, '🪨')])
+      files.set(f.id, f);
+  };
+  let installed = ['bloop', 'puff'];
+  const t0 = Date.now();
+  origins.set('bloop', { origin: 'zip', storeSource: STORE_SRC, storeSha: 'sha-bloop-1', storeVersion: '1.0.0', importedAt: t0 - 3 * DAY });
+  origins.set('puff', { origin: 'mcp', storeSource: STORE_SRC, storeSha: 'sha-puff-1', storeVersion: '1.0.0', importedAt: t0 - DAY });
+
+  const info = (id: string): PetPackInfo => {
+    const f = files.get(id)!;
+    const o = origins.get(id) ?? { origin: 'zip', storeSource: '', storeSha: '', storeVersion: '', importedAt: Date.now() };
+    return {
+      id,
+      name: f.name,
+      author: f.author,
+      license: 'CC0-1.0',
+      source: id === 'puff' ? '' : 'https://example.com/antigem-test-pets',
+      about: f.about,
+      emoji: f.emoji,
+      tag: '',
+      pixelArt: f.pixelArt,
+      animations: f.animations,
+      frames: f.frames,
+      diskBytes: Object.values(f.sheets).reduce((n, u) => n + Math.round(u.length * 0.75), f.packJson.length),
+      states: f.states,
+      reactions: f.reactions,
+      warnings: id === 'bloop' ? ['states.carrying: no animation of its own (borrows working)'] : [],
+      origin: o.origin,
+      importedAt: o.importedAt,
+      looks: f.looks,
+      specialName: f.specialName,
+      treat: f.treat,
+      storeSource: o.storeSource,
+      storeVersion: o.storeVersion,
+      storeSha: o.storeSha,
+      version: versions.get(id) ?? 1,
+    };
+  };
+  const sendPacks = () => post({ type: 'petPacks', packs: installed.filter((id) => files.has(id)).map(info) });
+
+  // ---- the store
+  const sources = [
+    { key: STORE_SRC, name: 'AntiGem Pets', page: 'https://github.com/antigem/antigem_pets', builtIn: true },
+    { key: 'gh:friend/pixel-pals', name: 'friend/pixel-pals', page: 'https://github.com/friend/pixel-pals', builtIn: false },
+  ];
+  const progress = new Map<string, number>();
+  let loading = false;
+  let open = false;
+  let fetchedAt = 0;
+  const catalog = () => {
+    const e = (key: string, sourceKey: string, id: string, version: string, sha: string, extra: Partial<PetStoreEntryView>): PetStoreEntryView => {
+      const f = files.get(id);
+      const o = origins.get(id);
+      const state: PetStoreEntryView['state'] = !installed.includes(id)
+        ? 'get'
+        : o?.storeSource !== sourceKey
+          ? 'other'
+          : o.storeSha === sha
+            ? 'installed'
+            : 'update';
+      return {
+        key,
+        sourceKey,
+        id,
+        name: f?.name ?? id,
+        version,
+        description: f?.about ?? '',
+        authors: ['AntiGem test kit'],
+        license: 'CC0-1.0',
+        tags: ['test', f?.pixelArt ? 'pixel-art' : 'smooth'],
+        emoji: f?.emoji ?? '🐾',
+        pixelArt: f?.pixelArt ?? true,
+        animations: f?.animations ?? 0,
+        frames: f?.frames ?? 0,
+        states: f?.states ?? [],
+        previewUrl: f?.preview ?? '',
+        size: 48_000,
+        link: `https://github.com/antigem/antigem_pets/tree/main/pets/${id}`,
+        state,
+        progress: progress.has(key) ? progress.get(key)! : null,
+        ...extra,
+      };
+    };
+    return [
+      e(`${STORE_SRC}:bloop`, STORE_SRC, 'bloop', '1.0.0', 'sha-bloop-1', {}),
+      e(`${STORE_SRC}:puff`, STORE_SRC, 'puff', '1.1.0', 'sha-puff-2', { description: 'Now with a sleeping picture.' }),
+      e(`${STORE_SRC}:sprout`, STORE_SRC, 'sprout', '0.3.0', 'sha-sprout-1', {}),
+      e(`${STORE_SRC}:comet`, STORE_SRC, 'comet', '2.0.0', 'sha-comet-1', {
+        name: 'Comet',
+        emoji: '☄️',
+        description: 'Its picture link is broken on purpose (the emoji shows instead).',
+        previewUrl: 'https://example.invalid/comet.png',
+        size: 1_900_000,
+      }),
+      e('gh:friend/pixel-pals:pebble', 'gh:friend/pixel-pals', 'pebble', '1.0.0', 'sha-pebble-1', { authors: ['friend'] }),
+    ].filter((x) => sources.some((s) => s.key === x.sourceKey));
+  };
+  const storeView = (): PetStoreView => ({
+    sources: sources.map((s) => ({ ...s })),
+    entries: catalog(),
+    errors: {},
+    loading,
+    fetchedAt,
+  });
+  const sendStore = () => open && post({ type: 'petStore', store: storeView() });
+  const refresh = () => {
+    loading = true;
+    sendStore();
+    setTimeout(() => {
+      loading = false;
+      fetchedAt = Date.now();
+      sendStore();
+    }, 900 * SPEED);
+  };
+  const install = (key: string) => {
+    const entry = catalog().find((x) => x.key === key);
+    if (!entry || progress.has(key)) return;
+    if (!files.has(entry.id)) {
+      post({ type: 'toast', level: 'error', message: `Could not get it: ${entry.name} is not in the mock` });
+      return;
+    }
+    let p = 0;
+    progress.set(key, 0);
+    sendStore();
+    const tick = setInterval(() => {
+      p = Math.min(1, p + 0.17);
+      progress.set(key, p);
+      sendStore();
+      if (p < 1) return;
+      clearInterval(tick);
+      progress.delete(key);
+      if (!installed.includes(entry.id)) installed = [...installed, entry.id];
+      const sha = entry.id === 'puff' ? 'sha-puff-2' : `sha-${entry.id}-1`;
+      origins.set(entry.id, { origin: 'zip', storeSource: entry.sourceKey, storeSha: sha, storeVersion: entry.version, importedAt: Date.now() });
+      versions.set(entry.id, (versions.get(entry.id) ?? 1) + 1);
+      sendPacks();
+      sendStore();
+      post({ type: 'toast', level: 'info', message: `${entry.name} is ready` });
+    }, 250 * SPEED);
+  };
+
+  return {
+    /** The view said ready: the pack list, plus the dev switches. */
+    ready() {
+      make();
+      setTimeout(sendPacks, 250 * SPEED);
+      if (params.has('pets') || params.has('usepack')) {
+        setPref('gemmyIntroSeen', true);
+        setPref('gemmyEnabled', true);
+        setPref('wallpaperIntroShown', true);
+      }
+      if (params.has('usepack'))
+        setPref('petSettings', JSON.stringify({ kind: 'pack', pack: params.get('usepack') || 'bloop', restAfter: 15, workAnim: +(params.get('workanim') ?? 1) }));
+      const page = params.get('pets');
+      const pageId = page === 'settings' ? 'local:pets' : page === 'pack' ? `local:pack:${params.get('pack') || 'bloop'}` : page === 'store' ? 'local:petstore' : null;
+      if (pageId) setTimeout(() => post({ type: 'jarvisNavigate', screen: 'settings', settingsPage: pageId }), 700 * SPEED);
+      const play = params.get('petplay');
+      if (play) setTimeout(() => post({ type: 'petPlay', what: play, ms: 5000 }), 2500 * SPEED);
+      if (params.has('rasterize'))
+        setTimeout(
+          () =>
+            post({
+              type: 'petRasterize',
+              reqId: 'mock-raster-1',
+              width: 64,
+              height: 64,
+              svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges"><rect x="3" y="5" width="10" height="9" fill="#8b6cff"/><rect x="5" y="8" width="2" height="2" fill="#fff"/><rect x="9" y="8" width="2" height="2" fill="#fff"/></svg>',
+            }),
+          2000 * SPEED,
+        );
+    },
+    handle(m: ViewToHost): boolean {
+      switch (m.type) {
+        case 'petPackFiles': {
+          const f = files.get(m.id);
+          setTimeout(
+            () =>
+              post(
+                f && installed.includes(m.id)
+                  ? { type: 'petPackFiles', id: m.id, version: versions.get(m.id) ?? 1, packJson: f.packJson, sheets: f.sheets }
+                  : { type: 'petPackFiles', id: m.id, version: 0, packJson: '', sheets: {}, error: `not-found: no pack "${m.id}"` },
+              ),
+            150 * SPEED,
+          );
+          return true;
+        }
+        case 'petPackAction':
+          if (m.action === 'import') {
+            // the file picker, then Sprout (or Pebble) arrives
+            const next = ['sprout', 'pebble'].find((id) => !installed.includes(id));
+            setTimeout(() => {
+              if (!next) {
+                post({ type: 'petImported', id: null });
+                post({ type: 'toast', level: 'info', message: 'Import: every test pack is here already' });
+                return;
+              }
+              installed = [...installed, next];
+              origins.set(next, { origin: 'zip', storeSource: '', storeSha: '', storeVersion: '', importedAt: Date.now() });
+              sendPacks();
+              sendStore();
+              post({ type: 'petImported', id: next });
+            }, 900 * SPEED);
+          } else if (m.action === 'export' && m.id) {
+            post({ type: 'toast', level: 'info', message: `Save dialog: ${m.id}.zip` });
+          } else if (m.action === 'delete' && m.id) {
+            const id = m.id;
+            // the host asks first ("Delete Bloop?"); the mock just does it
+            setTimeout(() => {
+              installed = installed.filter((x) => x !== id);
+              sendPacks();
+              sendStore();
+            }, 300 * SPEED);
+          }
+          return true;
+        case 'petStore':
+          switch (m.action) {
+            case 'open':
+              open = true;
+              sendStore();
+              if (!fetchedAt) refresh();
+              break;
+            case 'close':
+              open = false;
+              break;
+            case 'refresh':
+              refresh();
+              break;
+            case 'install':
+              if (m.key) install(m.key);
+              break;
+            case 'addSource': {
+              const link = (m.link ?? '').trim();
+              const gh = /github\.com\/([\w.-]+\/[\w.-]+)/.exec(link);
+              setTimeout(() => {
+                if (!gh) {
+                  // what the real host would say: nothing added, and why
+                  post({ type: 'toast', level: 'error', message: 'Could not add it: not a GitHub repository or index.json link' });
+                  sendStore();
+                  return;
+                }
+                const key = `gh:${gh[1]}`;
+                if (!sources.some((x) => x.key === key)) sources.push({ key, name: gh[1], page: `https://github.com/${gh[1]}`, builtIn: false });
+                refresh();
+              }, 500 * SPEED);
+              break;
+            }
+            case 'removeSource':
+              if (m.key) {
+                const i = sources.findIndex((x) => x.key === m.key && !x.builtIn);
+                if (i >= 0) sources.splice(i, 1);
+                sendStore();
+              }
+              break;
+          }
+          return true;
+        case 'petRasterized':
+          console.info('[mock] petRasterized', m.reqId, m.dataUrl ? `${m.dataUrl.length} chars` : m.error);
+          post({ type: 'toast', level: m.dataUrl ? 'info' : 'error', message: m.dataUrl ? `Rasterized ${m.reqId}: PNG ${Math.round(m.dataUrl.length / 1024)} KB` : `Rasterize failed: ${m.error}` });
+          return true;
+      }
+      return false;
+    },
+  };
+}
+
+const STORE_SRC = 'antigem/antigem_pets';

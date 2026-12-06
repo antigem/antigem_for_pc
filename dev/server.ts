@@ -11,6 +11,7 @@ import { McpHost } from '../src/core/mcp/server';
 import { NotesStore, notesMcp } from '../src/core/mcp/notes';
 import { themeMcp } from '../src/core/mcp/theme';
 import { setPresetEnv } from '../src/core/mcp/presets';
+import { Pets } from '../src/core/pets';
 import { JarvisEngine } from '../src/core/jarvis/engine';
 import { jarvisMcp } from '../src/core/jarvis/mcp';
 import { RoomEngine } from '../src/core/crew/rooms/engine';
@@ -133,6 +134,15 @@ const platform: Platform = {
     };
   },
   saveCopy: async (p) => log(`[dev] saveCopy ${p}`),
+  // dev: no save dialog; files go to a fixed folder
+  saveBytes: async (name, data) => {
+    const dir = path.join(os.tmpdir(), 'antigem-dev-saves');
+    fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, path.basename(name));
+    fs.writeFileSync(out, data);
+    log(`[dev] saved ${out} (${data.length} bytes)`);
+    return out;
+  },
   saveText: async (name, content) => {
     const out = path.join(stateDir, name);
     fs.writeFileSync(out, content);
@@ -178,6 +188,10 @@ const notes = new NotesStore();
 host.attachNotes(notes);
 mcp.register(notesMcp(notes));
 mcp.register(themeMcp({ get: () => host.getUiPrefs(), set: (p) => host.patchUiPrefs(p), pictureDir: path.join(os.homedir(), '.antigem-vscode-dev', 'theme_wallpapers') }));
+// picture pets: ~/.antigem/pets unless ANTIGEM_PETS_DIR points elsewhere
+const pets = new Pets();
+host.attachPets(pets);
+mcp.register(pets.mcp());
 // Jarvis (the command center): the engine runs its loops only in the process that serves the MCP port
 const jarvis = new JarvisEngine({ host: host.jarvisApi(), store: kv, log, bridge, mcp });
 host.attachJarvis(jarvis);

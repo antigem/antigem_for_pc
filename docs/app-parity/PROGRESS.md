@@ -14,7 +14,7 @@ Updated after every step. Newest entries on top in the log. Plan: [00-README.md]
 | 4 · Chat: rest of the screen | done | 7bc03c9 (small items), eb62366 (Prompts chip), e504270 (⋮ header), a5b5308 (back from child chat), c733599 (multi-file sites, /playground). Browser-checked in the mock |
 | 5 · Themes, wallpapers, agent chooser | done | a193639 (themes from AppTheme.kt + the 18 drawn wallpapers, helper-ported, Java-checked), 4ceccf1 (wallpaper behind chat / sidebar / Notes, Chat wallpaper card, intro, theme_mcp), ac83b69 (agent badges). Default dark stays Dark Modern. Browser-checked in the mock |
 | 6 · Per-agent features | done | 2868bcd (AGY strip + /context + levels, provider chips, OpenCode effort/thinking, Claude subagent rename/delete, on/off switches), cedd48f (Codex custom providers + official client switch + Codex plugin switch), app 46c5ee81 (bridge: subagent title). Chat backups dropped by the user (not for VS Code). `@` mentions already matched the app |
-| 7 · Pets | in progress | 5905ff4 (7a: sim + 8 pets + Settings → Pets), 7b attention + glance (mock-checked) |
+| 7 · Pets | done | 5905ff4 (7a sim + 8 pets + Settings → Pets), c504609 (7b attention + glance), 7c picture pets + pet_mcp + Pet Store (this commit). Mock-checked |
 | 8 · Teams replaces Crew | not started | |
 | 9 · DeepSeek Harness | not started | |
 | 10 · Finishing | not started | |
@@ -37,11 +37,7 @@ fixture(s)". Type check: `npx tsc --noEmit -p tsconfig.json` (only the old test-
 `/api/shutdown` (auth header `x-ag<token padded to 12>_9qx: true`, token in ~/.antigem_bridge/csrf_token.txt).
 
 **Next steps, in order:**
-1. Phase 7c (picture pets: pack manifest + sprite player, import dsh-Go / Codex zips, `pet_mcp` at /pet + preset
-   tile, Pet Store). WAITING on the user: `pet_create` needs PNG / GIF / APNG decoding and PNG encoding in the
-   extension host (runtime deps today: protobufjs + ws only): own small codecs on Node's zlib vs. a library, and SVG
-   frames (no rasterizer in Node).
-2. Then phases 8–10 per 06-phases.md (Teams member faces use the pets; dsh in 9 with its Browser chip).
+1. Phase 8 (Teams replaces Crew), then 9–10 per 06-phases.md (Teams member faces use the pets; dsh in 9 with its Browser chip).
    When the app's themes change: `node scripts/gen-app-themes.mjs`; pet texts: `node scripts/gen-pet-texts.mjs`.
 
 Test recipes: mock UI `cd antigem-vscode && npx vite --config webview/vite.config.ts --port 5173`, then
@@ -95,6 +91,18 @@ are blocked by the safety checker: use the Edit/Write tools for such edits.
   touched.
 
 ## Log
+
+- 2026-12-06 · Phase 7c: picture pets (two helpers + integration). Host `src/core/pets/`: PNG / GIF / APNG codecs on
+  Node's zlib (no new dependency; checked against ImageMagick / ffmpeg), packs in `~/.antigem/pets/packs/<id>/`
+  (`ANTIGEM_PETS_DIR` for tests), import of dsh-Go packs and Codex pets, export, `pet_mcp` at `/pet` (all 15 tools) +
+  the "Pets" preset tile, the Pet Store (pinned commit + SHA-256). SVG / WebP frames are drawn by an open view
+  (`petRasterize`). Webview `webview/src/pets/pack/`: SpritePetArt port drawing the sheets with drawImage, looks via
+  ctx.filter, PackLive signals from the attention feed; Settings → Pets picture-pet section, each pack's page, the Pet
+  Store page; Make with AI puts the prompt in the new chat's box (as the app's draft). `petImported` answers Import;
+  "phone" → "computer" in the generated texts. Tests: `dev/test-pets.ts` (23), mock `?mock&empty&pets[=settings|pack|
+  store]&usepack`. Not tried with a real agent making a pet, nor a real Pet Store install from GitHub.
+- 2026-12-06 · Plugins (user asked): approval of new / changed plugin files before they run (2a1cf6f; VS Code loaded a
+  plugin before the bridge's check), community labels, antigem/antigem_plugins default; `dev/test-plugin-approvals.ts`.
 
 - 2026-12-06 · Phase 7b: the pet follows every chat (no notifications). Host `src/core/attention.ts`: the bridge's
   attention feed (GET /api/attention + `attention` on its /ws) for Claude / Codex / OpenCode, Antigravity from its
