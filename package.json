@@ -209,6 +209,7 @@
     "build": "npm run build:host && npm run build:webview",
     "build:single": "npm run build:all",
     "build:all": "npm run build:bridge && npm run build",
+    "package:web": "node scripts/package-web.mjs all",
     "watch:host": "node esbuild.mjs --watch",
     "dev:webview": "vite --config webview/vite.config.ts",
     "dev:server": "node esbuild.mjs --dev && node dist/dev-server.js",

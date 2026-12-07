@@ -26,6 +26,11 @@ export interface BridgeOptions {
   launchedFlags?: { get(): string | undefined; set(flags: string): void };
   logFile: string;
   log: (line: string) => void;
+  /**
+   * A bridge of its own that is not VS Code's (antigem-web: other ports): its "stopped" and "launched from" marker files
+   * get this name in them, so it never stops or restarts VS Code's bridge. Absent (VS Code) = the shared files.
+   */
+  instance?: string;
 }
 
 export interface HubStatus {
@@ -156,13 +161,21 @@ export class BridgeManager {
    * through a marker file, so another window does not start it again a moment later.
    */
   get suspended(): boolean {
-    return fs.existsSync(STOPPED_FILE);
+    return fs.existsSync(this.stoppedFile);
+  }
+
+  /** The marker files (see BridgeOptions.instance). */
+  private get stoppedFile(): string {
+    return this.opts.instance ? `${STOPPED_FILE}-${this.opts.instance}` : STOPPED_FILE;
+  }
+  private get launchedFile(): string {
+    return this.opts.instance ? LAUNCHED_FILE.replace(/\.json$/, `-${this.opts.instance}.json`) : LAUNCHED_FILE;
   }
 
   async powerOff() {
     try {
-      fs.mkdirSync(path.dirname(STOPPED_FILE), { recursive: true });
-      fs.writeFileSync(STOPPED_FILE, `${new Date().toISOString()}\n`);
+      fs.mkdirSync(path.dirname(this.stoppedFile), { recursive: true });
+      fs.writeFileSync(this.stoppedFile, `${new Date().toISOString()}\n`);
     } catch (e) {
       this.opts.log(`[bridge] could not mark the bridge stopped: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -170,7 +183,7 @@ export class BridgeManager {
   }
 
   resume() {
-    fs.rmSync(STOPPED_FILE, { force: true });
+    fs.rmSync(this.stoppedFile, { force: true });
   }
 
   ensureRunning(): Promise<void> {
@@ -202,7 +215,7 @@ export class BridgeManager {
         // is kept too: a window not reloaded since the update must not swap it back, then lose it again
         let launched: string | null = null;
         try {
-          launched = fs.readFileSync(LAUNCHED_FILE, 'utf8').trim() || null;
+          launched = fs.readFileSync(this.launchedFile, 'utf8').trim() || null;
         } catch {
           /* unknown */
         }
@@ -270,7 +283,7 @@ export class BridgeManager {
     });
     const id = binaryId(this.opts.binPath);
     try {
-      if (id) fs.writeFileSync(LAUNCHED_FILE, id);
+      if (id) fs.writeFileSync(this.launchedFile, id);
     } catch {
       /* next start just reuses */
     }

@@ -4,6 +4,8 @@ node_modules/
 dist/
 bin/
 *.vsix
+# antigem-web packages (scripts/package-web.mjs; attached to GitHub releases)
+web-release/
 .vscode-test/
 
 # Never ignore source code (transparency for reviewers)

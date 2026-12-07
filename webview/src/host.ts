@@ -32,8 +32,10 @@ if (isVsCode) {
     emit(e.data as HostToView);
   });
 } else {
-  // Dev mode in a browser tab: talk to dev/server.ts.
-  const url = (import.meta as any).env?.VITE_DEV_HOST ?? 'ws://127.0.0.1:5199';
+  // A browser tab: the Vite dev page talks to dev/server.ts; the built page is served by antigem-web (src/web), whose
+  // socket is on the same address as the page.
+  const env = (import.meta as any).env ?? {};
+  const url = env.VITE_DEV_HOST ?? (env.DEV ? 'ws://127.0.0.1:5199' : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   let ws: WebSocket | null = null;
   let outbox: ViewToHost[] = [];
   const connect = () => {

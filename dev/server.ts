@@ -33,6 +33,7 @@ import { createGrowth } from '../src/core/teams/growth/growth';
 import { TeamDms } from '../src/core/teams/dms';
 import { teamMcp } from '../src/core/teams/mcp';
 import { attachChats, forwardToLeader, type TeamChats } from '../src/core/teams/chats';
+import { runIdeOp } from '../src/web/ide';
 
 const ROOT = path.resolve(__dirname, '..');
 const workspace = path.resolve(process.argv[2] ?? process.cwd());
@@ -251,7 +252,20 @@ const port = Number(process.env.ANTIGEM_DEV_PORT ?? 5199);
 const wss = new WebSocketServer({ host: '127.0.0.1', port });
 wss.on('connection', (ws) => {
   const id = host.attachView({ kind: 'browser', post: (m) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m)) });
-  ws.on('message', (data) => void host.handle(id, JSON.parse(String(data))));
+  ws.on('message', (data) => {
+    const msg = JSON.parse(String(data));
+    // the browser version's own messages (src/web): the side panel's files and git; the rest (dialogs…) is
+    // antigem-web's, this dev host keeps its stand-ins
+    if (typeof msg?.type === 'string' && msg.type.startsWith('web.')) {
+      if (msg.type === 'web.ide')
+        runIdeOp(bridge, msg.op).then(
+          (r) => ws.send(JSON.stringify({ type: 'web.ide.res', id: msg.id, ok: true, data: r })),
+          (e) => ws.send(JSON.stringify({ type: 'web.ide.res', id: msg.id, ok: false, error: e instanceof Error ? e.message : String(e) })),
+        );
+      return;
+    }
+    void host.handle(id, msg);
+  });
   ws.on('close', () => host.detachView(id));
 });
 log(`[dev] host on ws://127.0.0.1:${port}, workspace ${workspace}`);

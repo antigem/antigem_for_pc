@@ -1,4 +1,4 @@
-// Bundles the extension host (src/extension.ts) and the dev server (dev/server.ts) for Node.
+// Bundles the extension host (src/extension.ts), the dev server (dev/server.ts) and antigem-web (src/web/main.ts) for Node.
 import * as esbuild from 'esbuild';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
@@ -33,6 +33,8 @@ const common = {
 const configs = [];
 if (!dev) configs.push({ ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js', external: ['vscode'] });
 configs.push({ ...common, entryPoints: ['dev/server.ts'], outfile: 'dist/dev-server.js' });
+// antigem-web: AntiGem in a browser tab without VS Code (src/web/main.ts; packaged by scripts/package-web.mjs)
+configs.push({ ...common, entryPoints: ['src/web/main.ts'], outfile: 'dist/web-server.js' });
 
 if (watch) {
   for (const c of configs) await (await esbuild.context(c)).watch();

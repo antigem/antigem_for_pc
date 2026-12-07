@@ -1,0 +1,110 @@
+# Release antigem-web (AntiGem in a browser tab): run it by hand from the Actions tab ("Run workflow") after raising the
+# version in package.json. It builds the bridge from the AntiGem app's repository, packages antigem-web for each system
+# (each package has only its own bridge program) and publishes them as the GitHub release v<version>. install-web.sh /
+# install-web.ps1 and the program's own update check download from the latest release.
+name: Release antigem-web
+
+on:
+  workflow_dispatch:
+    inputs:
+      bridge_ref:
+        description: Branch or tag of antigem/antigem to build the bridge from
+        default: standalone
+        required: true
+      prerelease:
+        description: Pre-release (installers and the update check ignore it)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: v
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "::error::Release v$v already exists: raise the version in package.json first."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # the bridge is the AntiGem app's own (agy_ide_bridge); version.json is what it reports as its version
+      - name: Bridge source (antigem/antigem)
+        uses: actions/checkout@v4
+        with:
+          repository: antigem/antigem
+          ref: ${{ inputs.bridge_ref }}
+          path: app-src
+          sparse-checkout: agy_ide_bridge
+
+      - name: Chrome extension (antigem/antigem-browser-extension)
+        uses: actions/checkout@v4
+        with:
+          repository: antigem/antigem-browser-extension
+          path: chrome-extension
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app-src/agy_ide_bridge/go.mod
+          cache-dependency-path: app-src/agy_ide_bridge/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build the bridge (every system)
+        run: npm run build:bridge
+        env:
+          ANTIGEM_BRIDGE_SRC: ${{ github.workspace }}/app-src/agy_ide_bridge
+
+      - name: Build the server and the page
+        run: npm run build
+        env:
+          ANTIGEM_CHROME_EXTENSION: ${{ github.workspace }}/chrome-extension
+
+      - name: Package for each system
+        run: |
+          node scripts/package-web.mjs all
+          cd web-release
+          sha256sum antigem-web-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          cat > notes.md <<EOF
+          AntiGem in your browser, version $V.
+
+          **Install or update**
+          - Linux / macOS: \`curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/master/install-web.sh | sh\`
+          - Windows (PowerShell): \`irm https://raw.githubusercontent.com/${{ github.repository }}/master/install-web.ps1 | iex\`
+
+          Then run \`antigem\` in a project folder and open the link it prints. Needs Node.js 20 or newer.
+          An installed copy downloads newer versions by itself; they start the next time it starts.
+
+          Packages: one per system (each holds only its own bridge program). SHA256SUMS.txt lists their checksums.
+          Bridge built from antigem/antigem@${{ inputs.bridge_ref }}.
+          EOF
+          gh release create "v$V" web-release/antigem-web-* web-release/SHA256SUMS.txt \
+            --title "AntiGem web $V" --notes-file notes.md --target "$GITHUB_SHA" \
+            ${{ inputs.prerelease && '--prerelease' || '' }}

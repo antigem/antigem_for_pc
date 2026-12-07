@@ -1,6 +1,6 @@
 // The single screen of the app (ui/chat/ChatScreen.kt): drawer, top bar, chat feed, the panels docked above the
 // input, and the input bar. Sidebar = phone layout; an editor tab centers the same column (max 820px).
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createSignal, For, lazy, on, onCleanup, onMount, Show } from 'solid-js';
 import { SecurityReview } from './components/SecurityReview';
 import { Drawer } from './components/Drawer';
 import { TopBar } from './components/TopBar';
@@ -44,6 +44,11 @@ import { WallpaperThemesIntro } from './components/WallpaperUi';
 import { Icon } from './ui/primitives';
 import { VoiceCallPill } from './voice/CallScreen';
 import { VoiceLayer } from './voice/Transcript';
+import { docked, dockRoom, panelDocked, setDockCollapsed, web } from './web/state';
+
+// the browser version's side panel, dialogs and top-bar button (antigem-web): loaded only outside VS Code
+const WebLayer = lazy(() => import('./web/WebLayer'));
+const PanelToggle = lazy(() => import('./web/WebLayer').then((m) => ({ default: m.PanelToggle })));
 
 export function App() {
   const [drawerOpen, setDrawerOpen] = createSignal(false);
@@ -116,9 +121,10 @@ export function App() {
   onCleanup(() => document.removeEventListener('keydown', onKey));
 
   return (
-    <div class="app" classList={{ wide: state.viewKind !== 'sidebar' }} onClick={onClick}>
+    <div class="app" classList={{ wide: state.viewKind !== 'sidebar', 'web-dock': docked(), 'web-panel-docked': panelDocked() }} onClick={onClick}>
       <div class="screen">
-        <TopBar onMenu={() => setDrawerOpen(true)} />
+        {/* browser on a wide window: ☰ folds / unfolds the chat list beside the chat instead of sliding it in */}
+        <TopBar onMenu={() => (dockRoom() ? setDockCollapsed((c) => !c) : setDrawerOpen(true))} extra={web ? <PanelToggle /> : undefined} />
         <main class="column" classList={{ 'input-expanded': inputExpanded() }}>
           {/* a member's chat (Teams): the member's face, role and state; click → its page */}
           <TeamMemberStrip />
@@ -145,10 +151,13 @@ export function App() {
         <WallpaperThemesIntro />
       </div>
       <Drawer
-        open={drawerOpen()}
+        open={docked() || drawerOpen()}
         onClose={() => setDrawerOpen(false)}
         onNotes={() => (setDrawerOpen(false), setNotesOpen(true))}
       />
+      <Show when={web}>
+        <WebLayer />
+      </Show>
       <NotesScreen />
       <TeamsScreen />
       <MemberPickHost />

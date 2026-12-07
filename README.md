@@ -264,6 +264,118 @@ running on the agent and model you pick. Open it from the people button at the b
 AntiGem starts its local bridge automatically. All VS Code windows share one bridge, so chats keep running while you
 switch windows.
 
+## Use it without VS Code: AntiGem in your browser
+
+AntiGem also runs as a normal web page, with no VS Code needed. You start it with one command in a terminal and open
+the link it prints. It is the same app with the same agents and chats, plus a layout for big screens:
+
+- **The chat list stays open on the left** of a wide window. ☰ folds it away.
+- **A Files / Changes panel on the right:**
+  - Browse the project and open files in a read-only viewer with line numbers.
+  - See the git changes with their diffs, then stage, unstage, discard and commit without a terminal.
+  - Drag the panel's edge to resize it.
+- **It runs next to VS Code.** It has its own ports and settings, and both see the same chats.
+
+**What you need:** Node.js 20 or newer, and the agent CLIs you want to use (`agy`, `claude`, `codex`, `opencode`).
+Nothing is compiled on your computer: the download holds the finished programs (about 10 MB, only the one for your
+system).
+
+### Linux
+
+1. **Node.js 20 or newer.** Check with `node -v`. To install it:
+   - Arch: `sudo pacman -S nodejs npm`
+   - Fedora: `sudo dnf install nodejs`
+   - Debian / Ubuntu: the packaged version can be too old; take it from [nodejs.org](https://nodejs.org/en/download)
+     or with [nvm](https://github.com/nvm-sh/nvm).
+2. **Install AntiGem:**
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
+   ```
+3. **The `antigem` command** goes to `~/.local/bin`. If that folder is not on your PATH yet, the installer says so and
+   prints the line to add for your shell, for example:
+   ```sh
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+   ```
+   Then open a new terminal.
+4. **Start it** in a project folder and open the link it prints:
+   ```sh
+   cd ~/my-project
+   antigem
+   ```
+
+### macOS
+
+1. **Node.js 20 or newer:** `brew install node`, or the installer from [nodejs.org](https://nodejs.org/en/download).
+2. **Install AntiGem** (Intel and Apple silicon):
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
+   ```
+3. **The `antigem` command** goes to `~/.local/bin`, which macOS does not put on the PATH by itself. Add it once (zsh,
+   the default shell), then open a new terminal:
+   ```sh
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+   ```
+4. **Start it:** `cd ~/my-project && antigem`, then open the link it prints.
+
+### Windows 10 / 11
+
+1. **Node.js 20 or newer:** `winget install OpenJS.NodeJS.LTS`, or the installer from
+   [nodejs.org](https://nodejs.org/en/download).
+2. **Install AntiGem** in PowerShell:
+   ```powershell
+   irm https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.ps1 | iex
+   ```
+3. **The `antigem` command** goes to `%USERPROFILE%\.antigem-web\bin`, and the installer adds that folder to your PATH.
+   Open a **new** terminal window so it sees it.
+4. **Start it:** `cd C:\path\to\my-project`, then `antigem`, and open the link it prints.
+
+The Windows installer is new and has not been tested on a Windows PC yet. Windows on ARM runs the x64 build.
+
+### Using it
+
+- **The link:** it looks like `http://127.0.0.1:1270/?token=…`.
+  - The key in it keeps other websites from reaching your agents. The browser remembers it after the first visit.
+  - `antigem --key` prints the link again.
+- **Stop it** with Ctrl+C in its terminal. Its bridge and agents stop with it.
+- **Updates come by themselves.** It looks for a newer version every few hours and downloads it in the background. The
+  new version starts the next time you start `antigem`, or right away with **Restart now** on the notice in the page.
+  Other ways:
+  - `antigem update` updates right away.
+  - `antigem --auto-update off` stops the automatic downloads.
+- **Uninstall:** `antigem uninstall`. Your settings stay in the AntiGem web folder (see below) until you delete it.
+- **Options** (`antigem --help` lists them all):
+
+  | Option | What it does |
+  |---|---|
+  | `antigem <folder>` | Start in that project folder (default: the current folder) |
+  | `--port <n>` | The page's port (default `1270`) |
+  | `--open` | Open the page in your browser |
+  | `--host 0.0.0.0` | Let other devices on your network open it (they need the link with its key) |
+  | `--bridge-port <n>`, `--mcp-port <n>`, `--preview-port <n>` | Other ports (defaults `1274` (its hub uses the next one), `1276`, `1277`) |
+  | `--new-key` | Make a new key (old links stop working) |
+  | `--no-update` | Do not look for a newer version this time |
+  | `--verbose` | Print the log in the terminal too |
+
+**Where things are:**
+
+| | Linux / macOS | Windows |
+|---|---|---|
+| Command | `~/.local/bin/antigem` | `%USERPROFILE%\.antigem-web\bin\antigem.cmd` |
+| Program | `~/.antigem-web/app` | `%USERPROFILE%\.antigem-web\app` |
+| Settings, key, logs | `~/.antigem-web/state` (log: `server.log`) | `%USERPROFILE%\.antigem-web\state` |
+
+**Differences from the VS Code version:**
+- There is no editor around it:
+  - File links in chats open in the side panel's viewer.
+  - *Run in terminal* shows the command to copy.
+  - Attached files are copied from your browser to the computer AntiGem runs on.
+- Desktop notifications come from the browser. Allow them once: *Settings → Notifications → Send a test notification*.
+- While AntiGem is also open in VS Code, VS Code runs the Teams members, so team messages are never answered twice.
+  The browser version takes over when VS Code closes.
+- With `--host 0.0.0.0`:
+  - Anyone with the link can use your agents, so share it only on networks you trust.
+  - Interactive Apps and videos in chats do not load on the other device yet.
+
 ## Commands
 
 | Command | Default key |

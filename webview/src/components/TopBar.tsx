@@ -1,6 +1,6 @@
 // The 52dp TopAppBar of ui/chat/ChatScreen.kt: menu, chat title (cross-fades when it changes), the project pill with
 // the agents' status dot, and the new-chat button.
-import { createEffect, createMemo, createSignal, on, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, on, onCleanup, Show, type JSX } from 'solid-js';
 import { chatBackStack, chatWorkspaceUri, goBackConversation, newChat, newChatProjectUri, state } from '../state/store';
 import { AgentStatusDot, AgentStatusMenu } from './AgentStatus';
 import { feedScrolled } from './Feed';
@@ -10,7 +10,8 @@ import { alpha } from '../util/format';
 import { setProjectPickerOpen } from './ProjectPicker';
 import { stateColor, workspaceName } from '../util/format';
 
-export function TopBar(props: { onMenu: () => void }) {
+/** [extra]: a button before "New chat" (the browser version's side panel button; none in VS Code). */
+export function TopBar(props: { onMenu: () => void; extra?: JSX.Element }) {
   const [statusOpen, setStatusOpen] = createSignal(false);
   const [moreOpen, setMoreOpen] = createSignal(false);
   let moreEl: HTMLButtonElement | undefined;
@@ -119,6 +120,7 @@ export function TopBar(props: { onMenu: () => void }) {
           <AgentStatusMenu anchor={() => pillEl} open={statusOpen()} onClose={() => setStatusOpen(false)} />
 
         </div>
+        {props.extra}
         <button class="header-icon" title="New chat" onClick={() => newChat()}>
           <Icon name="add_comment" size={19} />
         </button>

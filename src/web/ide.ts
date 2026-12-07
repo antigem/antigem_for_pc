@@ -1,0 +1,121 @@
+// The browser version's side panel (Files / Changes): answered by the bridge, with the endpoints the Android app's IDE
+// and Git screens use (/api/tree, /api/file/read, /api/git/*). Only the browser version sends these (web.ide).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { BridgeManager } from '../core/bridge/BridgeManager';
+import type { GitDiff, GitStatus, IdeFile, IdeNode, IdeOp } from '../../shared/web';
+
+/** Text shown at most (a longer file shows its start). */
+const TEXT_MAX = 2 * 1024 * 1024;
+/** Pictures shown at most. */
+const IMAGE_MAX = 10 * 1024 * 1024;
+
+const q = (s: string) => encodeURIComponent(s);
+const home = (p: string) => (p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
+
+const byName = (a: IdeNode, b: IdeNode) => (a.isDir === b.isDir ? a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) : a.isDir ? -1 : 1);
+
+export async function runIdeOp(bridge: BridgeManager, op: IdeOp): Promise<unknown> {
+  switch (op.op) {
+    case 'tree': {
+      await bridge.ensureRunning();
+      const list = await bridge.json<IdeNode[]>(`/api/tree?depth=1&dir=${q(home(op.dir))}`);
+      return (Array.isArray(list) ? list : []).map((n) => ({ name: n.name, path: n.path, isDir: !!n.isDir, size: n.size ?? 0 })).sort(byName);
+    }
+    case 'read':
+      return readFile(bridge, home(op.path));
+    case 'browse':
+      return browse(home(op.dir));
+    case 'gitStatus': {
+      await bridge.ensureRunning();
+      return bridge.json<GitStatus>(`/api/git/status?project=${q(home(op.project))}`);
+    }
+    case 'gitDiff': {
+      await bridge.ensureRunning();
+      return bridge.json<GitDiff>(`/api/git/diff?project=${q(home(op.project))}&file=${q(op.file)}&staged=${op.staged}`);
+    }
+    case 'gitStage':
+    case 'gitUnstage':
+    case 'gitDiscard': {
+      await bridge.ensureRunning();
+      const route = op.op === 'gitStage' ? 'stage' : op.op === 'gitUnstage' ? 'unstage' : 'discard';
+      const r = await post(bridge, `/api/git/${route}`, { project: home(op.project), paths: op.paths });
+      if (!r?.success) throw new Error(r?.error || `git ${route} failed`);
+      return true;
+    }
+    case 'gitCommit': {
+      await bridge.ensureRunning();
+      const r = await post(bridge, '/api/git/commit', { project: home(op.project), message: op.message });
+      if (!r?.success) throw new Error(r?.error || 'git commit failed');
+      return r.output ?? '';
+    }
+  }
+}
+
+function post(bridge: BridgeManager, route: string, body: unknown): Promise<{ success?: boolean; error?: string; output?: string }> {
+  return bridge.json(route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
+}
+
+/** A file for the viewer: the bridge reads it and says what it is (text, picture, other). */
+async function readFile(bridge: BridgeManager, file: string): Promise<IdeFile> {
+  await bridge.ensureRunning();
+  const res = await bridge.fetch(`/api/file/read?path=${q(file)}&max=${IMAGE_MAX}`);
+  if (res.status === 413) {
+    // larger than asked: a text file shows its start, anything else only its size
+    const info = (await res.json().catch(() => ({}))) as { size?: number; category?: string; mime?: string };
+    const category = cat(info.category);
+    const out: IdeFile = { path: file, size: info.size ?? 0, category, mime: info.mime ?? '', truncated: true };
+    if (category === 'text') out.text = readStart(file, TEXT_MAX);
+    return out;
+  }
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(err?.error || `cannot read the file (HTTP ${res.status})`);
+  }
+  const category = cat(res.headers.get('X-File-Category'));
+  const mime = res.headers.get('X-File-Mime') ?? res.headers.get('Content-Type') ?? '';
+  const data = Buffer.from(await res.arrayBuffer());
+  const size = Number(res.headers.get('X-File-Size') ?? data.length) || data.length;
+  if (category === 'image') return { path: file, size, category, mime, base64: data.toString('base64') };
+  if (category === 'text') {
+    const truncated = data.length > TEXT_MAX;
+    return { path: file, size, category, mime, text: data.subarray(0, TEXT_MAX).toString('utf8'), truncated };
+  }
+  return { path: file, size, category, mime };
+}
+
+function cat(c: string | null | undefined): IdeFile['category'] {
+  return c === 'text' || c === 'image' ? c : 'binary';
+}
+
+function readStart(file: string, max: number): string {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(max);
+    const n = fs.readSync(fd, buf, 0, max, 0);
+    return buf.subarray(0, n).toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The folder picker: a folder's sub-folders (hidden ones last) and its parent. */
+function browse(dir: string): { dir: string; parent: string | null; folders: IdeNode[] } {
+  const abs = path.resolve(dir || os.homedir());
+  const folders: IdeNode[] = [];
+  for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+    let isDir = e.isDirectory();
+    if (!isDir && e.isSymbolicLink()) {
+      try {
+        isDir = fs.statSync(path.join(abs, e.name)).isDirectory();
+      } catch {
+        /* broken link */
+      }
+    }
+    if (isDir) folders.push({ name: e.name, path: path.join(abs, e.name), isDir: true, size: 0 });
+  }
+  folders.sort((a, b) => Number(a.name.startsWith('.')) - Number(b.name.startsWith('.')) || byName(a, b));
+  const parent = path.dirname(abs);
+  return { dir: abs, parent: parent === abs ? null : parent, folders };
+}

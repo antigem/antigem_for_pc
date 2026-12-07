@@ -1,0 +1,630 @@
+/* The browser version's layout (antigem-web, webview/src/web). Every rule here needs a class VS Code never sets
+   (.web-dock, .web-panel-docked, .web-*, .wp-*, .wf-*, .wg-*, .wv-*, .wd-*), so the VS Code view looks as before. */
+
+/* ------------------------------------------------------------------ the chat list beside the chat */
+
+.app.web-dock .drawer-scrim {
+  display: none;
+}
+.app.web-dock .drawer {
+  z-index: 4;
+  width: var(--web-dock-w, 300px);
+  max-width: none;
+  border-radius: 0;
+  box-shadow: none;
+  border-right: 1px solid color-mix(in srgb, var(--outline-variant) 45%, transparent);
+  transform: none;
+  visibility: visible;
+  transition: none;
+  pointer-events: auto;
+}
+.app.web-dock .screen {
+  margin-left: var(--web-dock-w, 300px);
+}
+.app.web-panel-docked .screen {
+  margin-right: var(--web-panel-w, 440px);
+}
+.header-icon.web-toggle-on {
+  color: var(--primary);
+}
+
+/* ------------------------------------------------------------------ the side panel */
+
+.web-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+  border-left: 1px solid color-mix(in srgb, var(--outline-variant) 45%, transparent);
+  transform: translateX(calc(100% + 24px));
+  visibility: hidden;
+  transition-property: transform, visibility;
+  transition-duration: var(--spring-spatial-dur, 300ms), 0s;
+  transition-timing-function: var(--spring-spatial, ease);
+  transition-delay: 0s, var(--spring-spatial-dur, 300ms);
+}
+.web-panel.shown {
+  transform: none;
+  visibility: visible;
+  transition-delay: 0s, 0s;
+}
+.web-panel.overlay {
+  z-index: 53;
+  border-radius: 16px 0 0 16px;
+  box-shadow: -2px 0 18px rgba(0, 0, 0, 0.25);
+}
+.web-panel-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 52;
+  background: var(--scrim);
+}
+.web-panel-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 2;
+}
+.web-panel-resize:hover,
+.web-panel-resize:active {
+  background: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.wp-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 48px;
+  padding: 0 6px 0 10px;
+  flex-shrink: 0;
+}
+.wp-tabs {
+  display: flex;
+  gap: 4px;
+}
+.wp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  font-size: calc(13.5 * var(--sp));
+  font-weight: 500;
+  color: var(--on-surface-variant);
+}
+.wp-tab:hover {
+  background: color-mix(in srgb, var(--on-surface) 7%, transparent);
+}
+.wp-tab.on {
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.wp-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: calc(11 * var(--sp));
+  line-height: 18px;
+  text-align: center;
+  color: var(--on-primary);
+  background: var(--primary);
+}
+.wp-spacer {
+  flex: 1;
+}
+.wp-btn,
+.wv-btn {
+  width: 32px;
+  height: 32px;
+  color: var(--on-surface-variant);
+}
+.wp-root {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 8px;
+  font-size: calc(12 * var(--sp));
+  color: var(--on-surface-variant);
+  flex-shrink: 0;
+}
+.wp-root span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.wp-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid color-mix(in srgb, var(--outline-variant) 35%, transparent);
+}
+.wp-pane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.wp-pane.hidden {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ Files */
+
+.wf {
+  padding: 4px 0 24px;
+}
+.wf-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 28px;
+  padding-right: 10px;
+  text-align: left;
+  font-size: calc(13 * var(--sp));
+  color: var(--on-surface);
+  white-space: nowrap;
+}
+.wf-row:hover {
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+}
+.wf-row.sel {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.wf-chev {
+  display: inline-flex;
+  width: 16px;
+  flex-shrink: 0;
+  color: var(--on-surface-variant);
+  transition: transform 120ms;
+}
+.wf-chev.open {
+  transform: rotate(90deg);
+}
+.wf-icon {
+  flex-shrink: 0;
+  color: var(--on-surface-variant);
+}
+.wf-row.dir .wf-icon {
+  color: var(--primary);
+}
+.wf-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wf-note {
+  padding: 8px 14px;
+  font-size: calc(12.5 * var(--sp));
+  color: var(--on-surface-variant);
+}
+.wf-note.error {
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+
+/* ------------------------------------------------------------------ Changes */
+
+.wg {
+  padding: 4px 0 24px;
+}
+.wg-branch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: calc(13 * var(--sp));
+  color: var(--on-surface-variant);
+}
+.wg-branch-name {
+  color: var(--on-surface);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wg-ab {
+  font-size: calc(12 * var(--sp));
+  font-family: var(--mono);
+}
+.wg-commit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 12px 10px;
+}
+.wg-message {
+  width: 100%;
+  resize: vertical;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--outline-variant) 70%, transparent);
+  background: var(--background);
+  color: var(--on-surface);
+  font: inherit;
+  font-size: calc(13 * var(--sp));
+}
+.wg-message:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+.wg-commit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.wg-commit-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wg-commit-n {
+  font-size: calc(11.5 * var(--sp));
+  opacity: 0.85;
+}
+.wg-section {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 6px 0 14px;
+  margin-top: 6px;
+}
+.wg-section-title {
+  flex: 1;
+  font-size: calc(11.5 * var(--sp));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
+}
+.wg-count {
+  margin-left: 4px;
+  font-weight: 500;
+}
+.wg-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px 0 0;
+}
+.wg-row:hover {
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+}
+.wg-row.sel {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.wg-file {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 100%;
+  padding-left: 22px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.wg-name {
+  font-size: calc(13 * var(--sp));
+  color: var(--on-surface);
+}
+.wg-name.gone {
+  text-decoration: line-through;
+}
+.wg-dir {
+  min-width: 0;
+  font-size: calc(11.5 * var(--sp));
+  color: var(--on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wg-actions {
+  display: none;
+  align-items: center;
+}
+.wg-row:hover .wg-actions,
+.wg-actions.always {
+  display: inline-flex;
+}
+.wg-act {
+  width: 26px;
+  height: 26px;
+  color: var(--on-surface-variant);
+}
+.wg-act:disabled {
+  opacity: 0.4;
+}
+.wg-status {
+  width: 16px;
+  margin-left: 4px;
+  font-family: var(--mono);
+  font-size: calc(12 * var(--sp));
+  font-weight: 600;
+  text-align: center;
+}
+.wg-status.s-M {
+  color: var(--warning);
+}
+.wg-status.s-A,
+.wg-status.s-U {
+  color: var(--success);
+}
+.wg-status.s-D {
+  color: var(--danger);
+}
+.wg-status.s-R,
+.wg-status.s-C {
+  color: var(--info);
+}
+
+/* ------------------------------------------------------------------ viewer */
+
+.wv {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wv-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 2px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 35%, transparent);
+  flex-shrink: 0;
+}
+.wv-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 4px;
+}
+.wv-name {
+  font-size: calc(13.5 * var(--sp));
+  font-weight: 500;
+  color: var(--on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wv-sub {
+  font-size: calc(11.5 * var(--sp));
+  color: var(--on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wv-note {
+  padding: 16px;
+  font-size: calc(13 * var(--sp));
+  color: var(--on-surface-variant);
+}
+.wv-note.error {
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+.wv-banner {
+  padding: 6px 14px;
+  font-size: calc(12 * var(--sp));
+  color: var(--on-surface-variant);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  flex-shrink: 0;
+}
+.wv-banner.diff {
+  background: none;
+  font-family: var(--mono);
+}
+.wv-add {
+  color: var(--success);
+  font-weight: 600;
+}
+.wv-del {
+  color: var(--danger);
+  font-weight: 600;
+}
+.wv-code {
+  --wv-lh: calc(19 * var(--sp));
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--code-bg);
+}
+.wv-code-inner {
+  position: relative;
+  display: flex;
+  min-width: max-content;
+  min-height: 100%;
+}
+.wv-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 12px 10px 12px 12px;
+  font-family: var(--mono);
+  font-size: calc(12.5 * var(--sp));
+  line-height: var(--wv-lh);
+  text-align: right;
+  color: var(--editor-muted, var(--on-surface-variant));
+  background: var(--code-bg);
+  border-right: 1px solid color-mix(in srgb, var(--outline-variant) 30%, transparent);
+  user-select: none;
+}
+.wv-code .wv-text {
+  flex: 1;
+  overflow: visible;
+  line-height: var(--wv-lh);
+}
+.wv-code .wv-diff {
+  min-width: max-content;
+}
+.wv-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  border-left: 2px solid var(--primary);
+}
+.wv-image {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  background-color: var(--code-bg);
+  background-image:
+    linear-gradient(45deg, color-mix(in srgb, var(--on-surface) 6%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--on-surface) 6%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--on-surface) 6%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--on-surface) 6%, transparent) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+}
+.wv-image img {
+  max-width: 100%;
+  height: auto;
+  image-rendering: auto;
+}
+.wv-meta {
+  font-size: calc(12 * var(--sp));
+  color: var(--on-surface-variant);
+}
+
+/* ------------------------------------------------------------------ dialogs and pop-ups */
+
+.wd-text {
+  margin: 0 0 10px;
+  font-size: calc(14 * var(--sp));
+  line-height: 1.5;
+  color: var(--on-surface-variant);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wd-mono {
+  font-family: var(--mono);
+  font-size: calc(12.5 * var(--sp));
+}
+.wd-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--outline-variant) 70%, transparent);
+  background: var(--background);
+  color: var(--on-surface);
+  font: inherit;
+}
+.wd-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+.wd-command {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  max-height: 240px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: calc(12.5 * var(--sp));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--code-text);
+  background: var(--code-bg);
+}
+.wd-folders {
+  margin-top: 8px;
+  max-height: 320px;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent);
+}
+.wd-folders .wf-row {
+  padding-left: 10px;
+}
+.web-update {
+  position: fixed;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 6px 6px 6px 14px;
+  border-radius: 14px;
+  background: var(--surface-container-high, var(--surface));
+  color: var(--on-surface);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  font-size: calc(13 * var(--sp));
+}
+.web-update-icon {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.web-update-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.web-toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(440px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.web-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: var(--surface-container-high, var(--surface));
+  color: var(--on-surface);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  border-left: 3px solid var(--info);
+  pointer-events: auto;
+  font-size: calc(13 * var(--sp));
+}
+.web-toast.warning {
+  border-left-color: var(--warning);
+}
+.web-toast.error {
+  border-left-color: var(--danger);
+}
+.web-toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
