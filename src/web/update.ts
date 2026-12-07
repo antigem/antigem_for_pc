@@ -21,6 +21,8 @@ export function packageTarget(): string | null {
   if (!arch) return null;
   if (process.platform === 'win32') return 'win32-x64';
   if (process.platform === 'linux' || process.platform === 'darwin') return `${process.platform}-${arch}`;
+  // Termux's Node says "android" (64-bit ARM phones only)
+  if (process.platform === 'android' && arch === 'arm64') return 'android-arm64';
   return null;
 }
 

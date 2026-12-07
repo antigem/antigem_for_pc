@@ -331,9 +331,17 @@ const listening = (port: number) =>
  */
 let mcpBound = false;
 let teamsLead = false;
+let teamsChecked = false;
+/**
+ * Started from the AntiGem app's own terminal on a phone (its home is the app's, not Termux's): the app keeps its Teams
+ * in that same home (~/.antigem/teams) and runs the members itself, so they never run here.
+ */
+const insideAntigemApp = (process.platform as string) === 'android' && /^\/data\/(data|user\/\d+)\/(?!com\.termux\/)[^/]+\//.test(os.homedir() + '/');
 const teamsLeader = async () => {
-  const lead = mcpBound && (MCP_PORT === VSCODE_MCP_PORT || !(await listening(VSCODE_MCP_PORT)));
-  if (lead === teamsLead) return;
+  const lead = mcpBound && !insideAntigemApp && (MCP_PORT === VSCODE_MCP_PORT || !(await listening(VSCODE_MCP_PORT)));
+  // (the first answer is logged too: who runs the members)
+  if (lead === teamsLead && teamsChecked) return;
+  teamsChecked = true;
   teamsLead = lead;
   teams.setLeader(lead);
   if (lead) teamChats = attachChats(teams, teamDms, { backend: (a) => app.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
@@ -341,7 +349,7 @@ const teamsLeader = async () => {
     teamChats?.detach();
     teamChats = null;
   }
-  log(lead ? '[teams] team members run here' : '[teams] AntiGem in VS Code runs the team members');
+  log(lead ? '[teams] team members run here' : insideAntigemApp ? '[teams] the AntiGem app runs the team members' : '[teams] AntiGem in VS Code runs the team members');
 };
 void mcp.start().then((bound) => {
   mcpBound = bound;
@@ -556,7 +564,8 @@ const updater =
     : null;
 
 function openBrowser(url: string) {
-  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
+  // Termux (Node says "android"): its own link opener
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : (process.platform as string) === 'android' ? 'termux-open-url' : 'xdg-open';
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
   try {
     const p = spawn(cmd, args, { stdio: 'ignore', detached: true });

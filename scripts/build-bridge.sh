@@ -28,6 +28,8 @@ targets=(
   "darwin  amd64  darwin-x64"
   "darwin  arm64  darwin-arm64"
   "windows amd64  win32-x64"
+  # Termux on Android phones (antigem-web only; the VSIX never ships it), built like the app's own phone bridge
+  "android arm64  android-arm64"
 )
 
 for entry in "${targets[@]}"; do

@@ -331,6 +331,22 @@ system).
 
 The Windows installer is new and has not been tested on a Windows PC yet. Windows on ARM runs the x64 build.
 
+### Android (Termux)
+
+On a phone, the [AntiGem app](https://github.com/antigem/antigem) is the full version. In [Termux](https://termux.dev)
+(64-bit ARM phones), the browser version runs as well:
+
+1. **Node.js and curl:** `pkg install nodejs curl`
+2. **Install AntiGem** (the same command as on Linux):
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
+   ```
+   The `antigem` command goes to Termux's own `bin` folder, which is always on the PATH.
+3. **Start it** with `antigem --open`. The page opens in the phone's browser.
+
+Only the agents that Termux itself can run work there: for example Codex (`pkg install codex`). The AntiGem app sets
+up the others (Antigravity, Claude Code, OpenCode) itself. The Termux version has not been tested on a phone yet.
+
 ### Using it
 
 - **The link:** it looks like `http://127.0.0.1:1270/?token=…`.
@@ -358,7 +374,7 @@ The Windows installer is new and has not been tested on a Windows PC yet. Window
 
 **Where things are:**
 
-| | Linux / macOS | Windows |
+| | Linux / macOS (Termux: the command is in `$PREFIX/bin`) | Windows |
 |---|---|---|
 | Command | `~/.local/bin/antigem` | `%USERPROFILE%\.antigem-web\bin\antigem.cmd` |
 | Program | `~/.antigem-web/app` | `%USERPROFILE%\.antigem-web\app` |

@@ -98,6 +98,7 @@ jobs:
           **Install or update**
           - Linux / macOS: \`curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/master/install-web.sh | sh\`
           - Windows (PowerShell): \`irm https://raw.githubusercontent.com/${{ github.repository }}/master/install-web.ps1 | iex\`
+          - Android (Termux, 64-bit ARM): \`pkg install nodejs curl\`, then the Linux / macOS command
 
           Then run \`antigem\` in a project folder and open the link it prints. Needs Node.js 20 or newer.
           An installed copy downloads newer versions by itself; they start the next time it starts.
