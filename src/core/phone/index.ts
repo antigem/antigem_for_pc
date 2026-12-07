@@ -19,6 +19,14 @@ export interface PairedPhone {
   name: string;
   publicKey: string;
   pairedAt: number;
+  /** The app that paired ("ai.antigem", debug "ai.antidev"; one phone can have both). Missing: an older app. */
+  app?: string;
+}
+
+/** How a paired phone is named in lists and prompts: its model, and which AntiGem when known. */
+export function phoneLabel(p: PairedPhone): string {
+  const app = p.app === 'ai.antigem' ? 'AntiGem' : p.app === 'ai.antidev' ? 'AntiGem Dev' : p.app;
+  return app ? `${p.name} · ${app}` : p.name;
 }
 
 export interface PhoneAccessDeps {
@@ -219,14 +227,16 @@ export class PhoneAccess {
         if (!s || Date.now() - s.at > 120_000) return send(404, { error: 'This pairing attempt expired. Try again.' });
         p.sessions.delete(String(j.session));
         if (!s.keys.phoneConfirmed(String(j.confirm ?? ''))) return send(403, { error: 'Wrong code.' });
-        const phone = JSON.parse(s.keys.openFromPhone(String(j.box ?? '')).toString('utf8')) as { phoneId?: string; phoneName?: string; publicKey?: string };
+        const phone = JSON.parse(s.keys.openFromPhone(String(j.box ?? '')).toString('utf8')) as { phoneId?: string; phoneName?: string; publicKey?: string; app?: string };
         const publicKey = String(phone.publicKey ?? '').trim();
         if (phone.phoneId !== s.phoneId || !validPhoneKey(publicKey, s.phoneId)) return send(400, { error: 'The phone sent a key this PC cannot use.' });
         const name = String(phone.phoneName ?? s.phoneName).replace(/[\r\n]/g, ' ').slice(0, 60) || 'Phone';
+        const app = typeof phone.app === 'string' && /^[A-Za-z][\w]*(\.[A-Za-z_][\w]*)+$/.test(phone.app) && phone.app.length <= 100 ? phone.app : undefined;
 
         // the phones that may log in from now on (one phone: this one replaces the others)
         const others = this.mode() === 'one' ? [] : this.phones().filter((x) => x.id !== s.phoneId);
-        const next = [...others, { id: s.phoneId, name, publicKey, pairedAt: Date.now() }];
+        const paired: PairedPhone = { id: s.phoneId, name, publicKey, pairedAt: Date.now(), ...(app ? { app } : {}) };
+        const next = [...others, paired];
         await editKeys(null, this.lines(next), this.keyFilePath());
         this.setPhones(next);
 
@@ -244,8 +254,8 @@ export class PhoneAccess {
           hubPort: hub,
           token: readToken(this.tokenFile()),
         };
-        this.d.log(`[phone] paired ${name}`);
-        this.lastPaired = name;
+        this.d.log(`[phone] paired ${phoneLabel(paired)}`);
+        this.lastPaired = phoneLabel(paired);
         // the code was used: pairing ends (another phone needs a new code)
         setTimeout(() => this.stopPairing(), 300);
         this.changed();
@@ -321,7 +331,7 @@ export class PhoneAccess {
         { kind: 'button', id: 'phone.stop', label: 'Stop pairing' },
       );
     } else {
-      const replacing = this.mode() === 'one' && phones.length ? phones.map((x) => x.name).join(', ') : '';
+      const replacing = this.mode() === 'one' && phones.length ? phones.map(phoneLabel).join(', ') : '';
       if (this.lastPaired) pair.push({ kind: 'info', id: 'phone.done', label: 'Paired', value: this.lastPaired, tone: 'ok' });
       pair.push({
         kind: 'button',
@@ -346,9 +356,10 @@ export class PhoneAccess {
           emptyText: 'No phone yet.',
           rows: phones.map((x) => ({
             id: x.id,
-            title: x.name,
-            subtitle: `Paired ${new Date(x.pairedAt).toLocaleDateString()}`,
-            actions: [{ id: 'remove', label: 'Remove', danger: true, confirm: `Remove ${x.name}? Its key is taken out and the bridge restarts with a new token, so a connection it has open now ends too. Running chats stop.` }],
+            title: phoneLabel(x),
+            // the app's own id tells two pairings of one phone apart (an older app does not say which AntiGem it is)
+            subtitle: `Paired ${new Date(x.pairedAt).toLocaleDateString()} · ${x.app ?? `id ${x.id.slice(0, 8)}`}`,
+            actions: [{ id: 'remove', label: 'Remove', danger: true, confirm: `Remove ${phoneLabel(x)}? Its key is taken out and the bridge restarts with a new token, so a connection it has open now ends too. Running chats stop.` }],
           })),
         },
         ...(phones.length > 1
@@ -392,7 +403,7 @@ export class PhoneAccess {
       if (mode === 'one' && phones.length > 1) {
         // keep the newest phone
         const keep = [...phones].sort((a, b) => b.pairedAt - a.pairedAt)[0];
-        if (!(await this.d.confirm(`Only one phone: ${phones.filter((x) => x !== keep).map((x) => x.name).join(', ')} lose access (${keep.name} stays).`, 'Remove them'))) return;
+        if (!(await this.d.confirm(`Only one phone: ${phones.filter((x) => x !== keep).map(phoneLabel).join(', ')} lose access (${phoneLabel(keep)} stays).`, 'Remove them'))) return;
         this.d.store.set(K_MODE, mode);
         await this.remove(phones.filter((x) => x !== keep).map((x) => x.id));
         return;
@@ -418,7 +429,8 @@ export class PhoneAccess {
         return;
       }
       if (id === 'phone.phones' && actionId === 'remove' && rowId) {
-        const name = this.phones().find((x) => x.id === rowId)?.name ?? 'Phone';
+        const p = this.phones().find((x) => x.id === rowId);
+        const name = p ? phoneLabel(p) : 'Phone';
         await this.remove([rowId]);
         return `${name} removed`;
       }

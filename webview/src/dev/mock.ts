@@ -2110,6 +2110,12 @@ function createMockPets(post: Post, setPref: (key: string, value: unknown) => vo
                 sendStore();
               }
               break;
+            case 'picture': {
+              // the real host downloads it; the kit's pictures are already data / local URLs (comet's link is broken)
+              const e = catalog().find((x) => x.key === m.key);
+              if (e?.previewUrl) setTimeout(() => post({ type: 'petStorePicture', previewUrl: e.previewUrl, dataUrl: e.previewUrl.includes('.invalid/') ? null : e.previewUrl }), 150 * SPEED);
+              break;
+            }
           }
           return true;
         case 'petRasterized':

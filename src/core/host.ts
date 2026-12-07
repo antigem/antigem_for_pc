@@ -462,7 +462,7 @@ export class AppHost {
   }
 
   /** The Pet Store page. */
-  private async petStoreAction(v: ViewState, action: 'open' | 'close' | 'refresh' | 'install' | 'addSource' | 'removeSource', key?: string, link?: string) {
+  private async petStoreAction(v: ViewState, action: 'open' | 'close' | 'refresh' | 'install' | 'addSource' | 'removeSource' | 'picture', key?: string, link?: string) {
     const pets = this.pets;
     if (!pets) throw new Error('The Pet Store is not available here');
     const store = pets.store;
@@ -506,6 +506,12 @@ export class AppHost {
         if (key) store.removeSource(key);
         send();
         return;
+      case 'picture': {
+        const e = store.all().find((x) => `${x.source.key}#${x.id}` === key);
+        if (!e?.previewUrl) return;
+        v.port.post({ type: 'petStorePicture', previewUrl: e.previewUrl, dataUrl: await store.picture(e) });
+        return;
+      }
     }
   }
 

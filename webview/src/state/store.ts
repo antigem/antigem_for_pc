@@ -189,6 +189,8 @@ export const [attentionChats, setAttentionChats] = createSignal<AttentionChatVie
 export const [petPlayCmd, setPetPlayCmd] = createSignal<{ what: string; ms: number } | null>(null, { equals: false });
 /** The Pet Store page's lists (the last the host sent). */
 export const [petStoreView, setPetStoreView] = createSignal<PetStoreView | null>(null);
+/** Store pictures the host downloaded (previewUrl → data URL; null = none to be had). See PetStorePage's StorePicture. */
+export const [petStorePictures, setPetStorePictures] = createSignal<Record<string, string | null>>({});
 /** pet_create wants an SVG frame drawn (Pet.tsx answers petRasterized). */
 export const [petRasterizeReq, setPetRasterizeReq] = createSignal<{ reqId: string; svg: string; width: number; height: number } | null>(null, {
   equals: false,
@@ -409,6 +411,9 @@ function onHostMessage(msg: HostToView) {
       break;
     case 'petStore':
       setPetStoreView(msg.store);
+      break;
+    case 'petStorePicture':
+      setPetStorePictures((m) => ({ ...m, [msg.previewUrl]: msg.dataUrl }));
       break;
     case 'petRasterize':
       setPetRasterizeReq({ reqId: msg.reqId, svg: msg.svg, width: msg.width, height: msg.height });

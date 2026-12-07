@@ -842,6 +842,8 @@ export type HostToView =
   | { type: 'petPlay'; what: string; ms: number }
   /** The Pet Store page's state (after petStore {open | refresh | install…}, and on each change while open). */
   | { type: 'petStore'; store: PetStoreView }
+  /** Answer to petStore {picture}: the entry's store picture (`previewUrl`) as a data URL, null when it cannot be had. */
+  | { type: 'petStorePicture'; previewUrl: string; dataUrl: string | null }
   /** pet_create needs an SVG frame drawn: the view draws `svg` at width × height and answers petRasterized. */
   | { type: 'petRasterize'; reqId: string; svg: string; width: number; height: number }
   /** Answer to petPackAction import: the pack it made (its result dialog), or null (cancelled, or failed: a toast says why). */
@@ -990,8 +992,11 @@ export type ViewToHost =
   | { type: 'petPackFiles'; id: string }
   /** Settings → Pets: import a zip (file picker), export a pack (save dialog), delete one (the host confirms). */
   | { type: 'petPackAction'; action: 'import' | 'export' | 'delete'; id?: string }
-  /** The Pet Store: `open` (send the cached lists, fetch when old), `refresh`, `install` an entry (key), `addSource` (link), `removeSource` (key), `close`. */
-  | { type: 'petStore'; action: 'open' | 'close' | 'refresh' | 'install' | 'addSource' | 'removeSource'; key?: string; link?: string }
+  /**
+   * The Pet Store: `open` (send the cached lists, fetch when old), `refresh`, `install` an entry (key), `addSource` (link),
+   * `removeSource` (key), `picture` (an entry's store picture, downloaded by the host: answered with petStorePicture), `close`.
+   */
+  | { type: 'petStore'; action: 'open' | 'close' | 'refresh' | 'install' | 'addSource' | 'removeSource' | 'picture'; key?: string; link?: string }
   /** Answer to petRasterize: a PNG data URL of the drawn SVG, or null with an error. */
   | { type: 'petRasterized'; reqId: string; dataUrl: string | null; error?: string }
   /** This view now shows conversation `id` (null = an empty new-chat screen for `agent`). */

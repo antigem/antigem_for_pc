@@ -1052,6 +1052,31 @@ open(sys.argv[1], 'wb').write(out)
     assert.equal(again.store.allSources().length, 0);
   });
 
+  await test('store pictures come through the host: data URL, saved copy, offline, not-a-picture refused', async () => {
+    const png = fs.readFileSync(path.join(packDir('bun'), 'idle.png'));
+    fs.writeFileSync(path.join(www, 'bun.png'), png);
+    const e = pets.store.all().find((x) => x.id === 'bun')!;
+    assert.equal(e.previewUrl, `${base}/bun.png`);
+    const url = await pets.store.picture(e);
+    assert.ok(url?.startsWith('data:image/png;base64,'), String(url).slice(0, 40));
+    assert.ok(Buffer.from(url!.split(',')[1], 'base64').equals(png));
+    const saved = path.join(process.env.ANTIGEM_PETS_DIR!, 'store', 'pictures');
+    assert.equal(fs.readdirSync(saved).length, 1);
+    // the same link again: one download for the whole store
+    assert.equal(await pets.store.picture(e), url);
+    // not a picture, or missing: no picture (and nothing kept), asked again next time
+    assert.equal(await pets.store.picture({ ...e, previewUrl: `${base}/index.json` }), null);
+    assert.equal(await pets.store.picture({ ...e, previewUrl: `${base}/missing.png` }), null);
+    assert.equal(fs.readdirSync(saved).length, 1);
+    // offline: the saved copy
+    if (server) (server as ChildProcess).kill();
+    server = null;
+    await new Promise((r) => setTimeout(r, 300));
+    (pets.store as unknown as { pictures: Map<string, unknown> }).pictures.clear();
+    assert.equal(await pets.store.picture(e), url);
+    assert.equal(await pets.store.picture({ ...e, previewUrl: `${base}/other.png` }), null);
+  });
+
   if (server) (server as ChildProcess).kill();
   pets.dispose();
   fs.rmSync(TMP, { recursive: true, force: true });

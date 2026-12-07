@@ -199,8 +199,15 @@ export class ClaudeTranscript {
     return null;
   }
 
-  /** The process ended: its background tasks ended with it. */
+  /** The process ended: its background tasks (commands, subagents) ended with it. */
   clearBackgroundTasks() {
+    this.flushHeldNotes();
+    for (const t of this.tools.values()) {
+      if (!t.background || t.status !== 'RUNNING') continue;
+      t.status = 'TERMINATED';
+      t.progress = null;
+      this.touch(t.turn);
+    }
     if (!this.bgTasks.size) return;
     for (const id of this.bgTasks) {
       const t = this.tools.get(this.taskToTool.get(id) ?? '');
@@ -223,6 +230,19 @@ export class ClaudeTranscript {
   private taskToTool = new Map<string, string>();
   /** Background tasks of the running process (background_tasks_changed); its commands' cards offer Stop. */
   private bgTasks = new Set<string>();
+  /** Tasks whose end already has its system card (the live event and a `<task-notification>` row both may tell it). */
+  private notifiedTasks = new Set<string>();
+  /** Agent card id → its live task notification, shown once the subagent's report is in (as the history orders them). */
+  private heldNotes = new Map<string, string>();
+
+  /** Shows the held task notification of the Agent card [toolId] (all of them without one). */
+  private flushHeldNotes(toolId?: string) {
+    for (const [id, xml] of [...this.heldNotes]) {
+      if (toolId != null && id !== toolId) continue;
+      this.heldNotes.delete(id);
+      this.onTaskNotificationMessage(xml);
+    }
+  }
   private activeTurn: AssistantTurn | null = null;
   private currentStreamMessageId: string | null = null;
   private stepCounter = 0;
@@ -258,6 +278,8 @@ export class ClaudeTranscript {
     this.pending.clear();
     this.taskToTool.clear();
     this.bgTasks.clear();
+    this.notifiedTasks.clear();
+    this.heldNotes.clear();
     this.activeTurn = null;
     this.resumable = false;
     this.skillResult = null;
@@ -684,6 +706,9 @@ export class ClaudeTranscript {
         const [title, body] = m ? systemCardText(text) : [`Subagent report · ${str(origin.from) || str(origin.senderTaskId)}`, report];
         this.addSystemCard(title, report || body);
       }
+      // its task notification (held until now, see onSystem) follows the report
+      const reportTool = this.agentToTool.get(str(origin.from) || str(origin.senderTaskId));
+      if (reportTool) this.flushHeldNotes(reportTool);
       if (uuid) this.lastEventUuid = uuid;
       return;
     }
@@ -791,10 +816,13 @@ export class ClaudeTranscript {
       this.touch(turn);
     }
     this.pending.clear();
-    // tools that never got a result in this turn are no longer running
-    for (const t of this.tools.values()) if (t.turn === turn && OPEN_STATUSES.has(t.status)) t.status = 'TERMINATED';
+    // tools that never got a result in this turn are no longer running; a background subagent got its launch result
+    // and keeps working after the turn (its task notification / hand-back ends it, or the process' exit)
+    for (const t of this.tools.values()) if (t.turn === turn && OPEN_STATUSES.has(t.status) && !(t.background && t.status === 'RUNNING')) t.status = 'TERMINATED';
     this.activeTurn = null;
-    this.resumable = turn != null;
+    // a result without a reply (the CLI took in a subagent's report or a task notification and said nothing) leaves
+    // the last reply open to continue
+    if (turn) this.resumable = true;
   }
 
   /**
@@ -859,14 +887,33 @@ export class ClaudeTranscript {
       case 'task_notification': {
         if (typeof s.task_id === 'string') this.bgTasks.delete(s.task_id);
         const toolId = str(s.tool_use_id) || (typeof s.task_id === 'string' ? this.taskToTool.get(s.task_id) : undefined);
-        if (!toolId) return;
-        const t = this.tools.get(toolId);
-        if (t) {
-          const status = str(s.status);
-          if (t.background) this.finishBackgroundTool(t, status.toLowerCase(), str(s.summary));
-          else t.progress = [status ? status.charAt(0).toUpperCase() + status.slice(1) : null, typeof s.summary === 'string' ? s.summary : null].filter(Boolean).join(': ');
-          this.touch(t.turn);
+        const t = toolId ? this.tools.get(toolId) : undefined;
+        // a task that outlived its call ended (a background command or subagent: its call already has its result).
+        // The live stream has no `<task-notification>` row for it (the history does): the same system card and end
+        // state come from this event's fields
+        if (!t) break;
+        if (t.background || t.status !== 'RUNNING') {
+          if (!str(s.status)) break;
+          let ev: Record<string, any> = s;
+          // a background subagent's event only says its report comes as a message; the history's row says
+          // `Agent "<description>" finished` and comes after that report: so does this card (held until the report)
+          if ((t.name === 'Agent' || t.name === 'Task') && /^This agent's report was delivered/.test(str(s.summary))) {
+            const d = str(t.input?.description).trim();
+            ev = { ...s, summary: d ? `Agent "${d}" finished` : 'Agent finished' };
+            if (!t.handback) {
+              this.finishBackgroundTool(t, str(s.status).toLowerCase(), '');
+              this.touch(t.turn);
+              this.heldNotes.set(t.id, taskNotificationXml(ev));
+              break;
+            }
+          }
+          this.onTaskNotificationMessage(taskNotificationXml(ev));
+          break;
         }
+        // a foreground task (a subagent inside the turn): its card's progress line
+        const status = str(s.status);
+        t.progress = [status ? status.charAt(0).toUpperCase() + status.slice(1) : null, typeof s.summary === 'string' ? s.summary : null].filter(Boolean).join(': ');
+        this.touch(t.turn);
         break;
       }
     }
@@ -1146,6 +1193,11 @@ export class ClaudeTranscript {
       // how the task ended also goes on the card of the call that started it
       tool.backgroundResult = title;
       this.touch(tool.turn);
+    }
+    if (taskId) {
+      const key = `${taskId}|${status}`;
+      if (this.notifiedTasks.has(key)) return;
+      this.notifiedTasks.add(key);
     }
     this.addSystemCard(title, body);
   }
@@ -1607,6 +1659,30 @@ function localImage(p: string, toolUseId: string): ChatAttachment[] {
 // ---------------------------------------------------------------- system cards
 
 /** XML character references back to their characters (&amp; last, so "&amp;lt;" stays "&lt;"). */
+/**
+ * A live `task_notification` event as the `<task-notification>` row the history keeps for it (same fields, escaped
+ * the same way), so both show the same system card.
+ */
+export function taskNotificationXml(s: Record<string, any>): string {
+  const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const field = (k: string, v: unknown) => (typeof v === 'string' && v.trim() ? `<${k}>${esc(v)}</${k}>` : typeof v === 'number' && Number.isFinite(v) ? `<${k}>${v}</${k}>` : '');
+  const u = obj(s.usage);
+  const usage = u ? [field('subagent_tokens', u.total_tokens ?? u.subagent_tokens), field('tool_uses', u.tool_uses), field('duration_ms', u.duration_ms)].join('') : '';
+  return [
+    '<task-notification>',
+    field('task-id', s.task_id),
+    field('tool-use-id', s.tool_use_id),
+    field('output-file', s.output_file),
+    field('status', s.status),
+    field('summary', s.summary),
+    field('result', s.result),
+    usage ? `<usage>${usage}</usage>` : '',
+    '</task-notification>',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 export function unescapeXml(v: string): string {
   if (!v.includes('&')) return v;
   return v.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#39;/g, "'").replace(/&amp;/g, '&');

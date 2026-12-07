@@ -6,7 +6,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import type { PetStoreEntryView } from '@shared/protocol';
 import { usesPack, withPack } from '../pets/kinds';
 import { fmt, T } from '../pets/texts';
-import { petStoreView, send } from '../state/store';
+import { petStorePictures, petStoreView, send } from '../state/store';
 import { Dialog } from '../ui/primitives';
 import { Chip } from './Settings';
 import { packInfo } from '../pets/pack/packs';
@@ -229,19 +229,30 @@ export function PetStorePage() {
   );
 }
 
-/** The store picture (https, from the pet's index), or its emoji. */
+/** Pictures asked of the host in this view (each once; a failed one is asked again when the store reopens). */
+const askedPictures = new Set<string>();
+
+/**
+ * The store picture, or its emoji. The host downloads it (petStore {picture}) like the lists: a view's own request to
+ * GitHub showed no pictures on macOS.
+ */
 function StorePicture(props: { e: PetStoreEntryView; class: string }) {
   const [broken, setBroken] = createSignal(false);
+  const picture = () => (props.e.previewUrl ? petStorePictures()[props.e.previewUrl] : undefined);
+  createEffect(() => {
+    const url = props.e.previewUrl;
+    if (!url || askedPictures.has(url) || url in petStorePictures()) return;
+    askedPictures.add(url);
+    send({ type: 'petStore', action: 'picture', key: props.e.key });
+  });
+  onCleanup(() => {
+    // the store page closed: a picture still missing is asked again next time
+    if (props.e.previewUrl && !picture()) askedPictures.delete(props.e.previewUrl);
+  });
   return (
     <div class={`petstore-pic ${props.class}`}>
-      <Show when={props.e.previewUrl && !broken()} fallback={<span class="petstore-pic-emoji">{props.e.emoji || '🐾'}</span>}>
-        <img
-          src={props.e.previewUrl}
-          alt={props.e.name}
-          loading="lazy"
-          classList={{ pixel: props.e.pixelArt }}
-          onError={() => setBroken(true)}
-        />
+      <Show when={picture() && !broken()} fallback={<span class="petstore-pic-emoji">{props.e.emoji || '🐾'}</span>}>
+        <img src={picture()!} alt={props.e.name} classList={{ pixel: props.e.pixelArt }} onError={() => setBroken(true)} />
       </Show>
     </div>
   );

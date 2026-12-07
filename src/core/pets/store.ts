@@ -4,6 +4,7 @@
 // holds them and checked against their SHA-256, then go through the normal pack import. A pet shows Update when the
 // store's zip differs from the one installed from it. Lists are fetched when the store opens (or Refresh) and kept in
 // …/pets/store/ for offline viewing, with the user's sources.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PetPackInfo, PetStoreEntryView, PetStoreView } from '../../../shared/protocol';
@@ -17,6 +18,8 @@ export const DEFAULT_REPO = 'antigem/antigem_pets';
 const OLD_DEFAULT_REPO = 'SantoshKurmi/antigem_pets';
 const INDEX_FORMAT = 'antigem-pet-index';
 const MAX_INDEX = 4 * 1024 * 1024;
+/** A store picture bigger than this is not shown (the emoji is). */
+const MAX_PICTURE = 2 * 1024 * 1024;
 const COMMIT = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 /** A file path in a community pet's repository: plain URL-safe names, no "..". */
@@ -416,6 +419,65 @@ export class PetStore {
     }
   }
 
+  // ------------------------------------------------------------------------------------------------ pictures
+
+  /** previewUrl → its data URL (null: it could not be had), while the host runs; failures are tried again later. */
+  private pictures = new Map<string, Promise<string | null>>();
+
+  /**
+   * [e]'s store picture as a data URL. The host downloads it like the lists (a view's own image requests failed on
+   * macOS: no pictures, only names) and keeps it in …/pets/store/pictures for the store offline. null: no picture,
+   * not a PNG / GIF / JPEG / WebP, over 2 MB, or no network and no copy.
+   */
+  picture(e: StoreEntry): Promise<string | null> {
+    const url = e.previewUrl;
+    if (!url) return Promise.resolve(null);
+    let job = this.pictures.get(url);
+    if (!job) {
+      job = this.loadPicture(url).catch(() => null);
+      this.pictures.set(url, job);
+      void job.then((r) => {
+        if (r == null) this.pictures.delete(url);
+      });
+    }
+    return job;
+  }
+
+  private async loadPicture(url: string): Promise<string | null> {
+    const file = path.join(this.dir, 'pictures', createHash('sha256').update(url).digest('hex').slice(0, 40));
+    const saved = (): string | null => {
+      try {
+        return pictureDataUrl(fs.readFileSync(file));
+      } catch {
+        return null;
+      }
+    };
+    // a picture pinned to a commit never changes: the saved copy is it; a branch link is read again (copy = offline)
+    const pinned = /\/[0-9a-f]{40}\//.test(url);
+    if (pinned) {
+      const s = saved();
+      if (s) return s;
+    }
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': 'AntiGem' }, redirect: 'follow', signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`the server answered ${res.status}`);
+      if (Number(res.headers.get('content-length') ?? 0) > MAX_PICTURE) return null;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > MAX_PICTURE) return null;
+      const dataUrl = pictureDataUrl(buf);
+      if (!dataUrl) return null;
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, buf);
+      } catch {
+        /* shown, just not kept */
+      }
+      return dataUrl;
+    } catch {
+      return pinned ? null : saved();
+    }
+  }
+
   /** The zip's SHA-256 (progress shown under [key]); over 64 MB stops it. */
   private async download(url: string, to: string, e: StoreEntry, key: string): Promise<string> {
     fs.rmSync(to, { force: true });
@@ -441,4 +503,19 @@ export class PetStore {
       throw x;
     }
   }
+}
+
+/** [b] as a data URL when it is a PNG, GIF, JPEG or WebP picture (by its first bytes), else null. */
+export function pictureDataUrl(b: Buffer): string | null {
+  const mime =
+    b.length > 8 && b.readUInt32BE(0) === 0x89504e47
+      ? 'image/png'
+      : b.length > 6 && b.toString('latin1', 0, 4) === 'GIF8'
+        ? 'image/gif'
+        : b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
+          ? 'image/jpeg'
+          : b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP'
+            ? 'image/webp'
+            : null;
+  return mime ? `data:${mime};base64,${b.toString('base64')}` : null;
 }
