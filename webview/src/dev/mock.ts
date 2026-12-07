@@ -31,6 +31,7 @@ import { createMockTeams } from './mockTeams';
 import { createMockJarvisAvatar } from './mockJarvisAvatar';
 import { mockCheckpointRequest, mockRestorePoints } from './mockCheckpoints';
 import { cardsChat } from './mockCards';
+import { createMockVoice } from './mockVoice';
 
 type Post = (m: HostToView) => void;
 
@@ -1005,6 +1006,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
   const jstate = jarvisState();
   // ?jarvisavatar: the custom avatar on with drawn pictures; ?jarvislook: Settings → Jarvis → Screen & look
   const mockAvatar = createMockJarvisAvatar(post, jstate);
+  const mockVoice = createMockVoice(post);
   let mockNotes: NoteView[] = [
     { id: 'n1', kind: 'todo', title: 'Ship the weather dashboard', text: '', items: [{ id: 'i1', text: 'Hourly chart on canvas', done: true }, { id: 'i2', text: 'Reduced-motion fallback', done: true }, { id: 'i3', text: 'Smaller forecast cards on phones', done: false }, { id: 'i4', text: 'Lighthouse pass', done: false }], pinned: true, createdAt: now - 3 * DAY, updatedAt: now - 20 * MIN },
     { id: 'n2', kind: 'note', title: 'API keys', text: 'OpenWeather: in .env as WEATHER_KEY\nNever commit it — the agent knows (see CLAUDE.md).', items: [], pinned: false, createdAt: now - 5 * DAY, updatedAt: now - 2 * HOUR },
@@ -1048,6 +1050,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
     if (mockPets.handle(m)) return;
     if (mockTeams.handle(m)) return;
     if (mockAvatar.handle(m)) return;
+    if (mockVoice.handle(m)) return;
     switch (m.type) {
       case 'ready': {
         const view = (params.get('view') as 'sidebar' | 'panel') ?? 'sidebar';
@@ -1131,6 +1134,7 @@ export function startMock(post: Post): (m: ViewToHost) => void {
             2500 * SPEED,
           );
         mockPets.ready();
+        mockVoice.ready();
         mockAvatar.ready();
         mockTeams.ready();
         // shared view prefs arrive a moment later (the view starts on its defaults)

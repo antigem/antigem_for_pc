@@ -31,6 +31,7 @@ import { pathBaseName } from '../util/paths';
 import { quotaPillWindow } from '../theme';
 import { openAgentSettings, openSettings, setThemePanelOpen } from '../state/settings';
 import { slashMenuOpened } from '../state/skills';
+import { callActive, onCallButton } from '../voice/state';
 import { expandMentions, mentionLabel, mentionToken, shortenMentions, shortMentionText, splitPicked, type Mention } from '../util/mentions';
 
 export const [modelSheetOpen, setModelSheetOpen] = createSignal(false);
@@ -628,6 +629,18 @@ export function InputBar() {
                 <Icon name="chevron_down" size={14} class="model-pill-chev" />
               </button>
             </div>
+            {/* a live voice call with Antigravity about this chat (its voice mode); also while the agent works */}
+            <Show when={state.chat.agent === 'AGY' && !state.chat.readOnly}>
+              <button
+                class="call-btn"
+                classList={{ active: callActive() }}
+                title={callActive() ? 'Open voice call' : 'Start voice call'}
+                aria-label={callActive() ? 'Open voice call' : 'Start voice call'}
+                onClick={onCallButton}
+              >
+                <Icon name="headset_mic" size={18} />
+              </button>
+            </Show>
             <div class="send-slot">
               <Show
                 when={isRunning() && !canSend()}

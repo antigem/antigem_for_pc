@@ -11,6 +11,7 @@ import type {
   QueuedMessage,
 } from './model';
 import type { MemberDetailView, TeamChatLinesView, TeamsAction, TeamsSnapshot } from './teams';
+import type { VoiceAction, VoiceCallView, VoiceChatRecord, VoicePrefsView } from './voice';
 
 export type AgentRunState = 'online' | 'starting' | 'offline' | 'error' | 'disabled' | 'not_installed';
 
@@ -855,7 +856,16 @@ export type HostToView =
   /** Open the Teams page (the status bar item, a command), on a member's page when memberId is set. */
   | { type: 'teamsShow'; memberId?: string | null; needs?: boolean }
   /** Answer to teamsChat: a group / team / side chat's newest lines. */
-  | { type: 'teamsChatLines'; view: TeamChatLinesView };
+  | { type: 'teamsChatLines'; view: TeamChatLinesView }
+  // ---- Antigravity voice calls (src/core/agy/voice, shared/voice.ts)
+  /** The call (its log only when it changed since the last one) and the call settings. */
+  | { type: 'voiceCall'; call: Omit<VoiceCallView, 'log'> & { log?: string[] }; prefs: VoicePrefsView }
+  /** The call's microphone and voice loudness (0..1), about 20 times a second while a call runs. */
+  | { type: 'voiceLevels'; mic: number; voice: number }
+  /** Answer to the voice action `sample`: the sample as a data URL, or why it can't be played. */
+  | { type: 'voiceSample'; voice: string; dataUrl: string | null; error?: string }
+  /** The voice calls the hub saved for a chat (answer to the voice action `chats`, and after a call ends). */
+  | { type: 'voiceChats'; conversationId: string; chats: VoiceChatRecord[] };
 
 /**
  * One thing a chat waits for (the app's AttentionHub.Item): an approval, a question or a plan review. `options`: a
@@ -1148,4 +1158,6 @@ export type ViewToHost =
   | { type: 'teamsMember'; id: string }
   /** A group / team / side chat's page shows (again after each change): its newest lines. */
   | { type: 'teamsChat'; id: string }
-  | { type: 'teamsAction'; reqId: string; action: TeamsAction };
+  | { type: 'teamsAction'; reqId: string; action: TeamsAction }
+  /** An Antigravity voice call request (shared/voice.ts). */
+  | ({ type: 'voice' } & VoiceAction);

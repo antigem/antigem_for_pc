@@ -162,6 +162,16 @@ import i_chat from '@material-design-icons/svg/outlined/chat.svg?raw';
 import i_cloud_sync from '@material-design-icons/svg/outlined/cloud_sync.svg?raw';
 import i_folder_special from '@material-design-icons/svg/outlined/folder_special.svg?raw';
 import i_lan from '@material-design-icons/svg/outlined/lan.svg?raw';
+// Antigravity voice calls (webview/src/voice)
+import i_headset_mic from '@material-design-icons/svg/round/headset_mic.svg?raw';
+import i_call_end from '@material-design-icons/svg/round/call_end.svg?raw';
+import i_mic from '@material-design-icons/svg/round/mic.svg?raw';
+import i_mic_off from '@material-design-icons/svg/round/mic_off.svg?raw';
+import i_closed_caption from '@material-design-icons/svg/round/closed_caption.svg?raw';
+import i_closed_caption_disabled from '@material-design-icons/svg/round/closed_caption_disabled.svg?raw';
+import i_volume_up from '@material-design-icons/svg/round/volume_up.svg?raw';
+import i_chevron_left from '@material-design-icons/svg/filled/keyboard_arrow_left.svg?raw';
+import i_arrow_forward from '@material-design-icons/svg/round/arrow_forward.svg?raw';
 
 const raw = {
   lan: i_lan,
@@ -325,6 +335,15 @@ const raw = {
   account_tree: i_account_tree,
   replay: i_replay,
   move_down: i_move_down,
+  headset_mic: i_headset_mic,
+  call_end: i_call_end,
+  mic: i_mic,
+  mic_off: i_mic_off,
+  closed_caption: i_closed_caption,
+  closed_caption_disabled: i_closed_caption_disabled,
+  volume_up: i_volume_up,
+  chevron_left: i_chevron_left,
+  arrow_forward: i_arrow_forward,
 };
 
 export type IconName = keyof typeof raw;

@@ -42,6 +42,8 @@ import { openConversation } from './state/store';
 import { PromptListDialog } from './components/PromptNav';
 import { WallpaperThemesIntro } from './components/WallpaperUi';
 import { Icon } from './ui/primitives';
+import { VoiceCallPill } from './voice/CallScreen';
+import { VoiceLayer } from './voice/Transcript';
 
 export function App() {
   const [drawerOpen, setDrawerOpen] = createSignal(false);
@@ -131,6 +133,8 @@ export function App() {
           <Show when={!state.chat.readOnly && state.chat.conversationId} keyed>
             {(id) => <JarvisCommandStrip chatId={id} />}
           </Show>
+          {/* an Antigravity voice call minimized here (or open in another view): the bar above the message box */}
+          <VoiceCallPill />
           {/* the agent's controls strip (ClaudeControlsStrip / CodexControlsStrip / OpenCodeControlsStrip) */}
           <Show when={!state.chat.readOnly}>
             <ControlsStrip />
@@ -164,6 +168,8 @@ export function App() {
       {/* project checkpoints: the restore sheet and the ask-once question */}
       <CheckpointsLayer />
       <JarvisPanel />
+      {/* Antigravity voice calls: the call screen, the voice picker, a call's transcript */}
+      <VoiceLayer />
       {/* Gemmy, the floating buddy over every screen, and its one-time intro (GemmyOverlay) */}
       <PetLayer />
       <Show when={firstRun()}>

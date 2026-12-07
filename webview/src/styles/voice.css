@@ -1,0 +1,784 @@
+/* Antigravity voice calls (webview/src/voice): the call button, the call screen, its bar, the voice picker, the call
+   lines in the chat and the transcript. Sizes follow the app's AgyVoiceCallUi.kt (dp → px, sp → --sp). */
+
+/* ---- the call button in the message box */
+.call-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  margin-right: 6px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--background);
+  border: 1px solid color-mix(in srgb, var(--on-surface) 8%, transparent);
+  color: color-mix(in srgb, var(--on-surface) 75%, transparent);
+  transition: background-color 120ms;
+}
+.call-btn:hover {
+  background: color-mix(in srgb, var(--on-surface) 6%, var(--background));
+}
+.call-btn.active {
+  background: var(--info);
+  border-color: var(--info);
+  color: #fff;
+}
+
+/* ---- the call screen */
+.vc-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 880;
+  display: flex;
+  color: #fff;
+  overflow: hidden;
+  animation: vc-in 220ms var(--fast-out-slow-in);
+}
+@keyframes vc-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes vc-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes vc-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+.vc-wash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.vc-col {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 18px 8px;
+}
+.vc-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.vc-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.85);
+  background: transparent;
+}
+.vc-icon:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.vc-icon.small {
+  color: rgba(255, 255, 255, 0.6);
+}
+.vc-icon:disabled {
+  opacity: 0.25;
+  background: transparent;
+}
+.vc-titles {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+}
+.vc-title {
+  font-size: calc(16 * var(--sp));
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-sub {
+  font-size: calc(12 * var(--sp));
+  color: rgba(255, 255, 255, 0.55);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-clock {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: calc(12.5 * var(--sp));
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.vc-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  animation: vc-dot 800ms ease-in-out infinite alternate;
+}
+@keyframes vc-dot {
+  from {
+    opacity: 0.35;
+  }
+}
+.vc-status {
+  margin-top: 10px;
+  min-height: 20px;
+  text-align: center;
+  font-size: calc(14 * var(--sp));
+  color: rgba(255, 255, 255, 0.6);
+}
+.vc-status.live {
+  color: rgba(255, 255, 255, 0.8);
+}
+.vc-note {
+  margin-top: 2px;
+  text-align: center;
+  font-size: calc(11.5 * var(--sp));
+  color: rgba(255, 255, 255, 0.45);
+}
+.vc-orb-box {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+}
+.vc-orb {
+  width: min(92cqw, 92cqh);
+  height: min(92cqw, 92cqh);
+  cursor: pointer;
+}
+/* the glow fades out before the canvas edge (no square around the orb in a narrow view) */
+.vc-orb,
+.vp-orb {
+  mask-image: radial-gradient(circle closest-side, #000 72%, transparent 100%);
+}
+.vc-captions {
+  height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* the oldest lines fade out at the top */
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 35%, #000 100%);
+  scrollbar-width: none;
+}
+.vc-captions::-webkit-scrollbar {
+  display: none;
+}
+.vc-captions-empty {
+  height: 170px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px;
+  text-align: center;
+  font-size: calc(13 * var(--sp));
+  color: rgba(255, 255, 255, 0.45);
+}
+.vc-line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.vc-line.user {
+  align-items: flex-end;
+}
+.vc-line-who {
+  font-size: calc(10.5 * var(--sp));
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.45);
+}
+.vc-line-text {
+  max-width: 320px;
+  font-size: calc(15.5 * var(--sp));
+  line-height: 1.36;
+  color: rgba(255, 255, 255, 0.95);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.vc-line.user .vc-line-text {
+  font-size: calc(14 * var(--sp));
+  color: rgba(255, 255, 255, 0.72);
+  text-align: right;
+}
+.vc-line-text.interim {
+  font-style: italic;
+}
+.vc-controls {
+  margin-top: 14px;
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+}
+.vc-ctl {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.vc-round {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: background-color 150ms, color 150ms;
+}
+.vc-round:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.vc-round.active {
+  background: #fff;
+  color: #07080c;
+  border-color: transparent;
+}
+.vc-end {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e5484d;
+  color: #fff;
+}
+.vc-end:hover {
+  background: #ee5d61;
+}
+.vc-ctl-label {
+  font-size: calc(11.5 * var(--sp));
+  color: rgba(255, 255, 255, 0.7);
+  white-space: nowrap;
+}
+
+/* failure */
+.vc-fail {
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.vc-fail-title {
+  font-size: calc(15 * var(--sp));
+  font-weight: 600;
+}
+.vc-fail-text {
+  margin-top: 6px;
+  font-size: calc(13 * var(--sp));
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.75);
+  overflow-wrap: anywhere;
+}
+.vc-fail-actions {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.vc-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: calc(13 * var(--sp));
+}
+.vc-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.vc-pill-btn.primary {
+  background: #fff;
+  color: #07080c;
+  font-weight: 600;
+}
+.vc-pill-btn.wide {
+  flex: 1;
+  padding: 11px;
+  font-weight: 600;
+}
+.vc-pill-btn.wide2 {
+  flex: 1.4;
+  padding: 11px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-pill-btn.full {
+  width: 100%;
+  margin-top: 12px;
+  padding: 11px;
+  font-weight: 600;
+}
+
+/* the Voice panel and the call log: sheets over the call */
+.vc-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  animation: vc-fade 180ms ease-out;
+}
+.vc-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: 640px;
+  max-height: 88%;
+  margin: 0 auto;
+  overflow-y: auto;
+  padding: 14px 18px;
+  border-radius: 24px 24px 0 0;
+  background: #14161c;
+  animation: vc-up 260ms var(--fast-out-slow-in);
+}
+.vc-sheet-handle {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 12px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.2);
+}
+.vc-sheet-head {
+  display: flex;
+  align-items: center;
+}
+.vc-sheet-title {
+  flex: 1;
+  margin-top: 6px;
+  font-size: calc(16 * var(--sp));
+  font-weight: 700;
+}
+.vc-link {
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: calc(13 * var(--sp));
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.75);
+}
+.vc-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.vc-hint {
+  font-size: calc(12 * var(--sp));
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.5);
+}
+.vc-voices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+.vc-voice {
+  min-width: 0;
+  padding: 10px;
+  text-align: left;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+.vc-voice:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.vc-voice-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vc-swatch {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.vc-voice-name {
+  flex: 1;
+  min-width: 0;
+  font-size: calc(13.5 * var(--sp));
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-voice-tone {
+  margin-top: 2px;
+  font-size: calc(10.5 * var(--sp));
+  color: rgba(255, 255, 255, 0.55);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-voice-tone.inuse {
+  color: rgba(255, 255, 255, 0.8);
+}
+.vc-chips {
+  display: flex;
+  gap: 6px;
+  padding: 8px 0 14px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.vc-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font-size: calc(12.5 * var(--sp));
+  font-weight: 500;
+  white-space: nowrap;
+}
+.vc-chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.vc-chip.on {
+  background: #fff;
+  color: #07080c;
+}
+.vc-chip.grow {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 0;
+}
+.vc-speeds {
+  display: flex;
+  gap: 6px;
+  padding-top: 8px;
+}
+.vc-sheet-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.vc-log {
+  max-height: 50vh;
+  margin-top: 10px;
+  overflow-y: auto;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: calc(11.5 * var(--sp));
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.85);
+}
+.vc-log-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the call's bar above the message box */
+.vc-bar {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  margin: 4px 12px;
+  padding: 6px 4px 6px 12px;
+  border-radius: 18px;
+  color: #fff;
+  cursor: pointer;
+}
+.vc-bar-orb {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  transition: transform 120ms linear;
+}
+.vc-bar-text {
+  flex: 1;
+  min-width: 0;
+  margin-left: 10px;
+}
+.vc-bar-title {
+  font-size: calc(13 * var(--sp));
+  font-weight: 600;
+  white-space: nowrap;
+}
+.vc-bar-status {
+  font-size: calc(11.5 * var(--sp));
+  color: rgba(255, 255, 255, 0.65);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vc-bar-end {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  margin-right: 6px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e5484d;
+  color: #fff;
+}
+
+/* ---- a call in the chat */
+.vc-marker {
+  width: 100%;
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.vc-marker:hover {
+  color: color-mix(in srgb, var(--on-surface) 62%, transparent);
+}
+.vc-marker.live {
+  color: var(--info);
+}
+.vc-marker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ---- a call's transcript (bottom sheet) */
+.vt-body {
+  padding: 0 18px 18px;
+}
+.vt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vt-titles {
+  flex: 1;
+  min-width: 0;
+}
+.vt-title {
+  font-size: calc(16 * var(--sp));
+  font-weight: 700;
+}
+.vt-sub {
+  font-size: calc(12 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 55%, transparent);
+}
+.vt-lines {
+  max-height: 60vh;
+  margin-top: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.vt-handoff {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: calc(11.5 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 55%, transparent);
+}
+.vt-line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.vt-line.user {
+  align-items: flex-end;
+}
+.vt-who {
+  font-size: calc(10.5 * var(--sp));
+  color: color-mix(in srgb, var(--on-surface) 55%, transparent);
+}
+.vt-who.voice {
+  font-weight: 600;
+  color: color-mix(in srgb, var(--info) 85%, transparent);
+}
+.vt-bubble {
+  max-width: 300px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--surface-variant);
+  font-size: calc(14.5 * var(--sp));
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.vt-text {
+  max-width: 320px;
+  font-size: calc(14.5 * var(--sp));
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the voice picker */
+.vp-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 890;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 0;
+  color: #fff;
+  background-image: linear-gradient(to bottom, transparent, #07080c 66%, #07080c);
+  transition: background-color 450ms;
+  animation: vc-in 220ms var(--fast-out-slow-in);
+}
+.vp-top {
+  display: flex;
+  padding: 0 8px;
+}
+.vp-title {
+  text-align: center;
+  font-size: calc(24 * var(--sp));
+  font-weight: 700;
+}
+.vp-sub {
+  padding: 6px 32px 0;
+  text-align: center;
+  font-size: calc(13.5 * var(--sp));
+  color: rgba(255, 255, 255, 0.6);
+}
+.vp-pager {
+  position: relative;
+  flex: 1;
+  min-height: 200px;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+}
+.vp-track {
+  display: flex;
+  height: 100%;
+  transition: transform 320ms var(--fast-out-slow-in);
+}
+.vp-track.dragging {
+  transition: none;
+}
+.vp-page {
+  flex-shrink: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.45;
+  transform: scale(0.78);
+  transition:
+    transform 320ms var(--fast-out-slow-in),
+    opacity 320ms;
+  cursor: pointer;
+}
+.vp-page.current {
+  opacity: 1;
+  transform: none;
+  cursor: default;
+}
+.vp-orb-box {
+  width: min(280px, 100%);
+  height: min(280px, 100%, 42vh);
+  flex-shrink: 1;
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.vp-orb {
+  width: 100%;
+  height: 100%;
+}
+.vp-dot-orb {
+  width: 40%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.vp-name {
+  font-size: calc(34 * var(--sp));
+  font-weight: 700;
+}
+.vp-tone {
+  margin-top: 4px;
+  font-size: calc(15 * var(--sp));
+  color: rgba(255, 255, 255, 0.65);
+}
+.vp-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.vp-arrow.left {
+  left: 4px;
+}
+.vp-arrow.right {
+  right: 4px;
+}
+.vp-dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.vp-pdot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+}
+.vp-pdot.on {
+  width: 9px;
+  height: 9px;
+}
+.vp-choose {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
+  margin: 18px 28px 10px;
+  border-radius: 999px;
+  background: #fff;
+  color: #07080c;
+  font-size: calc(16 * var(--sp));
+  font-weight: 600;
+}
+.vp-choose:hover {
+  background: #e9eaee;
+}
+.vp-spin {
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: vp-rot 800ms linear infinite;
+}
+@keyframes vp-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}

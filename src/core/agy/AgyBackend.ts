@@ -21,6 +21,7 @@ import { AgySettings } from './AgySettings';
 import { AgyAccounts } from './accounts';
 import { contextLimitOf, groupedModels, levelRank, type ModelFamilyGroup } from './modelGroups';
 import { checkpoints } from '../checkpoints/client';
+import { CLOUD_CHAT_NO_VOICE, CallRefused } from './voice/call';
 
 const EMIT_INTERVAL_MS = 33;
 const DEFAULT_PROJECT_ID = 'default-cli-project';
@@ -1990,6 +1991,56 @@ export class AgyBackend implements AgentBackend {
     }
     const keys = this.store.get<Record<string, string>>('agy.crewKeys') ?? {};
     return keys[conversationId] === setup.key ? '' : softPreamble(setup);
+  }
+
+  // ---------- voice calls (src/core/agy/voice) ----------
+
+  /** The hub's http base: voice calls connect to its /voice/ws themselves. */
+  hubBase(): string {
+    return this.bridge.hubUrl;
+  }
+
+  /** The headers a request to the hub carries (its csrf token). */
+  hubHeaders(): Record<string, string> {
+    return this.csrf ? { 'x-codeium-csrf-token': this.csrf } : {};
+  }
+
+  /**
+   * Voice call (the app's prepareVoiceCall): makes sure the chat exists on the hub (a new chat is started there
+   * first, named "Voice chat") and streams, so what the voice agent does in it shows up live. Returns the chat's model.
+   */
+  async prepareVoiceCall(id: string, opts: { modelId: string | null; workspaceUri: string | null }): Promise<string> {
+    if (!(await this.waitOnline(30_000))) throw new Error(this.hubDetail ?? 'Antigravity is not running');
+    const s = this.session(id);
+    const conv = this.convs.get(id) ?? s.localConversation;
+    // agy refuses voice calls for cloud chats (its /voice/ws answers 404 for them)
+    if (conv?.cloudProjectId != null) throw new CallRefused(CLOUD_CHAT_NO_VOICE);
+    const modelId = this.modelOfChat(id, opts.modelId);
+    const workspaceUri = conv?.workspaceUri || (opts.workspaceUri ? toFileUri(opts.workspaceUri) : '');
+    if (!conv) {
+      s.localConversation = {
+        id,
+        title: 'Voice chat',
+        modelId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        isRunning: false,
+        notFullyIdle: false,
+        hasActivity: false,
+        runStatus: IDLE,
+        stepCount: 0,
+        workspaceUri,
+        nestingDepth: 0,
+        agent: 'AGY',
+        archived: false,
+      };
+      s.isLoading = false;
+      this.changed('conversations');
+    }
+    this.rememberChatModel(id, modelId);
+    await this.ensureOnHub(s, modelId, workspaceUri);
+    s.ensureStream();
+    return modelId;
   }
 
   /** A chat only this window knows (nothing reached the hub): not running any more. */

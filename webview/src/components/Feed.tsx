@@ -14,6 +14,7 @@ import { Fade, Icon } from '../ui/primitives';
 import { fontScale } from '../theme';
 import { agentAccent, agentLabel, dayKey, dayLabel, shortModelName, stateColor } from '../util/format';
 import { TeamMemberPickerRow } from '../teams/MemberStrip';
+import { callItems, VoiceCallMarker, type CallItem } from '../voice/Transcript';
 
 /** The top bar draws its bottom line when the chat is scrolled under it. */
 export const [feedScrolled, setFeedScrolled] = createSignal(false);
@@ -75,7 +76,8 @@ export const [promptArrowsOn, setPromptArrowsOn] = createSignal(false);
 export const [promptListOpen, setPromptListOpen] = createSignal(false);
 
 export function Feed() {
-  const hasMessages = () => feedIds().length > 0;
+  // (a voice call in a new chat shows its line before the first message comes)
+  const hasMessages = () => feedIds().length > 0 || callItems().length > 0;
   return (
     <Switch>
       <Match when={!hasMessages() && state.chat.error && state.chat.conversationId}>
@@ -109,6 +111,27 @@ function FeedList() {
   const visibleIds = createMemo(() => {
     const ids = feedIds();
     return ids.length > limit() ? ids.slice(ids.length - limit()) : ids;
+  });
+
+  // voice calls (ChatFeedCache.buildFeedItems' addCall): each before the first message after its start, the rest at
+  // the end
+  const calls = createMemo(() => {
+    const before = new Map<string, CallItem[]>();
+    const end: CallItem[] = [];
+    const items = callItems();
+    if (!items.length) return { before, end };
+    let i = 0;
+    for (const id of feedIds()) {
+      const m = msgOf(id);
+      if (!m) continue;
+      while (i < items.length && items[i].startedAt <= m.createdAt) {
+        const l = before.get(id) ?? [];
+        l.push(items[i++]);
+        before.set(id, l);
+      }
+    }
+    while (i < items.length) end.push(items[i++]);
+    return { before, end };
   });
 
   // dividers (ChatFeedCache.buildFeedItems with dividers = true): a new day / an hour's gap before a prompt, and
@@ -352,11 +375,13 @@ function FeedList() {
           <For each={visibleIds()}>
             {(id, i) => (
               <>
+                <For each={calls().before.get(id) ?? []}>{(c) => <VoiceCallMarker item={c} />}</For>
                 <For each={dividers().get(id) ?? []}>{(label) => <WaveDivider label={label} />}</For>
                 <MessageItem id={id} recent={i() >= visibleIds().length - RECENT} />
               </>
             )}
           </For>
+          <For each={calls().end}>{(c) => <VoiceCallMarker item={c} />}</For>
           <Show when={showWorking()}>
             <WorkingSpinner
               color={agentAccent(state.chat.agent)}

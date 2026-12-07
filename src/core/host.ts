@@ -37,6 +37,8 @@ import type { Pets } from './pets';
 import { decodePng } from './pets/codec/png';
 import type { Rgba } from './pets/codec/image';
 import { PackError } from '../../shared/petPack';
+import { VoiceHost } from './agy/voice/VoiceHost';
+import type { VoiceAction } from '../../shared/voice';
 
 /** What the embedding environment (VS Code or the dev server) provides. */
 const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp' };
@@ -154,6 +156,8 @@ export class AppHost {
   private egm: EgmManager;
   /** Project checkpoints (src/core/checkpoints): the chats' restore points, the restore sheet, Settings → Project checkpoints. */
   private checkpoints: CheckpointsHost;
+  /** Antigravity voice calls (src/core/agy/voice): one call at a time in this window. */
+  private voice: VoiceHost;
 
   constructor(
     private backends: Partial<Record<AgentKind, AgentBackend>>,
@@ -226,6 +230,17 @@ export class AppHost {
       b.setNotifier?.((level, message) => this.broadcast({ type: 'toast', level, message }));
       if (this.isEnabled(b.kind)) b.start();
     }
+    this.voice = new VoiceHost({
+      agy: () => this.backendFor('AGY') as AgyBackend | undefined,
+      store,
+      log,
+      broadcast: (msg) => this.broadcast(msg),
+      // the voice agent moved the call to a chat it started: the views showing the call's chat go there
+      moveViews: (from, to) => {
+        for (const v of this.views.values()) if (v.conversationId === from) this.show(v, to, 'AGY');
+      },
+    });
+    this.voice.attach(this.backends.AGY as AgyBackend | undefined);
   }
 
   /** Starts the bridge again after the drawer's ⏻ (Reconnect, or the view opened again) and retries every agent. */
@@ -1158,6 +1173,7 @@ export class AppHost {
     this.views.delete(id);
     this.checkpoints.forgetView(id);
     this.petStoreViews.delete(id);
+    this.voice.viewGone(id);
   }
 
   /** Conversation shown by a view (for "Open in editor"). */
@@ -1323,6 +1339,7 @@ export class AppHost {
         this.sendInit(v);
         if (this.attention) v.port.post({ type: 'attention', chats: this.attention.chats() });
         if (this.pets) v.port.post({ type: 'petPacks', packs: this.pets.packs.packs() });
+        v.port.post(this.voice.message(true));
         // a reloaded webview (hidden editor tab shown again) gets back what it showed
         const target = v.conversationId ?? v.port.initialConversationId ?? null;
         if (target) this.show(v, target, v.conversationId ? v.agent : (this.agentOf(target) ?? v.agent));
@@ -1552,7 +1569,27 @@ export class AppHost {
       }
       case 'selectModel':
         this.backendFor(msg.agent)?.selectModel(msg.conversationId, msg.modelId);
+        // a voice call in this chat: the agent plans with the new model from now on
+        if (msg.agent === 'AGY') this.voice.modelChanged(msg.conversationId, msg.modelId);
         return;
+      case 'voice': {
+        const { type: _type, ...action } = msg;
+        // a call from a new chat: this view shows that chat from now on (as a first message does)
+        if (action.action === 'start') {
+          const agy = this.backendFor('AGY');
+          if (agy && v.conversationId !== action.conversationId) {
+            v.unsubscribe?.();
+            v.conversationId = action.conversationId;
+            v.agent = 'AGY';
+            v.sent.clear();
+            v.order = [];
+            v.meta = {};
+            v.unsubscribe = agy.subscribe(action.conversationId, (state) => this.push(v, action.conversationId, state));
+          }
+        }
+        await this.voice.action(v.id, action as VoiceAction, (m) => v.port.post(m));
+        return;
+      }
       case 'requestModels': {
         const b = this.backendFor(msg.agent);
         if (b) {
@@ -2028,6 +2065,7 @@ export class AppHost {
   }
 
   dispose() {
+    this.voice.dispose();
     this.attention?.dispose();
     if (this.attentionTimer) clearTimeout(this.attentionTimer);
     this.notifier.dispose();
