@@ -408,13 +408,13 @@ if (web)
   });
 
 /** Files, git and terminals through the bridge (src/web/ide.ts). */
-export function ide<T>(op: IdeOp): Promise<T> {
+export function ide<T>(op: IdeOp, timeoutMs = 70_000): Promise<T> {
   const id = `ide-${++seq}-${Date.now().toString(36)}`;
   return new Promise<T>((resolve, reject) => {
     waiting.set(id, { resolve: resolve as (v: unknown) => void, reject });
     sendWeb({ type: 'web.ide', id, op });
     setTimeout(() => {
       if (waiting.delete(id)) reject(new Error('No answer (is AntiGem still running?)'));
-    }, 70_000);
+    }, timeoutMs);
   });
 }

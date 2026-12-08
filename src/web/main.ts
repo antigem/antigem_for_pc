@@ -44,6 +44,7 @@ import { WebTabs } from './tabs';
 import { webPlatform, tildify } from './platform';
 import { runIdeOp } from './ide';
 import { proxyTerminal } from './terminal';
+import { CommitGenerator } from './commitGen';
 import { RESTART_CODE, Updater } from './update';
 
 // ------------------------------------------------------------------------------------------------ options
@@ -247,6 +248,10 @@ host = new AppHost(
   kv,
 );
 const app = host;
+// Settings → Git commit generator (browser version only): the Changes tab's ✨ button, with the Copilot CLI
+let commitGenChanged = () => {};
+const commitGen = new CommitGenerator(kv, log, () => commitGenChanged());
+commitGenChanged = app.attachSettingsAddon(commitGen);
 app.attachAttention(bridge);
 tabs.onAttention = () => app.attentionChanged();
 
@@ -517,7 +522,14 @@ wss.on('connection', (ws: WebSocket) => {
     if (typeof msg?.type === 'string' && msg.type.startsWith('web.')) {
       const m = msg as WebViewToHost;
       if (m.type === 'web.ide') {
-        runIdeOp(bridge, m.op).then(
+        // the Git commit generator answers its own two (it has the settings and the Copilot CLI); the bridge the rest
+        const job =
+          m.op.op === 'commitGenEnabled'
+            ? Promise.resolve(commitGen.enabled())
+            : m.op.op === 'commitMessage'
+              ? commitGen.generate(m.op.project)
+              : runIdeOp(bridge, m.op);
+        job.then(
           (result) => send({ type: 'web.ide.res', id: m.id, ok: true, data: result } satisfies WebHostToView),
           (e) => send({ type: 'web.ide.res', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies WebHostToView),
         );

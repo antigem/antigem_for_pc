@@ -523,6 +523,43 @@ body.web-moving * {
   outline: none;
   border-color: var(--primary);
 }
+/* the ✨ Git commit generator (Settings → Git commit generator): in the box's top right corner */
+.wg-message-box {
+  position: relative;
+}
+.wg-message-box.gen .wg-message {
+  padding-right: 34px;
+}
+.wg-message:disabled {
+  opacity: 0.7;
+}
+.wg-gen {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--primary);
+}
+.wg-gen:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.wg-gen:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.wg-gen.busy {
+  opacity: 1;
+  animation: wg-gen-spin 1.1s linear infinite;
+}
+@keyframes wg-gen-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .wg-commit-btn {
   display: inline-flex;
   align-items: center;

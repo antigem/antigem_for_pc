@@ -124,6 +124,18 @@ export interface ViewPort {
   reveal?(): void;
 }
 
+/** A settings page one platform adds (see AppHost.attachSettingsAddon). */
+export interface SettingsAddon {
+  /** Its page id (also the id of its row on the root). */
+  id: string;
+  rootItem(): SettingItem;
+  page(): Promise<SettingsPage>;
+  /** A setting on its page changed (throws to show an error). */
+  change(id: string, value: unknown): boolean;
+  /** A button on its page: the message to show, or null. */
+  action(id: string): Promise<string | null>;
+}
+
 interface ViewState {
   id: string;
   port: ViewPort;
@@ -533,6 +545,21 @@ export class AppHost {
 
   private phone: PhoneAccess | null = null;
 
+  // ------------------------------------------------------------------ settings pages one platform adds
+
+  private addons: SettingsAddon[] = [];
+
+  /**
+   * A settings page only one platform has (antigem-web: Git commit generator): a row on the settings root, its page,
+   * its changes and buttons. Returns what to call when the add-on's status changed (its page is drawn again).
+   */
+  attachSettingsAddon(a: SettingsAddon): () => void {
+    this.addons.push(a);
+    return () => {
+      for (const v of this.views.values()) if (v.settingsPage === 'root' || v.settingsPage === a.id) void this.postSettings(v);
+    };
+  }
+
   /** Settings → Connect phone (page 'phone'): the AntiGem app on a phone uses this PC's agents. */
   attachPhone(p: PhoneAccess) {
     this.phone = p;
@@ -858,6 +885,7 @@ export class AppHost {
         ...(this.browser ? [{ id: 'browser', title: '', items: [this.browser.rootItem()] } satisfies SettingsSection] : []),
         ...(this.plugins ? [{ id: 'plugins', title: '', items: [this.plugins.settings.rootItem()] } satisfies SettingsSection] : []),
         { id: 'checkpoints', title: '', items: [this.checkpoints.settings.rootItem()] },
+        ...this.addons.map((a) => ({ id: a.id, title: '', items: [a.rootItem()] }) satisfies SettingsSection),
         ...(this.jarvis ? [{ id: 'jarvis', title: '', items: [this.jarvis.settings.rootItem()] } satisfies SettingsSection] : []),
         {
           id: 'system',
@@ -918,6 +946,8 @@ export class AppHost {
     if (page === 'egm') return egmPage(this.egm);
     if (isCheckpointPage(page)) return this.checkpoints.settings.page(page);
     if (this.memory && (page === 'memory' || page.startsWith('memory.'))) return this.memory.settings.page(page);
+    const addon = this.addons.find((a) => a.id === page);
+    if (addon) return addon.page();
     const own = this.settings.page(page);
     if (own) return own;
     const backend = this.backendForPage(page, '');
@@ -1627,6 +1657,12 @@ export class AppHost {
         v.settingsPage = null;
         return;
       case 'settingChange': {
+        const addon = this.addons.find((a) => a.id === msg.page);
+        if (addon) {
+          addon.change(msg.id, msg.value);
+          this.refreshSettings();
+          return;
+        }
         if (this.phone && msg.page === 'phone') {
           await this.phone.change(msg.page, msg.id, msg.value);
           this.refreshSettings();
@@ -1732,6 +1768,8 @@ export class AppHost {
           this.platform.showLogs?.();
         } else if (msg.id === 'notify.test') {
           result = await this.notifier.test();
+        } else if (this.addons.some((a) => a.id === msg.page)) {
+          result = await this.addons.find((a) => a.id === msg.page)!.action(msg.id);
         } else if (this.jarvis && (msg.page === 'jarvis' || msg.page.startsWith('jarvis.'))) {
           result = await this.jarvis.settings.action(msg.page, msg.id, msg.rowId, msg.actionId, msg.values);
         } else if (this.phone && msg.page === 'phone') {

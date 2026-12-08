@@ -1,6 +1,6 @@
 // The side panel's Changes tab (browser version only): the project's git changes from the bridge (/api/git/*, as the
 // Android app's Git screen). A file opens its diff in an editor tab; stage, unstage, discard and commit without a terminal.
-import { createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { Dialog, Icon } from '../ui/primitives';
 import { showToast } from '../state/store';
 import { ide } from './state';
@@ -13,6 +13,31 @@ export function ChangesView(props: { root: string; status: GitStatus | null; err
   const [busy, setBusy] = createSignal(false);
   const [message, setMessage] = createSignal('');
   const [discard, setDiscard] = createSignal<GitFile[] | null>(null);
+
+  // ✨ Git commit generator (Settings → Git commit generator, src/web/commitGen.ts): shown only when turned on; asked
+  // again with each refresh of the changes (cheap: a setting), so turning it on or off shows here without a reload
+  const [genOn, setGenOn] = createSignal(false);
+  const [generating, setGenerating] = createSignal(false);
+  createEffect(
+    on(
+      () => props.status,
+      () => {
+        ide<boolean>({ op: 'commitGenEnabled' }).then(setGenOn, () => setGenOn(false));
+      },
+    ),
+  );
+  const generate = async () => {
+    if (generating()) return;
+    setGenerating(true);
+    try {
+      const m = await ide<string>({ op: 'commitMessage', project: props.root }, 130_000);
+      setMessage(m);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : String(e), 'error');
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   const run = async (op: Op, files: GitFile[]) => {
     if (!files.length || busy()) return;
@@ -145,19 +170,34 @@ export function ChangesView(props: { root: string; status: GitStatus | null; err
               </Show>
             </div>
             <div class="wg-commit">
-              <textarea
-                class="wg-message"
-                rows={2}
-                placeholder={s.stagedFiles.length ? 'Commit message (Ctrl+Enter)' : 'Stage changes to commit them'}
-                value={message()}
-                onInput={(e) => setMessage(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                    e.preventDefault();
-                    void commit();
-                  }
-                }}
-              />
+              <div class="wg-message-box" classList={{ gen: genOn() }}>
+                <textarea
+                  class="wg-message"
+                  rows={2}
+                  placeholder={generating() ? 'Copilot is writing a message…' : s.stagedFiles.length ? 'Commit message (Ctrl+Enter)' : 'Stage changes to commit them'}
+                  value={message()}
+                  disabled={generating()}
+                  onInput={(e) => setMessage(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                      e.preventDefault();
+                      void commit();
+                    }
+                  }}
+                />
+                <Show when={genOn()}>
+                  <button
+                    class="icon-btn wg-gen"
+                    classList={{ busy: generating() }}
+                    title={generating() ? 'Writing a commit message…' : 'Write a commit message with Copilot'}
+                    aria-label="Generate commit message"
+                    disabled={generating() || total() === 0}
+                    onClick={() => void generate()}
+                  >
+                    <Icon name="auto_awesome" size={16} />
+                  </button>
+                </Show>
+              </div>
               <button class="filled-btn wg-commit-btn" disabled={busy() || !message().trim() || !s.stagedFiles.length} onClick={() => void commit()}>
                 <Icon name="check" size={16} />
                 Commit

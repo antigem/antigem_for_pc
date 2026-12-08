@@ -90,6 +90,9 @@ export type IdeOp =
   | { op: 'duplicate'; path: string }
   | { op: 'trash'; path: string }
   | { op: 'delete'; path: string }
+  /** Git commit generator (src/web/commitGen.ts): whether the ✨ button shows (boolean), and a commit subject for [project] (string). */
+  | { op: 'commitGenEnabled' }
+  | { op: 'commitMessage'; project: string }
   | { op: 'gitStatus'; project: string }
   | { op: 'gitDiff'; project: string; file: string; staged: boolean }
   | { op: 'gitStage' | 'gitUnstage' | 'gitDiscard'; project: string; paths: string[] }
