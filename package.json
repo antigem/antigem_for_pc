@@ -230,12 +230,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/santoshkurmi/antigem_vscode_extension.git"
+    "url": "https://github.com/antigem/antigem_for_pc.git"
   },
   "bugs": {
-    "url": "https://github.com/santoshkurmi/antigem_vscode_extension/issues"
+    "url": "https://github.com/antigem/antigem_for_pc/issues"
   },
-  "homepage": "https://github.com/santoshkurmi/antigem_vscode_extension#readme",
+  "homepage": "https://github.com/antigem/antigem_for_pc#readme",
   "devDependencies": {
     "@vscode/vsce": "^3.2.1",
     "@material-design-icons/svg": "^0.14.15",

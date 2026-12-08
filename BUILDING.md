@@ -145,7 +145,7 @@ google-chrome --pack-extension="$PWD/../antigem-chrome-extension" --pack-extensi
 ## Related projects
 
 - This extension is the VS Code port of the **AntiGem Android app**: https://github.com/santoshkurmi/antigem
-- Extension repository: https://github.com/santoshkurmi/antigem_vscode_extension
+- Extension repository: https://github.com/antigem/antigem_for_pc
 
 Both share the same Go bridge protocol, chat UI and agent backends (agy, Claude Code, Codex, OpenCode); this project
 just hosts them inside VS Code instead of on a phone.

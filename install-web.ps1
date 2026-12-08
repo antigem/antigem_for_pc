@@ -1,6 +1,6 @@
 # AntiGem in your browser (AntiGem web) for Windows: install, or update to the newest version. Installs the `antigem` command.
 #
-#   irm https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.ps1 | iex
+#   irm https://raw.githubusercontent.com/antigem/antigem_for_pc/master/install-web.ps1 | iex
 #
 # Then run `antigem` in a project folder and open the link it prints. Newer versions download by themselves and
 # start the next time it starts (antigem --auto-update off turns that off).
@@ -14,7 +14,7 @@ function Install-AntigemWeb {
   $ProgressPreference = 'SilentlyContinue'
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 
-  $Repo = if ($env:ANTIGEM_WEB_REPO) { $env:ANTIGEM_WEB_REPO } else { 'antigem/antigem_vscode_extension' }
+  $Repo = if ($env:ANTIGEM_WEB_REPO) { $env:ANTIGEM_WEB_REPO } else { 'antigem/antigem_for_pc' }
   $DefaultHome = Join-Path $HOME '.antigem-web'
   $AppHome = if ($env:ANTIGEM_WEB_HOME) { $env:ANTIGEM_WEB_HOME } else { $DefaultHome }
   $BinDir = Join-Path $AppHome 'bin'

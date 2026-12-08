@@ -10,7 +10,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-export const UPDATE_REPO = process.env.ANTIGEM_WEB_REPO ?? 'antigem/antigem_vscode_extension';
+export const UPDATE_REPO = process.env.ANTIGEM_WEB_REPO ?? 'antigem/antigem_for_pc';
 /** Exit code that asks the antigem command to switch to the downloaded version and start again. */
 export const RESTART_CODE = 75;
 const EVERY = 6 * 60 * 60 * 1000;

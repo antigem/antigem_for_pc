@@ -1,7 +1,7 @@
 #!/bin/sh
 # AntiGem in your browser (AntiGem web): install, or update to the newest version. Installs the `antigem` command.
 #
-#   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
+#   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/antigem/antigem_for_pc/master/install-web.sh | sh
 #
 # Then run `antigem` in a project folder and open the link it prints. Newer versions download by themselves and
 # start the next time it starts (antigem --auto-update off turns that off).
@@ -11,7 +11,7 @@
 #           ANTIGEM_WEB_TARBALL (install this antigem-web-<os>-<arch>.tar.gz instead of downloading one).
 set -eu
 
-REPO="${ANTIGEM_WEB_REPO:-antigem/antigem_vscode_extension}"
+REPO="${ANTIGEM_WEB_REPO:-antigem/antigem_for_pc}"
 APP_HOME="${ANTIGEM_WEB_HOME:-$HOME/.antigem-web}"
 BIN_DIR="${ANTIGEM_WEB_BIN:-$HOME/.local/bin}"
 WANT="${ANTIGEM_WEB_VERSION:-latest}"
