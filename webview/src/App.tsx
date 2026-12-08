@@ -44,7 +44,7 @@ import { WallpaperThemesIntro } from './components/WallpaperUi';
 import { Icon } from './ui/primitives';
 import { VoiceCallPill } from './voice/CallScreen';
 import { VoiceLayer } from './voice/Transcript';
-import { chatsSide, docked, dockRoom, embedded, setDockCollapsed, web } from './web/state';
+import { chatMenuExtra, chatsSide, docked, dockRoom, embedded, setDockCollapsed, web } from './web/state';
 
 // the browser version's layout (explorer, editor, terminal), dialogs and top-bar buttons (antigem-web): loaded only
 // outside VS Code
@@ -130,7 +130,11 @@ export function App() {
     >
       <div class="screen">
         {/* browser on a wide window: ☰ folds / unfolds the chat list beside the chat instead of sliding it in */}
-        <TopBar onMenu={() => (dockRoom() ? setDockCollapsed((c) => !c) : setDrawerOpen(true))} extra={web ? <WebTopButtons /> : undefined} />
+        <TopBar
+          onMenu={() => (dockRoom() ? setDockCollapsed((c) => !c) : setDrawerOpen(true))}
+          extra={web ? <WebTopButtons /> : undefined}
+          menuExtra={web ? () => chatMenuExtra()?.() ?? [] : undefined}
+        />
         <main class="column" classList={{ 'input-expanded': inputExpanded() }}>
           {/* a member's chat (Teams): the member's face, role and state; click → its page */}
           <TeamMemberStrip />

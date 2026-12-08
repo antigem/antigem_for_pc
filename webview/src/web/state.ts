@@ -13,6 +13,7 @@
 import { batch, createEffect, createMemo, createRoot, createSignal } from 'solid-js';
 import { host, isVsCode } from '../host';
 import type { IdeOp, WebHostToView, WebViewToHost } from '@shared/web';
+import type { MenuItem } from '../ui/primitives';
 
 export const web = !isVsCode;
 /**
@@ -125,6 +126,34 @@ const [panelOver, setPanelOver] = createSignal(false);
 export const [panelWidth, setPanelWidth] = createSignal(num(saved.panelWidth, DEFAULTS.explorerWidth));
 /** The code group's side: the explorer at this edge of the window, the editor next to it; the chat group on the other. */
 export const [explorerSide, setExplorerSide] = createSignal(side(saved.explorerSide, DEFAULTS.explorerSide));
+/**
+ * The folder the side panel (Files, Changes, Go to file, new terminals) shows when picked by hand: the Files header's
+ * folder switcher, or a chat's "Show in Files". Null: it follows the main chat. Per browser tab (sessionStorage).
+ */
+const PIN_KEY = 'antigem-web-files-root';
+const [pinned, setPinned] = createSignal<string | null>(
+  (() => {
+    if (!web || embedded) return null;
+    try {
+      return sessionStorage.getItem(PIN_KEY);
+    } catch {
+      return null;
+    }
+  })(),
+);
+export const pinnedRoot = pinned;
+export function setPinnedRoot(p: string | null) {
+  setPinned(p);
+  try {
+    if (p) sessionStorage.setItem(PIN_KEY, p);
+    else sessionStorage.removeItem(PIN_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+/** More items for the chat header's ⋯ menu (the browser version's "Show in Files"); set by WebLayer. */
+export const [chatMenuExtra, setChatMenuExtra] = createSignal<(() => MenuItem[]) | null>(null);
+
 export const [panelTab, setPanelTab] = createSignal<PanelTab>(saved.tab === 'changes' || saved.tab === 'chats' ? saved.tab : 'files');
 /** The chat's width while the editor is beside it (the editor takes the rest). */
 export const [chatWidth, setChatWidth] = createSignal(num(saved.chatWidth, DEFAULTS.chatWidth));

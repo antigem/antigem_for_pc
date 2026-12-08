@@ -72,6 +72,8 @@ export interface Tab {
   chatId?: string | null;
   chatAgent?: string;
   busy?: boolean;
+  /** The chat's project folder (the Files folder switcher offers it). */
+  chatFolder?: string | null;
 }
 
 interface FileState {
@@ -312,11 +314,11 @@ export function openChatTab(id: string | null, agent: string, title?: string) {
 }
 
 /** What a chat tab's page reports: its chat, title and whether it is replying. */
-export function chatTabState(key: string, p: { chatId: string | null; agent: string; title: string; busy: boolean }) {
+export function chatTabState(key: string, p: { chatId: string | null; agent: string; title: string; busy: boolean; folder: string | null }) {
   const t = tabOf(key);
   if (!t || t.kind !== 'chat') return;
-  if (t.chatId === p.chatId && t.title === p.title && t.busy === p.busy && t.chatAgent === p.agent) return;
-  patch(key, { chatId: p.chatId, chatAgent: p.agent, title: p.title || 'New Chat', busy: p.busy });
+  if (t.chatId === p.chatId && t.title === p.title && t.busy === p.busy && t.chatAgent === p.agent && t.chatFolder === p.folder) return;
+  patch(key, { chatId: p.chatId, chatAgent: p.agent, title: p.title || 'New Chat', busy: p.busy, chatFolder: p.folder });
   persistSoon();
 }
 
@@ -853,6 +855,7 @@ interface SavedTab {
   md?: boolean;
   chatId?: string | null;
   agent?: string;
+  folder?: string | null;
 }
 
 function persistSoon() {
@@ -873,6 +876,7 @@ function persist() {
       md: t.mdPreview || undefined,
       chatId: t.kind === 'chat' ? (t.chatId ?? null) : undefined,
       agent: t.kind === 'chat' ? t.chatAgent : undefined,
+      folder: t.kind === 'chat' ? (t.chatFolder ?? null) : undefined,
     }));
   const dirty: Record<string, { content: string; baseHash?: string }> = {};
   let used = 0;
@@ -916,7 +920,7 @@ export function restoreTabs() {
       const tab = blank(t.key, t.kind, t.title || baseName(t.path), t.path, !!t.preview);
       if (t.diff) tab.diff = t.diff;
       if (t.md) tab.mdPreview = true;
-      if (t.kind === 'chat') Object.assign(tab, { chatId: t.chatId ?? null, chatAgent: t.agent ?? 'CLAUDE', readOnly: true });
+      if (t.kind === 'chat') Object.assign(tab, { chatId: t.chatId ?? null, chatAgent: t.agent ?? 'CLAUDE', chatFolder: t.folder ?? null, readOnly: true });
       if (t.kind === 'file' && restoredDirty[t.path]) tab.dirty = true;
       return tab;
     }),

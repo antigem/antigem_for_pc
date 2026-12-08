@@ -225,15 +225,22 @@ export function DropdownMenu(
       props.onClose();
     }
   };
+  // a press inside a frame (the browser version's chat tabs, a preview) or outside the page never reaches this
+  // document: the page losing the focus closes the menu too
+  const onBlur = () => {
+    if (props.open) props.onClose();
+  };
   onMount(() => {
     document.addEventListener('pointerdown', onDocDown, true);
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', props.onClose);
+    window.addEventListener('blur', onBlur);
   });
   onCleanup(() => {
     document.removeEventListener('pointerdown', onDocDown, true);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', props.onClose);
+    window.removeEventListener('blur', onBlur);
     clearTimeout(timer);
   });
 

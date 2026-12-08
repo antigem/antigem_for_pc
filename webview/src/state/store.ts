@@ -679,7 +679,25 @@ export function chatWorkspaceUri(): string | null {
  * The folder the next new chat runs in: the one picked in the project picker (shared pref `lastProject`; '' = no
  * folder), else the first folder open in VS Code.
  */
+/**
+ * A chat tab of the browser version (embedded) keeps its own new-chat folder: picking one there must not move the main
+ * page's new chat (the shared lastProject). It starts as the shared one; undefined: not picked here yet.
+ */
+const [ownNewChatProject, setOwnNewChatProject] = createSignal<string | null | undefined>(undefined);
+// (a chat tab: the shared folder as it was when the tab opened, from then on its own)
+if (embedded)
+  createRoot(() =>
+    createEffect(() => {
+      const prefs = uiPrefs();
+      if (ownNewChatProject() !== undefined || !prefs) return;
+      const last = prefs.lastProject;
+      setOwnNewChatProject(typeof last === 'string' ? last || null : state.workspaceUri);
+    }),
+  );
+
 export function newChatProjectUri(): string | null {
+  const own = ownNewChatProject();
+  if (own !== undefined) return own;
   const last = uiPrefs()?.lastProject;
   if (typeof last === 'string') return last || null;
   return state.workspaceUri;
@@ -698,6 +716,10 @@ export function pickFolder(cb: (p: ProjectView | null) => void) {
 }
 
 export function chooseProject(uri: string | null) {
+  if (embedded) {
+    setOwnNewChatProject(uri);
+    return;
+  }
   patchUiPrefs({ lastProject: uri ?? '' });
   send({ type: 'setUiPref', key: 'lastProject', value: uri ?? '' });
 }

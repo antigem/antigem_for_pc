@@ -3,8 +3,9 @@
 // the splitters between them, the stand-ins for VS Code's dialogs, and what the server asks the browser to do (copy,
 // open a link, a file, run a command, notify).
 import { batch, createEffect, createMemo, createRoot, createSignal, Index, lazy, on, onCleanup, onMount, Show } from 'solid-js';
-import { Dialog, DropdownMenu, Icon } from '../ui/primitives';
-import { chatWorkspaceUri, newChatProjectUri, openConversation, showToast, state } from '../state/store';
+import { Dialog, DropdownMenu, Icon, type MenuItem } from '../ui/primitives';
+import { pathBaseName, samePath } from '../util/paths';
+import { chatWorkspaceUri, newChatProjectUri, openConversation, pickFolder, requestProjects, showToast, state } from '../state/store';
 import { FilesTree, type Decor } from './Files';
 import { Drawer } from '../components/Drawer';
 import { WebDrops } from './drops';
@@ -23,6 +24,9 @@ import {
   editorHidden,
   editorTabCount,
   embedded,
+  pinnedRoot,
+  setChatMenuExtra,
+  setPinnedRoot,
   embedTab,
   explorerSide,
   ide,
@@ -51,8 +55,9 @@ import {
   toggleTerminal,
   type Splitter,
 } from './state';
-import { chooseFiles, copyText, downloadBase64, uriPath } from './util';
+import { chooseFiles, copyText, downloadBase64, shortPath, uriPath } from './util';
 import type { GitFile, GitStatus, WebHostToView, WebRequest } from '@shared/web';
+import type { ProjectView } from '@shared/protocol';
 import './web.css';
 
 const TerminalPanel = lazy(() => import('./terminal/TerminalPanel'));
@@ -68,7 +73,36 @@ const [termLoaded, setTermLoaded] = createSignal(termOpen());
  * the folder stays the same; only a real change of folder reaches the explorer (whose folders would close and load
  * again), the Changes tab, the editor and Go to file.
  */
-const root = createRoot(() => createMemo(() => uriPath(chatWorkspaceUri()) ?? uriPath(newChatProjectUri()) ?? info()?.workspace ?? ''));
+const followRoot = createRoot(() => createMemo(() => uriPath(chatWorkspaceUri()) ?? uriPath(newChatProjectUri()) ?? info()?.workspace ?? ''));
+/** What the panel shows: a folder picked by hand (the Files folder switcher, "Show in Files"), else the main chat's. */
+const root = createRoot(() => createMemo(() => pinnedRoot() ?? followRoot()));
+
+/** This page's chat's folder (null: a chat without one). */
+const chatFolder = () => uriPath(chatWorkspaceUri()) ?? uriPath(newChatProjectUri()) ?? null;
+
+/** The side panel on [path] (the main chat's own folder: back to following it), Files in front. */
+function showFolder(path: string) {
+  batch(() => {
+    setPinnedRoot(samePath(path, followRoot()) ? null : path);
+    setPanelTab('files');
+    togglePanel(true);
+  });
+}
+
+/** "Show in Files" in the chat's ⋮ menu (main chat and chat tabs). */
+const showInFilesItem = (): MenuItem[] => {
+  const f = chatFolder();
+  if (!f) return [];
+  return [
+    {
+      label: 'Show in Files',
+      icon: 'folder_open',
+      description: 'Files, Changes and new terminals use this chat’s folder',
+      divider: true,
+      onClick: () => (embedded ? toParent({ kind: 'showFolder', path: f }) : showFolder(f)),
+    },
+  ];
+};
 
 /** The top bar's buttons (beside "New chat"): files and changes, the terminal, the editor (when hidden), the layout. */
 export function WebTopButtons() {
@@ -127,7 +161,8 @@ function duplicateChat() {
 
 /** A message from a chat tab's page to the main page (same origin only). */
 type ChatTabMsg =
-  | { kind: 'state'; chatId: string | null; agent: string; title: string; busy: boolean }
+  | { kind: 'state'; chatId: string | null; agent: string; title: string; busy: boolean; folder: string | null }
+  | { kind: 'showFolder'; path: string }
   | { kind: 'open'; chatId: string | null; agent: string; title?: string }
   | { kind: 'web'; msg: WebHostToView };
 function toParent(m: ChatTabMsg) {
@@ -396,13 +431,15 @@ export default function WebLayer(props: { onNotes?: () => void }) {
     }
   };
   onMount(() => onCleanup(onWeb(handle)));
+  setChatMenuExtra(() => showInFilesItem);
 
   // the chat tabs' pages: their chat and title, "open in a new tab" pressed in one, and actions meant for this page
   const onChatTab = (e: MessageEvent) => {
     if (e.origin !== location.origin) return;
     const d = e.data as ({ source?: string; tab?: string } & ChatTabMsg) | null;
     if (!d || d.source !== 'antigem-chat-tab' || typeof d.tab !== 'string') return;
-    if (d.kind === 'state') chatTabState(d.tab, { chatId: d.chatId, agent: d.agent, title: d.title, busy: d.busy });
+    if (d.kind === 'state') chatTabState(d.tab, { chatId: d.chatId, agent: d.agent, title: d.title, busy: d.busy, folder: d.folder });
+    else if (d.kind === 'showFolder') showFolder(d.path);
     else if (d.kind === 'open') openChatTab(d.chatId, d.agent, d.title);
     else if (d.kind === 'web') handle(d.msg);
   };
@@ -635,6 +672,56 @@ function Explorer(props: { onNotes?: () => void }) {
     return g?.isGitRepo ? g.stagedFiles.length + g.unstagedFiles.length + g.untrackedFiles.length : 0;
   };
 
+  // ---- the folder switcher (the Files header's folder name): the main chat's folder, the chat tabs' folders, recent
+  // projects, another folder; a pick stays (📌) until "Follow the main chat"
+  const [rootMenu, setRootMenu] = createSignal<HTMLElement | null>(null);
+  const [recent, setRecent] = createSignal<ProjectView[]>([]);
+  const openRootMenu = (el: HTMLElement) => {
+    setRootMenu(el);
+    requestProjects((p) => setRecent(p));
+  };
+  const rootItems = (): MenuItem[] => {
+    const here = root();
+    const items: MenuItem[] = [
+      {
+        label: 'Follow the main chat',
+        icon: pinnedRoot() ? 'chat_bubble' : 'check',
+        description: shortPath(followRoot(), '') || 'its project folder',
+        onClick: () => setPinnedRoot(null),
+      },
+    ];
+    const seen = new Set<string>([followRoot()]);
+    const tabs = editor.tabs.filter((t) => t.kind === 'chat' && t.chatFolder && !seen.has(t.chatFolder) && (seen.add(t.chatFolder), true));
+    tabs.forEach((t, i) =>
+      items.push({
+        label: pathBaseName(t.chatFolder!),
+        icon: samePath(here, t.chatFolder) && pinnedRoot() ? 'check' : 'chat_bubble',
+        description: `chat: ${t.title}`,
+        divider: i === 0,
+        onClick: () => showFolder(t.chatFolder!),
+      }),
+    );
+    recent()
+      .filter((p) => !seen.has(p.path) && (seen.add(p.path), true))
+      .slice(0, 8)
+      .forEach((p, i) =>
+        items.push({
+          label: p.name || pathBaseName(p.path),
+          icon: samePath(here, p.path) && pinnedRoot() ? 'check' : 'folder_o',
+          description: shortPath(p.path, ''),
+          divider: i === 0,
+          onClick: () => showFolder(p.path),
+        }),
+      );
+    items.push({
+      label: 'Another folder…',
+      icon: 'folder_open',
+      divider: true,
+      onClick: () => pickFolder((p) => p && showFolder(uriPath(p.uri) ?? p.path)),
+    });
+    return items;
+  };
+
   // a file saved in the editor: its git state again (a moment later: several saves come at once)
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   createEffect(
@@ -741,6 +828,11 @@ function Explorer(props: { onNotes?: () => void }) {
             </button>
           </div>
           <span class="wp-title">{panelTab() === 'files' ? 'Files' : panelTab() === 'changes' ? 'Changes' : 'Chats'}</span>
+          <Show when={pinnedRoot() && panelTab() !== 'chats'}>
+            <button class="icon-btn wp-btn wp-pin" title={`Showing ${pinnedRoot()} (picked by hand). Click: follow the main chat's folder again`} onClick={() => setPinnedRoot(null)}>
+              <Icon name="push_pin" size={15} />
+            </button>
+          </Show>
           <span class="wp-spacer" />
           <button
             class="icon-btn wp-btn"
@@ -761,6 +853,7 @@ function Explorer(props: { onNotes?: () => void }) {
               <Icon name="close" size={18} />
             </button>
           </Show>
+          <DropdownMenu anchor={() => rootMenu() ?? undefined} open={!!rootMenu()} onClose={() => setRootMenu(null)} minWidth={260} items={rootItems()} />
           <DropdownMenu
             anchor={() => moreBtn}
             open={moreOpen()}
@@ -789,7 +882,15 @@ function Explorer(props: { onNotes?: () => void }) {
         <div class="wp-body">
           {/* both lists stay mounted (open folders, scroll) while the other tab is shown */}
           <div class="wp-pane" classList={{ hidden: panelTab() !== 'files' }}>
-            <FilesTree root={root()} selected={activeFilePath()} refresh={refresh()} onChanged={gitChanged} decor={decorOf} />
+            <FilesTree
+              root={root()}
+              selected={activeFilePath()}
+              refresh={refresh()}
+              onChanged={gitChanged}
+              decor={decorOf}
+              pinned={!!pinnedRoot()}
+              onRootMenu={openRootMenu}
+            />
           </div>
           <div class="wp-pane wp-pane-scm" classList={{ hidden: panelTab() !== 'changes' }}>
             <ChangesView root={root()} status={git()} error={gitError()} loading={gitLoading()} onChanged={gitChanged} />
@@ -826,8 +927,10 @@ function ChatTabLayer() {
       agent: state.chat.agent,
       title: state.chat.conversation?.title ?? (state.chat.conversationId ? 'Chat' : 'New Chat'),
       busy: state.chat.isStreaming,
+      folder: chatFolder(),
     }),
   );
+  setChatMenuExtra(() => showInFilesItem);
   // the main page's keys work here too
   const onKey = (e: KeyboardEvent) => {
     const mod = isMac ? e.metaKey : e.ctrlKey;

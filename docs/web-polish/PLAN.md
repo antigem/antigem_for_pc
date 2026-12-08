@@ -81,6 +81,11 @@ neovim can do their everyday work in a browser tab. Status: [ ] to do, [x] done 
       pet / notices; reports title + "replying" to the tab; passes file / terminal / chat-tab actions and Ctrl+B / J /
       P / ` / Shift+E / G up to the main page. Chat tabs come back after a reload (loaded when first shown).
 - [ ] Live test with real agents in two chat tabs at once (the test server has no agent installed).
+- [x] Which folder the side panel shows: the main chat's, unless picked by hand (per browser tab, sessionStorage
+      antigem-web-files-root): the Files header's folder switcher (follow the main chat / the chat tabs' folders /
+      recent projects / another folder) or "Show in Files" in a chat's ⋮ menu (main chat and chat tabs; web only);
+      📌 in the panel header goes back to following. A chat tab's new-chat folder is its own (it no longer moves the
+      main page's new chat through the shared lastProject).
 
 ## 8. Finishing touches, performance
 - [x] Big folders: 400 rows at a time ("Show more"); Changes: 500 per section. 3000-file folder opens in ~250 ms.

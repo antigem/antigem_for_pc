@@ -4,14 +4,17 @@ import { createEffect, createMemo, createSignal, on, onCleanup, Show, type JSX }
 import { chatBackStack, chatWorkspaceUri, goBackConversation, newChat, newChatProjectUri, state } from '../state/store';
 import { AgentStatusDot, AgentStatusMenu } from './AgentStatus';
 import { feedScrolled } from './Feed';
-import { DropdownMenu, Icon } from '../ui/primitives';
+import { DropdownMenu, Icon, type MenuItem } from '../ui/primitives';
 import { chatMenuItems } from './Drawer';
 import { alpha } from '../util/format';
 import { setProjectPickerOpen } from './ProjectPicker';
 import { stateColor, workspaceName } from '../util/format';
 
-/** [extra]: a button before "New chat" (the browser version's side panel button; none in VS Code). */
-export function TopBar(props: { onMenu: () => void; extra?: JSX.Element }) {
+/**
+ * [extra]: a button before "New chat" (the browser version's side panel button; none in VS Code). [menuExtra]: more
+ * items at the end of the chat's ⋮ menu (the browser version's "Show in Files"; none in VS Code).
+ */
+export function TopBar(props: { onMenu: () => void; extra?: JSX.Element; menuExtra?: () => MenuItem[] }) {
   const [statusOpen, setStatusOpen] = createSignal(false);
   const [moreOpen, setMoreOpen] = createSignal(false);
   let moreEl: HTMLButtonElement | undefined;
@@ -135,7 +138,7 @@ export function TopBar(props: { onMenu: () => void; extra?: JSX.Element }) {
                 anchor={() => moreEl}
                 open={moreOpen()}
                 onClose={() => setMoreOpen(false)}
-                items={chatMenuItems(c(), !!c().parentConversationId)}
+                items={[...chatMenuItems(c(), !!c().parentConversationId), ...(props.menuExtra?.() ?? [])]}
                 minWidth={210}
                 radius={12}
                 background="var(--surface-container-high)"

@@ -45,7 +45,17 @@ const parentOf = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-export function FilesTree(props: { root: string; selected: string | null; refresh: number; onChanged?: () => void; decor?: (path: string, isDir: boolean) => Decor }) {
+export function FilesTree(props: {
+  root: string;
+  selected: string | null;
+  refresh: number;
+  onChanged?: () => void;
+  decor?: (path: string, isDir: boolean) => Decor;
+  /** The folder's name was clicked: the folder switcher (Explorer) opens at [el]. */
+  onRootMenu?: (el: HTMLElement) => void;
+  /** The folder was picked by hand (not the main chat's). */
+  pinned?: boolean;
+}) {
   const [dirs, setDirs] = createStore<Record<string, DirState>>({});
   const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set());
   const [menu, setMenu] = createSignal<{ x: number; y: number; node: IdeNode | null; dir: string } | null>(null);
@@ -468,8 +478,14 @@ export function FilesTree(props: { root: string; selected: string | null; refres
   return (
     <div class="wf" ref={treeEl} data-drop-dir={props.root || undefined} onContextMenu={(e) => props.root && openMenu(e, null, props.root)}>
       <Show when={props.root}>
-        <div class="wf-head" title={props.root}>
-          <span class="wf-head-name">{rootName()}</span>
+        <div class="wf-head">
+          <button class="wf-head-name" classList={{ pinned: !!props.pinned }} title={`${props.root}\nClick: show another folder (an open chat's, a recent one)`} onClick={(e) => props.onRootMenu?.(e.currentTarget)}>
+            <Show when={props.pinned}>
+              <Icon name="push_pin" size={12} />
+            </Show>
+            <span class="wf-head-text">{rootName()}</span>
+            <Icon name="arrow_drop_down" size={16} />
+          </button>
           <span class="wf-head-actions">
             <button class="icon-btn wf-head-btn" title="New file…" onClick={() => startNew(props.root, 'file')}>
               <Codicon name="newFile" />

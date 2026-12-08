@@ -496,17 +496,39 @@ body.web-moving * {
   margin-top: -4px;
   background: var(--surface);
 }
+/* the folder's name: a button that opens the folder switcher */
 .wf-head-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  margin-left: -6px;
+  padding: 0 2px 0 6px;
+  border-radius: 5px;
   font-size: calc(11.5 * var(--sp));
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  text-align: left;
   color: var(--on-surface-variant);
+}
+.wf-head-name:hover {
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+}
+.wf-head-name.pinned {
+  color: var(--primary);
+}
+.wf-head-name svg {
+  flex-shrink: 0;
+}
+.wf-head-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .wf-head-actions {
   display: inline-flex;
@@ -2268,4 +2290,8 @@ body.web-resizing .wc-sash:active {
   50% {
     opacity: 0.25;
   }
+}
+
+.wp-pin {
+  color: var(--primary) !important;
 }
