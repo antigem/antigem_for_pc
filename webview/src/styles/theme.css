@@ -9,6 +9,7 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --primary: #a78bfa;
+  --inline-code: #b39ffa; /* themes.ts inlineCode() for Midnight Aurora */
   --on-primary: #14102b;
   --primary-container: #373256;
   --on-primary-container: #c4b5fe;
@@ -83,6 +84,7 @@
 :root[data-theme='light'] {
   color-scheme: light;
   --primary: #d97706;
+  --inline-code: #613d20; /* themes.ts inlineCode() for Porcelain */
   --on-primary: #ffffff;
   --primary-container: #eaddff;
   --on-primary-container: #4f378b;

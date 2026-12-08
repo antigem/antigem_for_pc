@@ -67,7 +67,11 @@ Usage: antigem [folder] [options]
   --version            print the version
   -h, --help           this help
 
-Other commands (installed version): antigem update | antigem uninstall
+Other commands (installed version, Linux / macOS for the background ones):
+  antigem --bg [folder] [options]   run in the background (closing the terminal keeps it running)
+  antigem --ps                      list the ones running in the background
+  antigem --stop [port|all]         stop one running in the background
+  antigem update | antigem uninstall
 `;
 
 const argv = process.argv.slice(2);
@@ -193,6 +197,9 @@ const link = () => {
   const shown = HOST === '0.0.0.0' || HOST === '::' ? '127.0.0.1' : HOST.includes(':') ? `[${HOST}]` : HOST;
   return `http://${shown}:${PORT}/?token=${token}`;
 };
+/** A link printed to a terminal as a terminal hyperlink (OSC 8): clickable even when the long line wraps; a log file or a
+ *  pipe gets the plain text, and terminals without OSC 8 show the plain text. */
+const clickable = (url: string, out: NodeJS.WriteStream) => (out.isTTY ? `\u001b]8;;${url}\u0007${url}\u001b]8;;\u0007` : url);
 if (flag('--key')) {
   console.log(link());
   process.exit(0);
@@ -527,14 +534,14 @@ wss.on('connection', (ws: WebSocket) => {
 
 server.on('error', (e: NodeJS.ErrnoException) => {
   if (e.code === 'EADDRINUSE') {
-    console.error(`Port ${PORT} is in use: is AntiGem already running? Its link: ${link()}\n(or start this one with --port <another>)`);
+    console.error(`Port ${PORT} is in use: is AntiGem already running? Its link: ${clickable(link(), process.stderr)}\n(or start this one with --port <another>)`);
   } else console.error(`Cannot listen on ${HOST}:${PORT}: ${e.message}`);
   process.exit(1);
 });
 
 server.listen(PORT, HOST, () => {
   console.log(`\n  AntiGem ${version ? `${version} ` : ''}is running\n`);
-  console.log(`  Open:     ${link()}`);
+  console.log(`  Open:     ${clickable(link(), process.stdout)}`);
   console.log(`  Project:  ${tildify(workspace)}`);
   console.log(`  Logs:     ${tildify(logFile)}`);
   if (!localOnly) console.log(`\n  ! Listening on ${HOST}: other devices on your network can open it with the key.`);

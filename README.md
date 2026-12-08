@@ -296,7 +296,7 @@ system).
      or with [nvm](https://github.com/nvm-sh/nvm).
 2. **Install AntiGem:**
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
+   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
    ```
 3. **The `antigem` command** goes to `~/.local/bin`. If that folder is not on your PATH yet, the installer says so and
    prints the line to add for your shell, for example:
@@ -315,7 +315,7 @@ system).
 1. **Node.js 20 or newer:** `brew install node`, or the installer from [nodejs.org](https://nodejs.org/en/download).
 2. **Install AntiGem** (Intel and Apple silicon):
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
+   curl --connect-timeout 4 -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
    ```
 3. **The `antigem` command** goes to `~/.local/bin`, which macOS does not put on the PATH by itself. Add it once (zsh,
    the default shell), then open a new terminal:
@@ -344,6 +344,10 @@ The Windows installer is new and has not been tested on a Windows PC yet. Window
   - The key in it keeps other websites from reaching your agents. The browser remembers it after the first visit.
   - `antigem --key` prints the link again.
 - **Stop it** with Ctrl+C in its terminal. Its bridge and agents stop with it.
+- **In the background** (Linux / macOS): `antigem --bg` (or `--background`, with any other options) prints the link and
+  gives the terminal back; closing the terminal keeps AntiGem running.
+  - `antigem --ps` lists the ones running in the background (port, folder, link).
+  - `antigem --stop` stops it, like Ctrl+C would. With several running: `antigem --stop <port>` or `antigem --stop all`.
 - **Updates come by themselves.** It looks for a newer version every few hours and downloads it in the background. The
   new version starts the next time you start `antigem`, or right away with **Restart now** on the notice in the page.
   Other ways:

@@ -88,13 +88,15 @@
   font-weight: 700;
 }
 
-/* inline code: mono, SemiBold, primary on warning @ 14% */
+/* inline code: mono, SemiBold, on a neutral chip (the text color @ 9%: an accent-colored chip under accent text reads
+   muddy); its text is the theme's primary moved toward the text color as far as readability needs (--inline-code,
+   themes.ts inlineCode) */
 .md-code {
   font-family: var(--mono);
   font-size: calc(12.5 * var(--sp));
   font-weight: 600;
-  color: var(--primary);
-  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--inline-code, var(--primary));
+  background: color-mix(in srgb, var(--on-background) 9%, transparent);
   border-radius: 2px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;

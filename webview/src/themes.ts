@@ -563,10 +563,29 @@ const CSS_TOKENS = [
 ];
 
 /** The theme as CSS custom properties (set on :root from JS: CSP-safe, no style element). */
+/**
+ * Inline code's text (`code` in chats: markdown.css .md-code, on the text color at 9%): the theme's primary, moved
+ * toward the text color only as far as it takes to read at 7:1 (WCAG AAA) on that chip over the background, and 4.5:1
+ * over a user bubble. A theme's primary alone is often too faint there (Porcelain's amber: 2.6:1).
+ */
+function inlineCode(m: Record<string, number>): number | undefined {
+  if (m.primary === undefined || m.on_background === undefined || m.background === undefined) return undefined;
+  const tint = ((Math.round(0.09 * 255) << 24) | (m.on_background & 0xffffff)) >>> 0; // color-mix(on-background 9%, transparent)
+  const page = over(tint, m.background);
+  const bubble = over(tint, m.user_bubble ?? m.background);
+  for (let i = 0; i <= 20; i++) {
+    const c = lerp(m.primary, m.on_background, i / 20);
+    if (contrast(c, page) >= 7 && contrast(c, bubble) >= 4.5) return c;
+  }
+  return m.on_background;
+}
+
 export function cssVars(theme: AppTheme, all: AppTheme[]): Record<string, string> {
   const m = resolveTheme(theme, all);
   const out: Record<string, string> = {};
   for (const k of CSS_TOKENS) if (m[k] !== undefined) out[`--${k.replace(/_/g, '-')}`] = hex(m[k]);
+  const code = inlineCode(m);
+  if (code !== undefined) out['--inline-code'] = hex(code);
   out['--composer-border'] = theme.dark ? 'rgba(255, 255, 255, 0.08)' : `color-mix(in srgb, ${hex(m.on_surface)} 12%, transparent)`;
   out['--swatch-ring'] = theme.dark ? 'rgba(255, 255, 255, 0.5)' : 'rgba(0, 0, 0, 0.25)';
   out['--is-dark'] = theme.dark ? '1' : '0';
