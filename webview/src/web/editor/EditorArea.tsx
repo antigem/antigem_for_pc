@@ -6,9 +6,10 @@ import { createEffect, createSignal, For, Match, on, onCleanup, onMount, Show, S
 import type * as Monaco from 'monaco-esm/editor/editor.api.js';
 import { Dialog, DropdownMenu, Icon, type IconName, type MenuItem } from '../../ui/primitives';
 import { showToast } from '../../state/store';
-import { chatSide, editorShown, layout, setChatSide, setEditorHidden } from '../state';
+import { editorShown, explorerSide, layout, otherSide, setEditorHidden, setExplorerSide } from '../state';
 import { copyText, shortPath } from '../util';
 import { UnifiedDiff } from './UnifiedDiff';
+import { startPartDrag } from '../partDrag';
 import {
   activateTab,
   activeTab,
@@ -355,7 +356,13 @@ function EditorHead(props: { root: string; docked: boolean }) {
     items.push(
       { label: wrap() ? 'Word wrap: on' : 'Word wrap: off', icon: 'format_list_numbered', divider: items.length > 0, onClick: () => setWrap((w) => !w) },
       { label: minimap() ? 'Minimap: on' : 'Minimap: off', icon: 'map', onClick: () => setMinimap((x) => !x) },
-      { label: chatSide() === 'right' ? 'Chat on the left of the editor' : 'Chat on the right of the editor', icon: 'swap_horiz', divider: true, onClick: () => setChatSide((s) => (s === 'right' ? 'left' : 'right')) },
+      {
+        label: explorerSide() === 'left' ? 'Move files and editor to the right' : 'Move files and editor to the left',
+        description: 'The chat goes to the other side',
+        icon: 'swap_horiz',
+        divider: true,
+        onClick: () => setExplorerSide(otherSide),
+      },
       { label: 'Hide the editor', icon: 'close_fullscreen', description: 'The tabs stay open', onClick: () => setEditorHidden(true) },
       { label: 'Close all tabs', icon: 'close', onClick: () => void closeTabs(editor.tabs.map((x) => x.key)) },
     );
@@ -363,7 +370,7 @@ function EditorHead(props: { root: string; docked: boolean }) {
   };
 
   return (
-    <div class="we-head">
+    <div class="we-head" onPointerDown={(e) => props.docked && startPartDrag('editor', e)}>
       <Show when={!props.docked}>
         <button class="icon-btn we-btn" title="Back to the chat (the tabs stay open)" onClick={() => setEditorHidden(true)}>
           <Icon name="arrow_back" size={18} />

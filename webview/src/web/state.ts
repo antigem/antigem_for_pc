@@ -1,8 +1,12 @@
-// The browser version's layout (antigem-web), worked out like VS Code's: the chat list and the explorer (Files /
-// Changes) on either side, the editor (file and diff tabs) beside the chat, the terminal below (or at a side, or
-// floating). Every part can be resized and moved; sizes and places are remembered. A part with no room on a narrow
-// window opens over the chat instead. Everything here is off inside VS Code (`web` is false there): App.tsx only reads
-// these signals, and the parts themselves are separate files loaded only in a browser (WebLayer.tsx).
+// The browser version's layout (antigem-web), worked out like VS Code's, in two groups that always stay together:
+// - the chat group: the chat and its chat list, the list right beside the chat (left or right of it);
+// - the code group: the explorer (Files / Changes) at the window's edge and the editor (file and diff tabs) next to it,
+//   so files open beside the explorer they were picked in.
+// The groups sit side by side (the code group on the explorer's side, the chat group on the other); the terminal goes
+// below the middle (or at a side, floating, maximized). Every part can be resized and moved; sizes and places are
+// remembered. The chat list either takes room ("docked") or opens over the chat with ☰ ("overlay"); any part with no
+// room on a narrow window opens over the chat instead. Everything here is off inside VS Code (`web` is false there):
+// App.tsx only reads these signals, and the parts themselves are separate files loaded only in a browser (WebLayer.tsx).
 import { batch, createEffect, createMemo, createRoot, createSignal } from 'solid-js';
 import { host, isVsCode } from '../host';
 import type { IdeOp, WebHostToView, WebViewToHost } from '@shared/web';
@@ -11,6 +15,8 @@ export const web = !isVsCode;
 
 export type Side = 'left' | 'right';
 export type TermPos = 'bottom' | 'left' | 'right';
+/** The chat list takes room beside the chat (docked) or opens over it with ☰ (overlay). */
+export type ListMode = 'docked' | 'overlay';
 
 /** The chat itself never gets narrower than this beside other parts. */
 const CHAT_MIN = 360;
@@ -25,16 +31,17 @@ const TERM_MIN_W = 300;
 const DEFAULTS = {
   chatsWidth: 300,
   chatsSide: 'left' as Side,
+  chatsMode: 'docked' as ListMode,
   explorerWidth: 340,
-  explorerSide: 'left' as Side,
+  explorerSide: 'right' as Side,
   chatWidth: 520,
-  chatSide: 'right' as Side,
   termPos: 'bottom' as TermPos,
   termHeight: 300,
   termWidth: 520,
 };
 
-const KEY = 'antigem-web-layout';
+// (2: the groups; the first layout's sides meant something else)
+const KEY = 'antigem-web-layout2';
 interface Rect {
   x: number;
   y: number;
@@ -48,9 +55,9 @@ interface Saved {
   tab?: 'files' | 'changes';
   chatsWidth?: number;
   chatsSide?: Side;
+  chatsMode?: ListMode;
   explorerSide?: Side;
   chatWidth?: number;
-  chatSide?: Side;
   editorHidden?: boolean;
   termOpen?: boolean;
   termPos?: TermPos;
@@ -70,6 +77,7 @@ const saved: Saved = (() => {
 })();
 const side = (s: unknown, def: Side): Side => (s === 'left' || s === 'right' ? s : def);
 const num = (n: unknown, def: number) => (typeof n === 'number' && Number.isFinite(n) ? n : def);
+export const otherSide = (s: Side): Side => (s === 'left' ? 'right' : 'left');
 
 const [width, setWidth] = createSignal(web ? window.innerWidth : 0);
 const [height, setHeight] = createSignal(web ? window.innerHeight : 0);
@@ -82,20 +90,22 @@ if (web)
   );
 export const windowSize = () => ({ w: width(), h: height() });
 
-/** The chat list folded away on a wide window (☰ shows it again). */
+/** The chat list folded away (docked mode; ☰ shows it again). */
 export const [dockCollapsed, setDockCollapsed] = createSignal(!!saved.collapsed);
 export const [chatsWidth, setChatsWidth] = createSignal(num(saved.chatsWidth, DEFAULTS.chatsWidth));
+/** The chat list on this side of the chat. */
 export const [chatsSide, setChatsSide] = createSignal(side(saved.chatsSide, DEFAULTS.chatsSide));
+export const [chatsMode, setChatsMode] = createSignal<ListMode>(saved.chatsMode === 'overlay' ? 'overlay' : DEFAULTS.chatsMode);
 /** The explorer wanted beside the chat (wide window; remembered). */
 const [panelWanted, setPanelWanted] = createSignal(saved.panel ?? true);
 /** The explorer open over the chat (no room beside it; not remembered). */
 const [panelOver, setPanelOver] = createSignal(false);
 export const [panelWidth, setPanelWidth] = createSignal(num(saved.panelWidth, DEFAULTS.explorerWidth));
+/** The code group's side: the explorer at this edge of the window, the editor next to it; the chat group on the other. */
 export const [explorerSide, setExplorerSide] = createSignal(side(saved.explorerSide, DEFAULTS.explorerSide));
 export const [panelTab, setPanelTab] = createSignal<'files' | 'changes'>(saved.tab ?? 'files');
-/** The chat's width beside the editor, and on which side of it. */
+/** The chat's width while the editor is beside it (the editor takes the rest). */
 export const [chatWidth, setChatWidth] = createSignal(num(saved.chatWidth, DEFAULTS.chatWidth));
-export const [chatSide, setChatSide] = createSignal(side(saved.chatSide, DEFAULTS.chatSide));
 /** Open editor tabs (the editor's own store sets it): the editor shows only while there are some. */
 export const [editorTabCount, setEditorTabCount] = createSignal(0);
 export const [editorHidden, setEditorHidden] = createSignal(!!saved.editorHidden);
@@ -117,9 +127,9 @@ if (web)
         tab: panelTab(),
         chatsWidth: chatsWidth(),
         chatsSide: chatsSide(),
+        chatsMode: chatsMode(),
         explorerSide: explorerSide(),
         chatWidth: chatWidth(),
-        chatSide: chatSide(),
         editorHidden: editorHidden(),
         termOpen: termOpen(),
         termPos: termPos(),
@@ -142,10 +152,10 @@ export function resetLayout() {
   batch(() => {
     setChatsWidth(DEFAULTS.chatsWidth);
     setChatsSide(DEFAULTS.chatsSide);
+    setChatsMode(DEFAULTS.chatsMode);
     setPanelWidth(DEFAULTS.explorerWidth);
     setExplorerSide(DEFAULTS.explorerSide);
     setChatWidth(DEFAULTS.chatWidth);
-    setChatSide(DEFAULTS.chatSide);
     setTermPos(DEFAULTS.termPos);
     setTermHeight(DEFAULTS.termHeight);
     setTermWidth(DEFAULTS.termWidth);
@@ -172,7 +182,10 @@ export interface Splitter extends Rect {
   sign: 1 | -1;
 }
 export interface Layout {
+  /** The chat list taking room beside the chat (null: folded away, overlay mode, or no room). */
   chats: Part | null;
+  /** Where the chat list opens over the chat (overlay mode, or no room to dock it). */
+  chatsOver: Rect;
   explorer: Part | null;
   /** The chat (App.tsx's .screen). */
   chat: Rect;
@@ -186,100 +199,103 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Ma
 /** The explorer is wanted on screen (beside the chat, or over it on a narrow window). */
 const explorerWanted = () => panelWanted() || panelOver();
 
+type ColId = 'chats' | 'explorer' | 'editor' | 'chat' | 'term';
+
 export const layout = createMemo<Layout>(() => {
   const W = width();
   const H = height();
+  // the side parts take their room while the middle (chat + editor) keeps CENTER_MIN
   let rest = W;
-  // the side parts take their room while the middle keeps CENTER_MIN
   const fits = (w: number) => rest - w >= CENTER_MIN;
-  const cw = clamp(chatsWidth(), SIDE_MIN, W * 0.4);
-  const chatsDocked = !dockCollapsed() && W >= 1000 && fits(cw);
-  if (chatsDocked) rest -= cw;
+  const lw = clamp(chatsWidth(), SIDE_MIN, W * 0.4);
+  const chatsDocked = chatsMode() === 'docked' && !dockCollapsed() && W >= 1000 && fits(lw);
+  if (chatsDocked) rest -= lw;
   const ew = clamp(panelWidth(), SIDE_MIN + 60, W * 0.5);
   const explorerDocked = panelWanted() && fits(ew);
   if (explorerDocked) rest -= ew;
   const termShown = termOpen();
-  const termSide = termShown && !termFloat() && !termMax() && termPos() !== 'bottom';
   const tw = clamp(termWidth(), TERM_MIN_W, W * 0.6);
-  const termSideDocked = termSide && fits(tw);
+  const termSideDocked = termShown && !termFloat() && !termMax() && termPos() !== 'bottom' && fits(tw);
   if (termSideDocked) rest -= tw;
+  const editorWanted = editorTabCount() > 0 && !editorHidden();
+  const editorDocked = editorWanted && rest >= CHAT_MIN + EDITOR_MIN;
+  const cw = editorDocked ? clamp(chatWidth(), CHAT_MIN, rest - EDITOR_MIN) : rest;
 
-  // left to right: the outer part of each side first (the chat list outside the explorer, as in VS Code's bars)
-  const splitters: Splitter[] = [];
-  let left = 0;
-  let right = W;
-  let chats: Part | null = null;
-  let explorer: Part | null = null;
-  const place = (id: 'chats' | 'explorer', w: number, s: Side): Part => {
-    if (s === 'left') {
-      const p = { x: left, y: 0, w, h: H, docked: true };
-      left += w;
-      splitters.push({ id, dir: 'col', sign: 1, x: left - 3, y: 0, w: 6, h: H });
-      return p;
-    }
-    right -= w;
-    splitters.push({ id, dir: 'col', sign: -1, x: right - 3, y: 0, w: 6, h: H });
-    return { x: right, y: 0, w, h: H, docked: true };
-  };
-  if (chatsDocked) chats = place('chats', cw, chatsSide());
-  if (explorerDocked) explorer = place('explorer', ew, explorerSide());
-  // not docked: over the chat, from its side
-  if (!explorerDocked && explorerWanted() && panelOver()) {
-    const w = Math.min(520, W * 0.94);
-    explorer = { x: explorerSide() === 'left' ? 0 : W - w, y: 0, w, h: H, docked: false };
+  // left to right: the code group on the explorer's side (explorer at the edge, the editor inside), the chat group on
+  // the other (the chat list on its side of the chat); a terminal at a side goes at that edge
+  const code = explorerSide();
+  const codeCols: [ColId, number][] = [];
+  if (explorerDocked) codeCols.push(['explorer', ew]);
+  if (editorDocked) codeCols.push(['editor', rest - cw]);
+  const chatCols: [ColId, number][] = chatsSide() === 'left' ? [['chats', lw], ['chat', cw]] : [['chat', cw], ['chats', lw]];
+  const chatGroup = chatCols.filter(([id]) => id !== 'chats' || chatsDocked);
+  const cols: [ColId, number][] = code === 'left' ? [...codeCols, ...chatGroup] : [...chatGroup, ...codeCols.reverse()];
+  if (termSideDocked) {
+    if (termPos() === 'left') cols.unshift(['term', tw]);
+    else cols.push(['term', tw]);
   }
+  // full-height bars at the window's edges (the terminal at the bottom spans what is between them)
+  const bar = (id: ColId) => id === 'term' || id === 'explorer' || id === 'chats';
+  let a = 0;
+  while (a < cols.length && bar(cols[a][0])) a++;
+  let b = cols.length - 1;
+  while (b >= a && bar(cols[b][0])) b--;
+  const xs: number[] = [];
+  let x = 0;
+  for (const [, w] of cols) {
+    xs.push(x);
+    x += w;
+  }
+  const midX = a <= b ? xs[a] : 0;
+  const midW = a <= b ? xs[b] + cols[b][1] - midX : W;
 
   let term: Layout['term'] = null;
-  if (termSideDocked) {
-    if (termPos() === 'left') {
-      term = { x: left, y: 0, w: tw, h: H, mode: 'left' };
-      left += tw;
-      splitters.push({ id: 'term', dir: 'col', sign: 1, x: left - 3, y: 0, w: 6, h: H });
-    } else {
-      right -= tw;
-      term = { x: right, y: 0, w: tw, h: H, mode: 'right' };
-      splitters.push({ id: 'term', dir: 'col', sign: -1, x: right - 3, y: 0, w: 6, h: H });
-    }
-  }
-
-  // the middle: chat and editor, the terminal below them
-  const cx = left;
-  const cW = Math.max(0, right - left);
-  let cH = H;
-  if (termShown && termMax() && !termFloat()) {
-    term = { x: cx, y: 0, w: cW, h: H, mode: 'max' };
-  } else if (termShown && !termFloat() && (termPos() === 'bottom' || !termSideDocked)) {
-    const th = clamp(termHeight(), TERM_MIN_H, H - 160);
-    cH = H - th;
-    term = { x: cx, y: cH, w: cW, h: th, mode: 'bottom' };
-    splitters.push({ id: 'term', dir: 'row', sign: -1, x: cx, y: cH - 3, w: cW, h: 6 });
-  } else if (termShown && termFloat()) {
+  let midH = H;
+  if (termShown && termMax() && !termFloat()) term = { x: midX, y: 0, w: midW, h: H, mode: 'max' };
+  else if (termShown && termFloat()) {
     const r = termRect() ?? { w: Math.min(760, W - 80), h: Math.min(420, H - 120), x: W - Math.min(760, W - 80) - 40, y: H - Math.min(420, H - 120) - 40 };
     const w = clamp(r.w, 320, W - 16);
     const h = clamp(r.h, 160, H - 16);
     term = { x: clamp(r.x, 0, W - w), y: clamp(r.y, 0, H - h), w, h, mode: 'float' };
+  } else if (termShown && !termSideDocked) {
+    const th = clamp(termHeight(), TERM_MIN_H, H - 160);
+    midH = H - th;
+    term = { x: midX, y: midH, w: midW, h: th, mode: 'bottom' };
   }
 
-  let chat: Rect = { x: cx, y: 0, w: cW, h: cH };
-  let editor: Part | null = null;
-  if (editorTabCount() > 0 && !editorHidden()) {
-    if (cW >= CHAT_MIN + EDITOR_MIN) {
-      const chw = clamp(chatWidth(), CHAT_MIN, cW - EDITOR_MIN);
-      if (chatSide() === 'right') {
-        editor = { x: cx, y: 0, w: cW - chw, h: cH, docked: true };
-        chat = { x: cx + cW - chw, y: 0, w: chw, h: cH };
-        splitters.push({ id: 'chat', dir: 'col', sign: -1, x: chat.x - 3, y: 0, w: 6, h: cH });
-      } else {
-        chat = { x: cx, y: 0, w: chw, h: cH };
-        editor = { x: cx + chw, y: 0, w: cW - chw, h: cH, docked: true };
-        splitters.push({ id: 'chat', dir: 'col', sign: 1, x: editor.x - 3, y: 0, w: 6, h: cH });
-      }
-    } else {
-      // no room beside the chat: over it (the chat comes back when the editor is hidden)
-      editor = { x: cx, y: 0, w: cW, h: cH, docked: false };
-    }
+  const splitters: Splitter[] = [];
+  const rects = new Map<ColId, Rect>();
+  cols.forEach(([id, w], i) => rects.set(id, { x: xs[i], y: 0, w, h: i >= a && i <= b ? midH : H }));
+  const at = (id: ColId) => rects.get(id);
+  const ex = at('explorer');
+  const ed = at('editor');
+  const ch = at('chat') ?? { x: 0, y: 0, w: W, h: midH };
+  const li = at('chats');
+  const tc = at('term');
+  // resizing: each part by its edge that faces the rest
+  if (ex) splitters.push(code === 'left' ? { id: 'explorer', dir: 'col', sign: 1, x: ex.x + ex.w - 3, y: 0, w: 6, h: H } : { id: 'explorer', dir: 'col', sign: -1, x: ex.x - 3, y: 0, w: 6, h: H });
+  if (li) splitters.push(chatsSide() === 'left' ? { id: 'chats', dir: 'col', sign: 1, x: li.x + li.w - 3, y: 0, w: 6, h: li.h } : { id: 'chats', dir: 'col', sign: -1, x: li.x - 3, y: 0, w: 6, h: li.h });
+  if (ed) {
+    // between the editor and the chat group: moves the chat's width
+    const edge = code === 'left' ? ed.x + ed.w : ed.x;
+    splitters.push({ id: 'chat', dir: 'col', sign: code === 'left' ? -1 : 1, x: edge - 3, y: 0, w: 6, h: ed.h });
   }
-  return { chats, explorer, chat, editor, term, splitters };
+  if (tc) splitters.push(termPos() === 'left' ? { id: 'term', dir: 'col', sign: 1, x: tc.x + tc.w - 3, y: 0, w: 6, h: H } : { id: 'term', dir: 'col', sign: -1, x: tc.x - 3, y: 0, w: 6, h: H });
+  if (tc) term = { ...tc, mode: termPos() === 'left' ? 'left' : 'right' };
+  if (term?.mode === 'bottom') splitters.push({ id: 'term', dir: 'row', sign: -1, x: term.x, y: term.y - 3, w: term.w, h: 6 });
+
+  const chats: Part | null = li ? { ...li, docked: true } : null;
+  // over the chat, from its side (the list opens where it would sit)
+  const ow = Math.min(lw, Math.max(260, ch.w - 48));
+  const chatsOver: Rect = { x: chatsSide() === 'left' ? ch.x : ch.x + ch.w - ow, y: 0, w: ow, h: ch.h };
+  let explorer: Part | null = ex ? { ...ex, docked: true } : null;
+  if (!explorerDocked && explorerWanted() && panelOver()) {
+    const w = Math.min(520, W * 0.94);
+    explorer = { x: code === 'left' ? 0 : W - w, y: 0, w, h: H, docked: false };
+  }
+  // no room beside the chat: over it (the chat comes back when the editor is hidden)
+  const editor: Part | null = ed ? { ...ed, docked: true } : editorWanted ? { ...ch, docked: false } : null;
+  return { chats, chatsOver, explorer, chat: ch, editor, term, splitters };
 });
 
 /** A splitter drag: the part's new size from its size at the start and how far the pointer moved. */
@@ -316,8 +332,10 @@ export function resetPart(id: Splitter['id'], dir: Splitter['dir']) {
 
 /** The chat list sits beside the chat. */
 export const docked = () => web && !!layout().chats;
-/** The window is wide enough to dock the chat list (☰ folds / unfolds it instead of sliding it in). */
-export const dockRoom = () => web && width() >= 1000 && width() - clamp(chatsWidth(), SIDE_MIN, width() * 0.4) >= CENTER_MIN;
+/**
+ * ☰ folds / unfolds the docked chat list (docked mode with room for it); otherwise it opens the list over the chat.
+ */
+export const dockRoom = () => web && chatsMode() === 'docked' && width() >= 1000 && width() - clamp(chatsWidth(), SIDE_MIN, width() * 0.4) >= CENTER_MIN;
 /** The explorer sits beside the chat. */
 export const panelDocked = () => web && !!layout().explorer?.docked;
 /** The explorer is open over the chat. */
@@ -344,7 +362,7 @@ export function toggleTerminal(open?: boolean) {
   setTermOpen((o) => open ?? !o);
 }
 
-// the chat's place: App.tsx's .screen and the docked chat list follow these (web.css: .app.web-layout)
+// the chat's place: App.tsx's .screen and the chat list (docked, or over the chat) follow these (web.css)
 if (web)
   createRoot(() =>
     createEffect(() => {
@@ -355,6 +373,10 @@ if (web)
       s.setProperty('--wl-chat-h', `${l.chat.h}px`);
       s.setProperty('--wl-chats-x', `${l.chats?.x ?? 0}px`);
       s.setProperty('--wl-chats-w', `${l.chats?.w ?? chatsWidth()}px`);
+      s.setProperty('--wl-chats-h', `${l.chats?.h ?? l.chat.h}px`);
+      s.setProperty('--wl-list-x', `${l.chatsOver.x}px`);
+      s.setProperty('--wl-list-w', `${l.chatsOver.w}px`);
+      s.setProperty('--wl-list-h', `${l.chatsOver.h}px`);
     }),
   );
 

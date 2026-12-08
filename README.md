@@ -269,15 +269,18 @@ switch windows.
 AntiGem also runs as a normal web page, with no VS Code needed. You start it with one command in a terminal and open
 the link it prints. It is the same app with the same agents and chats, plus a layout for big screens:
 
-- **The chat list and a Files / Changes panel stay open beside the chat** on a wide window. ☰ folds the list away.
-  - Browse the project, see the git changes, then stage, unstage, discard and commit.
-- **An editor beside the chat:** files and diffs open in tabs (Monaco, VS Code's own editor). Edit and save with
+- **The chat list right beside its chat** (left or right of it). It takes room, or, set to *Overlay* in the Layout
+  menu, ☰ opens it over the chat. ☰ folds a docked list away.
+- **Files / Changes at one side of the window, the editor next to it,** the chat on the other side. Browse the project,
+  see the git changes, then stage, unstage, discard and commit.
+- **An editor next to the files:** files and diffs open in tabs (Monaco, VS Code's own editor). Edit and save with
   Ctrl+S. A file that changed on disk since you opened it is never overwritten without asking, a tab with unsaved
   changes asks before it closes, and unsaved text survives a page reload.
 - **A terminal:** real shells in tabs, at the bottom, at a side or floating over the page (Ctrl+` shows it). They keep
   running when the page reloads or closes; closing a tab ends its shell.
-- **A layout like VS Code's:** drag the lines between parts to resize them, drag a part's header to move it to the
-  other side, or use the Layout button in the top bar. Sizes and places are remembered.
+- **A layout like VS Code's:** drag the lines between parts to resize them, drag a part's header to move it (the files
+  and the editor move together; the chat and its list go to the other side), or use the Layout button in the top bar.
+  Sizes and places are remembered.
 - **It runs next to VS Code.** It has its own ports and settings, and both see the same chats.
 
 **What you need:** Node.js 20 or newer, and the agent CLIs you want to use (`agy`, `claude`, `codex`, `opencode`).

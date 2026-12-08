@@ -1,8 +1,8 @@
-// Moving a part of the browser layout by dragging its header, as in VS Code: the chat list and the explorer to the
-// left or right edge, the terminal to the bottom, a side or floating, the editor to either side of the chat. While
-// dragging, the place it would go lights up.
+// Moving a part of the browser layout by dragging its header, as in VS Code: the chat list to either side of its
+// chat; the explorer or the editor to the other side of the window (the two move together, the chat with its list goes
+// to the other side); the terminal to the bottom, a side or floating. While dragging, the place it would go lights up.
 import { createSignal, Show } from 'solid-js';
-import { setChatSide, setChatsSide, setDockCollapsed, setExplorerSide, setTermFloat, setTermMax, setTermPos, setTermRect, layout, windowSize, type Side } from './state';
+import { setChatsSide, setDockCollapsed, setExplorerSide, setTermFloat, setTermMax, setTermPos, setTermRect, layout, windowSize, type Side } from './state';
 
 export type DragPart = 'chats' | 'explorer' | 'terminal' | 'editor';
 type Zone = 'left' | 'right' | 'bottom' | 'float';
@@ -17,11 +17,10 @@ function zoneAt(part: DragPart, x: number, y: number): Zone {
     if (x > w * 0.7) return 'right';
     return 'float';
   }
-  if (part === 'editor') {
-    const c = layout().editor;
+  // the chat list: which side of its chat
+  if (part === 'chats') {
     const ch = layout().chat;
-    const mid = c ? (Math.min(c.x, ch.x) + Math.max(c.x + c.w, ch.x + ch.w)) / 2 : w / 2;
-    return x < mid ? 'left' : 'right';
+    return x < ch.x + ch.w / 2 ? 'left' : 'right';
   }
   return x < w / 2 ? 'left' : 'right';
 }
@@ -64,8 +63,7 @@ function drop(part: DragPart, zone: Zone, x: number, y: number) {
   if (part === 'chats') {
     setChatsSide(zone as Side);
     setDockCollapsed(false);
-  } else if (part === 'explorer') setExplorerSide(zone as Side);
-  else if (part === 'editor') setChatSide(zone === 'left' ? 'right' : 'left');
+  } else if (part === 'explorer' || part === 'editor') setExplorerSide(zone as Side);
   else {
     setTermMax(false);
     if (zone === 'float') {
@@ -87,15 +85,19 @@ function preview(): { x: number; y: number; w: number; h: number; label: string 
   if (!d) return null;
   const { w, h } = windowSize();
   const l = layout();
-  const side = (pw: number) => (d.zone === 'left' ? { x: 0, y: 0, w: pw, h } : { x: w - pw, y: 0, w: pw, h });
-  if (d.part === 'chats') return { ...side(l.chats?.w ?? 300), label: `Chat list on the ${d.zone}` };
-  if (d.part === 'explorer') return { ...side(l.explorer?.w ?? 340), label: `Files and changes on the ${d.zone}` };
-  if (d.part === 'editor') {
-    const e = l.editor;
-    if (!e) return null;
-    const x0 = Math.min(e.x, l.chat.x);
-    const x1 = Math.max(e.x + e.w, l.chat.x + l.chat.w);
-    return d.zone === 'left' ? { x: x0, y: 0, w: e.w, h: e.h, label: 'Editor left of the chat' } : { x: x1 - e.w, y: 0, w: e.w, h: e.h, label: 'Editor right of the chat' };
+  if (d.part === 'chats') {
+    // the chat and its list keep their place together: the list at that end of it
+    const c = l.chat;
+    const li = l.chats;
+    const lw = li?.w ?? 300;
+    const x0 = li ? Math.min(li.x, c.x) : c.x;
+    const x1 = li ? Math.max(li.x + li.w, c.x + c.w) : c.x + c.w;
+    return { x: d.zone === 'left' ? x0 : x1 - lw, y: 0, w: lw, h: c.h, label: `Chat list ${d.zone} of the chat` };
+  }
+  if (d.part === 'explorer' || d.part === 'editor') {
+    // the files and the editor together on that side, the chat on the other
+    const pw = (l.explorer?.docked ? l.explorer.w : 0) + (l.editor?.docked ? l.editor.w : 0) || Math.min(600, w / 2);
+    return { x: d.zone === 'left' ? 0 : w - pw, y: 0, w: pw, h, label: `Files and editor on the ${d.zone}, the chat on the ${d.zone === 'left' ? 'right' : 'left'}` };
   }
   if (d.zone === 'bottom') return { x: 0, y: h - Math.min(300, h / 3), w, h: Math.min(300, h / 3), label: 'Terminal at the bottom' };
   if (d.zone === 'left') return { x: 0, y: 0, w: Math.min(520, w / 3), h, label: 'Terminal on the left' };

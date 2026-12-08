@@ -12,7 +12,7 @@ import { activeFilePath, checkDisk, editor, editorStarted, openFile, openText, r
 import { actionToast, ask, cancelAsk, WebDialogs, answer } from './Dialogs';
 import { PartDropPreview, startPartDrag } from './partDrag';
 import {
-  chatSide,
+  chatsMode,
   chatsSide,
   dockCollapsed,
   editorHidden,
@@ -28,7 +28,7 @@ import {
   resetPart,
   resizePart,
   sendWeb,
-  setChatSide,
+  setChatsMode,
   setChatsSide,
   setDockCollapsed,
   setEditorHidden,
@@ -111,14 +111,30 @@ function LayoutMenu() {
   );
   return (
     <div class="wl">
-      <Row label="Chat list" on={!dockCollapsed()} toggle={() => setDockCollapsed((c) => !c)}>
+      <Row
+        label="Chat list"
+        on={chatsMode() === 'docked' && !dockCollapsed()}
+        disabled={chatsMode() === 'overlay'}
+        toggle={() => setDockCollapsed((c) => !c)}
+      >
         <Seg value={chatsSide()} options={[['left', 'Left'], ['right', 'Right']]} set={(v) => (setChatsSide(v), setDockCollapsed(false))} />
       </Row>
+      <div class="wl-sub">
+        <span class="wl-sub-label">{chatsMode() === 'docked' ? 'Beside the chat, taking room' : '☰ opens it over the chat'}</span>
+        <Seg
+          value={chatsMode()}
+          options={[
+            ['docked', 'Docked'],
+            ['overlay', 'Overlay'],
+          ]}
+          set={(v) => (setChatsMode(v), setDockCollapsed(false))}
+        />
+      </div>
       <Row label="Files and changes" on={panelShown()} toggle={() => togglePanel()}>
         <Seg value={explorerSide()} options={[['left', 'Left'], ['right', 'Right']]} set={(v) => (setExplorerSide(v), togglePanel(true))} />
       </Row>
       <Row label={editorTabCount() ? `Editor (${editorTabCount()} open)` : 'Editor (no file open)'} on={editorTabCount() > 0 && !editorHidden()} disabled={!editorTabCount()} toggle={() => setEditorHidden((h) => !h)}>
-        <Seg value={chatSide() === 'right' ? 'left' : 'right'} options={[['left', 'Left'], ['right', 'Right']]} set={(v) => setChatSide(v === 'left' ? 'right' : 'left')} />
+        <span class="wl-note">next to the files</span>
       </Row>
       <Row label="Terminal" on={termOpen()} toggle={() => toggleTerminal()}>
         <Seg
@@ -142,7 +158,10 @@ function LayoutMenu() {
           }
         />
       </Row>
-      <p class="wl-hint">Drag a part's header to move it; drag the lines between parts to resize them (double-click one for its first size).</p>
+      <p class="wl-hint">
+        The chat list stays beside its chat, the editor beside the files; moving the files moves the chat to the other side. Drag a header to move a part,
+        drag the lines between parts to resize them (double-click one for its first size).
+      </p>
       <button class="text-btn wl-reset" onClick={resetLayout}>
         Reset the layout
       </button>
@@ -568,7 +587,12 @@ function Explorer() {
             align="end"
             minWidth={220}
             items={[
-              { label: explorerSide() === 'left' ? 'Move to the right' : 'Move to the left', icon: 'swap_horiz', onClick: () => setExplorerSide((s) => (s === 'left' ? 'right' : 'left')) },
+              {
+                label: explorerSide() === 'left' ? 'Move to the right' : 'Move to the left',
+                description: 'The editor comes along; the chat goes to the other side',
+                icon: 'swap_horiz',
+                onClick: () => setExplorerSide((s) => (s === 'left' ? 'right' : 'left')),
+              },
               {
                 label: 'Copy the folder path',
                 icon: 'copy',
