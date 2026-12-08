@@ -365,6 +365,8 @@ void mcp.start().then((bound) => {
 // ------------------------------------------------------------------------------------------------ page + socket
 
 const webDir = path.join(__dirname, 'webview');
+/** Files only the browser version uses (web-assets/: the terminal's icon font), kept out of the page's build (and the VS Code extension). */
+const assetsDir = path.join(ROOT, 'web-assets');
 const cookieName = `antigem_web_${PORT}`;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -444,8 +446,9 @@ const server = http.createServer((req, res) => {
     res.writeHead(400).end();
     return;
   }
-  const file = path.resolve(webDir, '.' + (rel === '/' ? '/index.html' : rel));
-  if (!file.startsWith(webDir + path.sep)) {
+  const base = rel.startsWith('/web-assets/') ? assetsDir : webDir;
+  const file = path.resolve(base, '.' + (rel === '/' ? '/index.html' : base === assetsDir ? rel.slice('/web-assets'.length) : rel));
+  if (!file.startsWith(base + path.sep)) {
     res.writeHead(403).end();
     return;
   }

@@ -61,6 +61,8 @@ for (const target of targets) {
   copy('dist/plugin-runtime');
   copy('dist/plugin-sdk');
   if (fs.existsSync(path.join(root, 'dist/chrome-extension'))) copy('dist/chrome-extension');
+  // browser-only files (the terminal's icon font): not in the page's build, so the VS Code extension does not carry them
+  copy('web-assets');
   copy(`bin/${bin}`);
   fs.chmodSync(path.join(stage, 'bin', bin), 0o755);
   if (fs.existsSync(path.join(root, 'LICENSE'))) copy('LICENSE');
