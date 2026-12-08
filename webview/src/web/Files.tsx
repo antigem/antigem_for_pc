@@ -58,7 +58,9 @@ export function FilesTree(props: { root: string; selected: string | null; refres
   createEffect(
     on(
       () => props.root,
-      (root) => {
+      (root, prev) => {
+        // the same folder again (something else it was worked out from changed): keep the open folders
+        if (root === prev) return;
         setDirs(reconcile({}));
         setOpen(new Set<string>());
         if (root) void load(root);

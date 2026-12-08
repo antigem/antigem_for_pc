@@ -2,7 +2,7 @@
 // (state.ts works out where each goes): the explorer (Files / Changes), the editor (editor/), the terminal (terminal/),
 // the splitters between them, the stand-ins for VS Code's dialogs, and what the server asks the browser to do (copy,
 // open a link, a file, run a command, notify).
-import { batch, createEffect, createSignal, Index, lazy, on, onCleanup, onMount, Show } from 'solid-js';
+import { batch, createEffect, createMemo, createRoot, createSignal, Index, lazy, on, onCleanup, onMount, Show } from 'solid-js';
 import { Dialog, DropdownMenu, Icon } from '../ui/primitives';
 import { chatWorkspaceUri, newChatProjectUri, openConversation, showToast, state } from '../state/store';
 import { FilesTree } from './Files';
@@ -56,8 +56,13 @@ const [info, setInfo] = createSignal<{ workspace: string; version: string; logFi
 /** The terminal's code is loaded (the first time it opens, or a command runs). */
 const [termLoaded, setTermLoaded] = createSignal(termOpen());
 
-/** The folder the panel shows: the open chat's, else the one a new chat would use, else where antigem-web started. */
-const root = () => uriPath(chatWorkspaceUri()) ?? uriPath(newChatProjectUri()) ?? info()?.workspace ?? '';
+/**
+ * The folder the panel shows: the open chat's, else the one a new chat would use, else where antigem-web started.
+ * A memo: it reads the whole chat list and the shared prefs, which change with every message, model switch… while
+ * the folder stays the same; only a real change of folder reaches the explorer (whose folders would close and load
+ * again), the Changes tab, the editor and Go to file.
+ */
+const root = createRoot(() => createMemo(() => uriPath(chatWorkspaceUri()) ?? uriPath(newChatProjectUri()) ?? info()?.workspace ?? ''));
 
 /** The top bar's buttons (beside "New chat"): files and changes, the terminal, the editor (when hidden), the layout. */
 export function WebTopButtons() {
