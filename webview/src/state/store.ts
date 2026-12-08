@@ -32,6 +32,7 @@ import type {
   PetStoreView,
 } from '@shared/protocol';
 import { host, isVsCode } from '../host';
+import { embedded } from '../web/state';
 import { receivePackFiles, setPetPacks } from '../pets/pack/packs';
 import { patchUiPrefs, setThemeSurface, setUiPrefsSignal, uiPrefs } from '../theme';
 import { jarvisDraft, setJarvisDraft } from './jarvis';
@@ -447,6 +448,12 @@ interface OpenChat {
 /** This tab's chat before the reload (sessionStorage: per tab), else the last chat opened in any tab (a new tab). */
 function savedOpenChat(): OpenChat | null {
   if (isVsCode) return null;
+  // a chat tab of the main page: the chat its address names ("#chat=<id>&agent=…", "#new&agent=…")
+  if (embedded) {
+    const h = new URLSearchParams(location.hash.slice(1));
+    const agent = (h.get('agent') as AgentKind | null) ?? state.defaultAgent;
+    return { id: h.get('chat'), agent };
+  }
   try {
     const raw = sessionStorage.getItem(OPEN_CHAT) ?? localStorage.getItem(OPEN_CHAT);
     const v = raw ? (JSON.parse(raw) as OpenChat) : null;
@@ -457,7 +464,8 @@ function savedOpenChat(): OpenChat | null {
 }
 let restoredChatId: string | null = null;
 function rememberOpenChat() {
-  if (isVsCode) return;
+  // (a chat tab shares the main tab's sessionStorage: it never writes there)
+  if (isVsCode || embedded) return;
   createRoot(() =>
     createEffect(() => {
       const v: OpenChat = { id: state.chat.conversationId, agent: state.chat.agent };
@@ -503,6 +511,8 @@ export function startHost() {
   const open = savedOpenChat();
   restoredChatId = open?.id ?? null;
   host.send(open?.id ? { type: 'ready', conversationId: open.id, agent: open.agent } : { type: 'ready' });
+  // a new chat in a chat tab: with the agent the main page had
+  if (embedded && !open?.id && open?.agent) newChat(open.agent);
   rememberOpenChat();
   // the browser version's socket came back: the new view on the server shows the open chat again
   host.onReconnect(() => host.send({ type: 'ready', conversationId: state.chat.conversationId, agent: state.chat.agent }));

@@ -16,6 +16,8 @@ const PATHS = {
   sync: 'M13 5.5A5.5 5.5 0 0 0 3.2 4.2M3 10.5a5.5 5.5 0 0 0 9.8 1.3M13.5 2v3.5H10M2.5 14v-3.5H6',
   openFile: 'M9.5 1.5H4A1.5 1.5 0 0 0 2.5 3v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5zM9.5 1.5v4h4',
   drop: 'M8 1.5v8M5 6.5l3 3 3-3M2.5 10.5v2a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2',
+  /** Two windows and a +: the chat again, in another tab. */
+  duplicate: 'M5.5 5.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM2.5 10.5v-7a1 1 0 0 1 1-1h7M9 8v4M7 10h4',
 } as const;
 
 export type CodiconName = keyof typeof PATHS;

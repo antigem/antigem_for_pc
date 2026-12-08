@@ -15,6 +15,14 @@ import { host, isVsCode } from '../host';
 import type { IdeOp, WebHostToView, WebViewToHost } from '@shared/web';
 
 export const web = !isVsCode;
+/**
+ * This page is a chat in one of the main page's editor tabs (`?embed=chat`, an iframe EditorArea makes): only the chat,
+ * its list over it with ☰ (never docked: one per chat tab would crowd the page); no side panel, editor, terminal, pet or
+ * start-up notices; it never reads or writes the main page's saved layout, and passes file / terminal actions up.
+ */
+export const embedded = web && new URLSearchParams(location.search).get('embed') === 'chat';
+/** The main page's tab this chat is in. */
+export const embedTab = embedded ? (new URLSearchParams(location.search).get('tab') ?? '') : '';
 
 export type Side = 'left' | 'right';
 /** The side panel's tabs: Files, Changes (git), Chats (the chat list there too). */
@@ -75,7 +83,7 @@ interface Saved {
   termRect?: Rect;
 }
 const saved: Saved = (() => {
-  if (!web) return {};
+  if (!web || embedded) return {};
   try {
     for (const k of OLD_KEYS) localStorage.removeItem(k);
   } catch {
@@ -107,9 +115,11 @@ export const [dockCollapsed, setDockCollapsed] = createSignal(!!saved.collapsed)
 export const [chatsWidth, setChatsWidth] = createSignal(num(saved.chatsWidth, DEFAULTS.chatsWidth));
 /** The chat list on this side of the chat. */
 export const [chatsSide, setChatsSide] = createSignal(side(saved.chatsSide, DEFAULTS.chatsSide));
-export const [chatsMode, setChatsMode] = createSignal<ListMode>(saved.chatsMode === 'docked' || saved.chatsMode === 'overlay' ? saved.chatsMode : DEFAULTS.chatsMode);
+export const [chatsMode, setChatsMode] = createSignal<ListMode>(
+  embedded ? 'overlay' : saved.chatsMode === 'docked' || saved.chatsMode === 'overlay' ? saved.chatsMode : DEFAULTS.chatsMode,
+);
 /** The explorer wanted beside the chat (wide window; remembered). */
-const [panelWanted, setPanelWanted] = createSignal(saved.panel ?? true);
+const [panelWanted, setPanelWanted] = createSignal(!embedded && (saved.panel ?? true));
 /** The explorer open over the chat (no room beside it; not remembered). */
 const [panelOver, setPanelOver] = createSignal(false);
 export const [panelWidth, setPanelWidth] = createSignal(num(saved.panelWidth, DEFAULTS.explorerWidth));
@@ -124,7 +134,7 @@ export const [editorTabCount, setEditorTabCount] = createSignal(0);
  * The editor hidden by the person (its tabs stay open). Not hidden, it keeps its room even with no tab open (an empty
  * editor, as in VS Code: closing the last tab does not move the chat); opening a file shows it again.
  */
-export const [editorHidden, setEditorHidden] = createSignal(!!saved.editorHidden);
+export const [editorHidden, setEditorHidden] = createSignal(embedded || !!saved.editorHidden);
 export const [termOpen, setTermOpen] = createSignal(!!saved.termOpen);
 export const [termPos, setTermPos] = createSignal<TermPos>(saved.termPos === 'left' || saved.termPos === 'right' ? saved.termPos : 'bottom');
 export const [termFloat, setTermFloat] = createSignal(!!saved.termFloat);
@@ -133,7 +143,7 @@ export const [termHeight, setTermHeight] = createSignal(num(saved.termHeight, DE
 export const [termWidth, setTermWidth] = createSignal(num(saved.termWidth, DEFAULTS.termWidth));
 export const [termRect, setTermRect] = createSignal<Rect | null>(saved.termRect ?? null);
 
-if (web)
+if (web && !embedded)
   createRoot(() =>
     createEffect(() => {
       const s: Saved = {

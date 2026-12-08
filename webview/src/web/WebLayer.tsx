@@ -13,7 +13,7 @@ import { MdViewer, openMdViewer } from './MdViewer';
 import { ChangesView } from './Changes';
 import { EditorArea } from './editor/EditorArea';
 import { isMac, openQuickOpen, QuickOpen, quickOpenKey } from './QuickOpen';
-import { activeFilePath, checkDisk, editor, editorStarted, openFile, openText, refreshDiffs, restoreTabs, savedTick } from './editor/store';
+import { activeFilePath, chatTabState, checkDisk, editor, editorStarted, openChatTab, openFile, openText, refreshDiffs, restoreTabs, savedTick } from './editor/store';
 import { actionToast, ask, cancelAsk, WebDialogs, answer } from './Dialogs';
 import { PartDropPreview, startPartDrag } from './partDrag';
 import {
@@ -22,6 +22,8 @@ import {
   dockCollapsed,
   editorHidden,
   editorTabCount,
+  embedded,
+  embedTab,
   explorerSide,
   ide,
   layout,
@@ -72,8 +74,20 @@ const root = createRoot(() => createMemo(() => uriPath(chatWorkspaceUri()) ?? ur
 export function WebTopButtons() {
   const [layoutOpen, setLayoutOpen] = createSignal(false);
   let layoutBtn!: HTMLButtonElement;
+  const duplicate = (
+    <button
+      class="header-icon"
+      title={state.chat.conversationId ? 'Open this chat again in a new tab (beside your files), to run chats side by side' : 'Another new chat in a new tab (beside your files)'}
+      aria-label="Open in a new tab"
+      onClick={duplicateChat}
+    >
+      <Codicon name="duplicate" size={18} />
+    </button>
+  );
+  if (embedded) return duplicate;
   return (
     <>
+      {duplicate}
       <Show when={editorTabCount() > 0 && (editorHidden() || !layout().editor)}>
         <button class="header-icon web-editor-btn" title="Show the editor" onClick={() => setEditorHidden(false)}>
           <Icon name="description_o" size={18} />
@@ -100,6 +114,24 @@ export function WebTopButtons() {
       </DropdownMenu>
     </>
   );
+}
+
+/** The chat on screen again in a new editor tab (a new chat: another new chat), from the header's button. */
+function duplicateChat() {
+  const id = state.chat.conversationId;
+  const agent = state.chat.agent;
+  const title = state.chat.conversation?.title ?? undefined;
+  if (embedded) toParent({ kind: 'open', chatId: id, agent, title });
+  else openChatTab(id, agent, title);
+}
+
+/** A message from a chat tab's page to the main page (same origin only). */
+type ChatTabMsg =
+  | { kind: 'state'; chatId: string | null; agent: string; title: string; busy: boolean }
+  | { kind: 'open'; chatId: string | null; agent: string; title?: string }
+  | { kind: 'web'; msg: WebHostToView };
+function toParent(m: ChatTabMsg) {
+  if (window.parent !== window) window.parent.postMessage({ source: 'antigem-chat-tab', tab: embedTab, ...m }, location.origin);
 }
 
 /** In the chat list's header: put the list on the other side of its chat (also in the Layout menu, or drag the header). */
@@ -198,6 +230,7 @@ function LayoutMenu() {
 }
 
 export default function WebLayer(props: { onNotes?: () => void }) {
+  if (embedded) return <ChatTabLayer />;
   // the tab's focus and notification permission (the server notifies only about chats not looked at)
   const report = () =>
     sendWeb({
@@ -355,13 +388,26 @@ export default function WebLayer(props: { onNotes?: () => void }) {
         document.title = m.count > 0 ? `(${m.count}) AntiGem` : 'AntiGem';
         return;
       case 'web.openChatTab': {
-        const w = window.open(`${location.origin}${location.pathname}#chat=${encodeURIComponent(m.conversationId)}`, '_blank');
-        if (w) w.opener = null;
+        // "Open in editor": the chat in an editor tab beside the files (as VS Code's chat editor tabs)
+        const c = state.conversations.find((x) => x.id === m.conversationId);
+        openChatTab(m.conversationId, c?.agent ?? state.chat.agent, c?.title);
         return;
       }
     }
   };
   onMount(() => onCleanup(onWeb(handle)));
+
+  // the chat tabs' pages: their chat and title, "open in a new tab" pressed in one, and actions meant for this page
+  const onChatTab = (e: MessageEvent) => {
+    if (e.origin !== location.origin) return;
+    const d = e.data as ({ source?: string; tab?: string } & ChatTabMsg) | null;
+    if (!d || d.source !== 'antigem-chat-tab' || typeof d.tab !== 'string') return;
+    if (d.kind === 'state') chatTabState(d.tab, { chatId: d.chatId, agent: d.agent, title: d.title, busy: d.busy });
+    else if (d.kind === 'open') openChatTab(d.chatId, d.agent, d.title);
+    else if (d.kind === 'web') handle(d.msg);
+  };
+  onMount(() => window.addEventListener('message', onChatTab));
+  onCleanup(() => window.removeEventListener('message', onChatTab));
 
   return (
     <>
@@ -756,6 +802,102 @@ function Explorer(props: { onNotes?: () => void }) {
           </Show>
         </div>
       </aside>
+    </>
+  );
+}
+
+/**
+ * The browser version's layer in a chat tab's page (?embed=chat): the dialogs and drops of this chat only; it tells the
+ * main page which chat it shows, passes up what belongs to the main page (open a file, run in the terminal, open a
+ * chat tab) and its keys (Ctrl+B, Ctrl+J, Ctrl+P…).
+ */
+function ChatTabLayer() {
+  const report = () =>
+    sendWeb({
+      type: 'web.focus',
+      visible: document.visibilityState === 'visible',
+      focused: document.hasFocus(),
+      notify: 'Notification' in window ? Notification.permission : 'unsupported',
+    });
+  createEffect(() =>
+    toParent({
+      kind: 'state',
+      chatId: state.chat.conversationId,
+      agent: state.chat.agent,
+      title: state.chat.conversation?.title ?? (state.chat.conversationId ? 'Chat' : 'New Chat'),
+      busy: state.chat.isStreaming,
+    }),
+  );
+  // the main page's keys work here too
+  const onKey = (e: KeyboardEvent) => {
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    const k = e.key.toLowerCase();
+    const ours =
+      (e.ctrlKey && !e.metaKey && (e.key === '`' || e.code === 'Backquote')) ||
+      (mod && !e.altKey && !e.shiftKey && (k === 'b' || k === 'j' || k === 'p')) ||
+      (mod && !e.altKey && e.shiftKey && (k === 'e' || k === 'g'));
+    if (!ours || window.parent === window) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.parent.document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey, bubbles: true, cancelable: true }),
+    );
+  };
+  const handle = (m: WebHostToView) => {
+    switch (m.type) {
+      case 'web.info':
+        report();
+        return;
+      case 'web.req':
+        return void onRequest(m.id, m.req);
+      case 'web.cancel':
+        return cancelAsk(m.id);
+      case 'web.copy':
+        return copyText(m.text);
+      case 'web.download':
+        return downloadBase64(m.name, m.base64, m.mime);
+      case 'web.notify':
+        if (m.actionId && m.actionLabel) {
+          const actionId = m.actionId;
+          actionToast(m.message, m.level ?? 'info', m.actionLabel, () => sendWeb({ type: 'web.notifyAction', actionId }));
+        } else showToast(m.message, m.level ?? 'info');
+        return;
+      case 'web.openUrl': {
+        const w = window.open(m.url, '_blank');
+        if (w) w.opener = null;
+        return;
+      }
+      case 'web.openFile':
+        // a Markdown file from this chat: shown here; anything else opens in the main page's editor
+        if (!m.line && /\.(md|markdown|mdown|mkd)$/i.test(m.path)) return openMdViewer(m.path);
+        return toParent({ kind: 'web', msg: m });
+      case 'web.openText':
+      case 'web.command':
+      case 'web.openChatTab':
+        return toParent({ kind: 'web', msg: m });
+      default:
+        return;
+    }
+  };
+  onMount(() => {
+    report();
+    document.addEventListener('visibilitychange', report);
+    window.addEventListener('focus', report);
+    window.addEventListener('blur', report);
+    document.addEventListener('keydown', onKey, true);
+    onCleanup(onWeb(handle));
+  });
+  onCleanup(() => {
+    document.removeEventListener('visibilitychange', report);
+    window.removeEventListener('focus', report);
+    window.removeEventListener('blur', report);
+    document.removeEventListener('keydown', onKey, true);
+  });
+  return (
+    <>
+      <WebDrops />
+      <MdViewer />
+      <WebDialogs />
     </>
   );
 }

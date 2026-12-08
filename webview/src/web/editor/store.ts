@@ -33,7 +33,7 @@ export interface DiffRef {
   commit?: string;
 }
 
-export type TabKind = 'file' | 'diff' | 'text' | 'compare';
+export type TabKind = 'file' | 'diff' | 'text' | 'compare' | 'chat';
 
 export interface Tab {
   key: string;
@@ -68,6 +68,10 @@ export interface Tab {
   language?: string | null;
   /** A Markdown file shown rendered (the tab bar's Preview button); its text stays editable underneath. */
   mdPreview?: boolean;
+  /** chat tabs: the chat it shows now (null: a new chat), its agent, and whether a reply is running there. */
+  chatId?: string | null;
+  chatAgent?: string;
+  busy?: boolean;
 }
 
 interface FileState {
@@ -292,6 +296,30 @@ export function toggleMdPreview(key: string) {
   persistSoon();
 }
 
+// ------------------------------------------------------------------------------------------------ chat tabs
+
+let chatSeq = 0;
+/**
+ * A chat in an editor tab, beside the files (the chat's own page in a frame: it runs by itself, live): the same chat
+ * as another view of it, or a new chat ([id] null). Every call makes a new tab, so one chat can be open twice.
+ */
+export function openChatTab(id: string | null, agent: string, title?: string) {
+  const key = `chat:${Date.now().toString(36)}${++chatSeq}`;
+  const t = blank(key, 'chat', title || (id ? 'Chat' : 'New Chat'), '', false);
+  Object.assign(t, { chatId: id, chatAgent: agent, readOnly: true });
+  insert(t);
+  activate(key);
+}
+
+/** What a chat tab's page reports: its chat, title and whether it is replying. */
+export function chatTabState(key: string, p: { chatId: string | null; agent: string; title: string; busy: boolean }) {
+  const t = tabOf(key);
+  if (!t || t.kind !== 'chat') return;
+  if (t.chatId === p.chatId && t.title === p.title && t.busy === p.busy && t.chatAgent === p.agent) return;
+  patch(key, { chatId: p.chatId, chatAgent: p.agent, title: p.title || 'New Chat', busy: p.busy });
+  persistSoon();
+}
+
 /** Keeps a preview tab open (double click, or an edit). */
 export function pinTab(key: string) {
   patch(key, { preview: false });
@@ -306,6 +334,10 @@ async function readFile(path: string): Promise<IdeFile> {
 async function load(key: string) {
   const t = tabOf(key);
   if (!t || t.state === 'loading') return;
+  if (t.kind === 'chat') {
+    patch(key, { state: 'ready' });
+    return;
+  }
   patch(key, { state: 'loading', error: undefined });
   try {
     if (t.kind === 'file') await loadFile(key, t.path);
@@ -813,12 +845,14 @@ let unkept = false;
 
 interface SavedTab {
   key: string;
-  kind: 'file' | 'diff';
+  kind: 'file' | 'diff' | 'chat';
   path: string;
   title: string;
   preview: boolean;
   diff?: DiffRef;
   md?: boolean;
+  chatId?: string | null;
+  agent?: string;
 }
 
 function persistSoon() {
@@ -828,8 +862,18 @@ function persistSoon() {
 
 function persist() {
   const tabs: SavedTab[] = s.tabs
-    .filter((t) => t.kind === 'file' || t.kind === 'diff')
-    .map((t) => ({ key: t.key, kind: t.kind as 'file' | 'diff', path: t.path, title: t.title, preview: t.preview, diff: t.diff ? { ...t.diff } : undefined, md: t.mdPreview || undefined }));
+    .filter((t) => t.kind === 'file' || t.kind === 'diff' || t.kind === 'chat')
+    .map((t) => ({
+      key: t.key,
+      kind: t.kind as 'file' | 'diff' | 'chat',
+      path: t.path,
+      title: t.title,
+      preview: t.preview,
+      diff: t.diff ? { ...t.diff } : undefined,
+      md: t.mdPreview || undefined,
+      chatId: t.kind === 'chat' ? (t.chatId ?? null) : undefined,
+      agent: t.kind === 'chat' ? t.chatAgent : undefined,
+    }));
   const dirty: Record<string, { content: string; baseHash?: string }> = {};
   let used = 0;
   unkept = false;
@@ -863,7 +907,7 @@ export function restoreTabs() {
   } catch {
     return;
   }
-  const tabs = (data.tabs ?? []).filter((t) => t && typeof t.key === 'string' && (t.kind === 'file' || t.kind === 'diff') && typeof t.path === 'string');
+  const tabs = (data.tabs ?? []).filter((t) => t && typeof t.key === 'string' && (t.kind === 'file' || t.kind === 'diff' || t.kind === 'chat') && typeof t.path === 'string');
   if (!tabs.length) return;
   restoredDirty = data.dirty ?? {};
   set(
@@ -872,6 +916,7 @@ export function restoreTabs() {
       const tab = blank(t.key, t.kind, t.title || baseName(t.path), t.path, !!t.preview);
       if (t.diff) tab.diff = t.diff;
       if (t.md) tab.mdPreview = true;
+      if (t.kind === 'chat') Object.assign(tab, { chatId: t.chatId ?? null, chatAgent: t.agent ?? 'CLAUDE', readOnly: true });
       if (t.kind === 'file' && restoredDirty[t.path]) tab.dirty = true;
       return tab;
     }),

@@ -71,6 +71,17 @@ neovim can do their everyday work in a browser tab. Status: [ ] to do, [x] done 
 - [x] Frozen extra pets: the pet canvas was not wiped when the pixel ratio changed with the same canvas size (browser
       zoom, another screen); now it is (Pet.tsx, shared with VS Code).
 
+## 7c. Chats (2026-12-08 night)
+- [x] A reload brings back the tab's open chat (sessionStorage per tab; a new tab: the last chat, localStorage); a chat
+      that is gone falls back to a new chat.
+- [x] Project picker (shared with VS Code): compact one-line rows, chat-count pill, filter box + arrow keys.
+- [x] Chat tabs: the header's first icon (and "Open in editor" in a chat's ⋯ menu) opens the chat again as an editor
+      tab beside the files (a new chat: another new chat). Each tab is the chat's own page in an iframe
+      (?embed=chat&tab=<key>#chat=<id>&agent=…): live, its list only as an overlay (☰), no panel / editor / terminal /
+      pet / notices; reports title + "replying" to the tab; passes file / terminal / chat-tab actions and Ctrl+B / J /
+      P / ` / Shift+E / G up to the main page. Chat tabs come back after a reload (loaded when first shown).
+- [ ] Live test with real agents in two chat tabs at once (the test server has no agent installed).
+
 ## 8. Finishing touches, performance
 - [x] Big folders: 400 rows at a time ("Show more"); Changes: 500 per section. 3000-file folder opens in ~250 ms.
 - [x] Tree: arrow keys, Enter keeps the tab; the file in front is revealed in the tree.

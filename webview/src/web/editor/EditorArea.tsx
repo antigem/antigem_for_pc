@@ -185,7 +185,7 @@ export function EditorArea(props: { root: string }) {
     const readOnly = t?.readOnly;
     if (!mod || !code || !diff) return;
     const want: 'code' | 'diff' | null =
-      !t || state !== 'ready' ? null : t.kind === 'file' || t.kind === 'text' ? 'code' : t.kind === 'diff' && fallback ? null : 'diff';
+      !t || state !== 'ready' || t.kind === 'chat' ? null : t.kind === 'file' || t.kind === 'text' ? 'code' : t.kind === 'diff' && fallback ? null : 'diff';
     if (shownKey !== key || mode() !== want) saveView();
     if (want === 'code') {
       const model = modelOf(key!);
@@ -271,7 +271,7 @@ export function EditorArea(props: { root: string }) {
       aria-hidden={!rect()}
     >
       <EditorHead root={props.root} docked={!!rect()?.docked} />
-      <Show when={activeTab()} keyed>
+      <Show when={activeTab()?.kind !== 'chat' && activeTab()} keyed>
         {(t) => <Status tab={t} root={props.root} />}
       </Show>
       <div class="we-body">
@@ -280,9 +280,11 @@ export function EditorArea(props: { root: string }) {
             them: no background, black text) */}
         <div class="we-monaco monaco-component" ref={codeHost} classList={{ hidden: mode() !== 'code' || !!activeTab()?.mdPreview }} />
         <div class="we-monaco monaco-component" ref={diffHost} classList={{ hidden: mode() !== 'diff' }} />
-        <Show when={activeTab()} keyed>
+        <Show when={activeTab()?.kind !== 'chat' && activeTab()} keyed>
           {(t) => <Other tab={t} monacoReady={!!m()} />}
         </Show>
+        {/* chat tabs: each its own live chat page, kept while another tab is in front */}
+        <For each={editor.tabs.filter((t) => t.kind === 'chat')}>{(t) => <ChatFrame tab={t} active={editor.active === t.key} />}</For>
         <Show when={activeTab()?.mdPreview && activeTab()?.state === 'ready' && m() ? activeTab()!.key : null} keyed>
           {(key) => <MdPreview tabKey={key} />}
         </Show>
@@ -456,7 +458,11 @@ function EditorHead(props: { root: string; docked: boolean }) {
                 setMenuFor({ key: t.key, el: e.currentTarget });
               }}
             >
-              <FileIcon name={iconName(t)} class="we-tab-icon" />
+              <Show when={t.kind === 'chat'} fallback={<FileIcon name={iconName(t)} class="we-tab-icon" />}>
+                <span class="we-tab-chat" classList={{ busy: !!t.busy }} title={t.busy ? 'Replying…' : undefined}>
+                  <Icon name="chat_bubble" size={13} />
+                </span>
+              </Show>
               <span class="we-tab-name">{t.title}</span>
               <Show when={t.kind === 'diff'}>
                 <span class="we-tab-tag">{t.diff?.commit ? 'commit' : t.diff?.untracked ? 'new' : t.diff?.staged ? 'staged' : 'changes'}</span>
@@ -691,5 +697,19 @@ function EmptyEditor(props: { docked: boolean }) {
       </div>
       <p class="we-empty-hint">Open a file from Files, or drop one here to view it.</p>
     </div>
+  );
+}
+
+/** A chat tab: the chat's own page (?embed=chat), made the first time the tab comes to the front, then kept (it stays live). */
+function ChatFrame(props: { tab: Tab; active: boolean }) {
+  const [seen, setSeen] = createSignal(props.active);
+  createEffect(() => props.active && setSeen(true));
+  // the address is fixed once: the chat it shows later (picked inside it) does not reload it
+  const t = props.tab;
+  const src = `/?embed=chat&tab=${encodeURIComponent(t.key)}#${t.chatId ? `chat=${encodeURIComponent(t.chatId)}&` : 'new&'}agent=${encodeURIComponent(t.chatAgent ?? '')}`;
+  return (
+    <Show when={seen()}>
+      <iframe class="we-chat" classList={{ hidden: !props.active }} src={src} title={props.tab.title} />
+    </Show>
   );
 }

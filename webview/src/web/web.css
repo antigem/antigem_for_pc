@@ -2231,3 +2231,41 @@ body.web-resizing .wc-sash:active {
 .we .monaco-diff-editor:not(.side-by-side) .editor.original .margin-view-zones > .gutter-delete {
   background-color: var(--vscode-diffEditorGutter-insertedLineBackground, var(--vscode-diffEditor-insertedLineBackground));
 }
+
+/* ------------------------------------------------------------------ chat tabs (a chat's own page in the editor) */
+
+.we-chat {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--background);
+}
+.we-chat.hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+.we-tab-chat {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--primary);
+}
+/* a reply running in that chat: a pulsing dot on the icon */
+.we-tab-chat.busy::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  animation: we-chat-busy 1.2s ease-in-out infinite;
+}
+@keyframes we-chat-busy {
+  50% {
+    opacity: 0.25;
+  }
+}

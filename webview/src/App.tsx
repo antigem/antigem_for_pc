@@ -44,7 +44,7 @@ import { WallpaperThemesIntro } from './components/WallpaperUi';
 import { Icon } from './ui/primitives';
 import { VoiceCallPill } from './voice/CallScreen';
 import { VoiceLayer } from './voice/Transcript';
-import { chatsSide, docked, dockRoom, setDockCollapsed, web } from './web/state';
+import { chatsSide, docked, dockRoom, embedded, setDockCollapsed, web } from './web/state';
 
 // the browser version's layout (explorer, editor, terminal), dialogs and top-bar buttons (antigem-web): loaded only
 // outside VS Code
@@ -154,7 +154,10 @@ export function App() {
           <InputBar />
         </main>
         <PromptListDialog />
-        <WallpaperThemesIntro />
+        {/* (a chat in an editor tab of the browser version: none of the start-up notices, the pet or the first-run steps) */}
+        <Show when={!embedded}>
+          <WallpaperThemesIntro />
+        </Show>
       </div>
       <Drawer
         open={docked() || drawerOpen()}
@@ -190,12 +193,16 @@ export function App() {
       {/* Antigravity voice calls: the call screen, the voice picker, a call's transcript */}
       <VoiceLayer />
       {/* Gemmy, the floating buddy over every screen, and its one-time intro (GemmyOverlay) */}
-      <PetLayer />
-      <Show when={firstRun()}>
+      <Show when={!embedded}>
+        <PetLayer />
+      </Show>
+      <Show when={firstRun() && !embedded}>
         <FirstRunAgents onDone={chooseFirstAgents} />
       </Show>
       {/* once, after the agent picker: what agents can do and a short check (the app's SecurityReviewDialog) */}
-      <SecurityReview />
+      <Show when={!embedded}>
+        <SecurityReview />
+      </Show>
       <Toasts />
     </div>
   );
