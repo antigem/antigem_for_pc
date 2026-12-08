@@ -67,8 +67,6 @@ const VIDEO_OPEN_TAG = /<video\b[^>]*>/i;
 const SOURCE_TAG_G = /<source\b[^>]*>/gi;
 const HTML_SRC_ATTR = /\bsrc\s*=\s*["']([^"']+)["']/i;
 const HTML_TITLE_ATTR = /\b(title|aria-label)\s*=\s*["']([^"']*)["']/i;
-const CHAT_TITLE_G = /<chat_title>[\s\S]*?<\/chat_title>\s*/gi;
-const INFLIGHT_CHAT_TITLE = /<\s*chat_title[\s\S]*/i;
 const DURATION = /(?:duration=|:)([0-9]+)/i;
 const LINKED_IMAGE = /^\s*\[!\[(.*?)\]\((.*?)\)\]\((.*?)\)\s*$/i;
 const VIDEO_LINK = /^\s*!?\[(.*?)\]\(([^\s)]+\.(?:mp4|webm|mov|m4v|3gp)(?:\?[^\s)]*)?)\)\s*$/i;
@@ -704,9 +702,8 @@ function normalizeToolName(n: string): string {
 }
 
 export function cleanContent(raw: string): string {
-  const text = raw.includes('<') ? raw.replace(CHAT_TITLE_G, '').replace(INFLIGHT_CHAT_TITLE, '') : raw;
   // footnotes: [^1] references become superscript numbers, their definitions a numbered list at the end
-  return resolveFootnotes(text);
+  return resolveFootnotes(raw);
 }
 
 const FOOTNOTE_DEF = /^\[\^([^\]\s]+)\]:\s?(.*)$/;
