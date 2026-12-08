@@ -173,7 +173,8 @@ export function webPlatform(d: WebPlatformDeps): Platform {
         type: 'web.notify',
         level: a.kind === 'error' ? 'error' : a.kind === 'done' ? 'info' : 'warning',
         message: `${a.title}: ${a.body.split('\n').join(' — ')}`,
-        ...(a.conversationId ? { actionLabel: 'Open', actionId: tabs.action(open) } : {}),
+        // Open: the chat in the tab where it was pressed (not a new tab)
+        ...(a.conversationId ? { actionLabel: 'Open', actionId: tabs.action((tabId) => open(tabId)) } : {}),
       }),
     systemAlert: (a) => tabs.request<boolean>({ kind: 'systemAlert', title: a.title, body: a.body, conversationId: a.conversationId || null }, false, { onlyActive: true, timeoutMs: 8000 }),
     systemAlertUnavailable: () => tabs.alertUnavailable(),

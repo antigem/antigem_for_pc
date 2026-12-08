@@ -79,6 +79,8 @@ export class BrowserBridge {
   private nextClient = 1;
   private nextId = 1;
   private heartbeat: NodeJS.Timeout | null = null;
+  /** While another window serves the socket: looks whether it let go (see watchOwner). */
+  private ownerWatch: NodeJS.Timeout | null = null;
   private changeListeners = new Set<() => void>();
   private eventListeners = new Set<(event: string, data: unknown) => void>();
   status: BridgeStatus = 'stopped';
@@ -219,14 +221,46 @@ export class BrowserBridge {
     if (r === 'listening') {
       this.opts.log(`[browser] waiting for the AntiGem Chrome extension on ${p}`);
       this.heartbeat = setInterval(() => this.beat(), 15_000);
-    } else this.opts.log(`[browser] ${this.error}`);
+    } else {
+      this.opts.log(`[browser] ${this.error}`);
+      this.watchOwner(p);
+    }
     this.changed();
     return this.status;
+  }
+
+  /**
+   * Another window serves the socket (VS Code next to antigem-web, or the other way round): once it is gone, this one
+   * serves it, so the Chrome extension keeps a way in. Every 5 s only the socket file is looked at (the owner removes
+   * it when it stops, no connection is made); once a minute a file that is still there is tried (an owner that
+   * crashed leaves it behind).
+   */
+  private watchOwner(p: string) {
+    if (this.ownerWatch) return;
+    let ticks = 0;
+    let busy = false;
+    this.ownerWatch = setInterval(async () => {
+      if (busy || this.server) return;
+      busy = true;
+      try {
+        const there = process.platform === 'win32' ? true : fs.existsSync(p);
+        if (there && (++ticks % 12 !== 0 || (await alive(p)))) return;
+        if (this.ownerWatch) clearInterval(this.ownerWatch);
+        this.ownerWatch = null;
+        this.opts.log('[browser] the window that served the browser socket is gone: serving it here');
+        await this.start();
+      } finally {
+        busy = false;
+      }
+    }, 5000);
+    this.ownerWatch.unref?.();
   }
 
   stop() {
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
+    if (this.ownerWatch) clearInterval(this.ownerWatch);
+    this.ownerWatch = null;
     for (const c of this.clients.values()) c.socket.destroy();
     this.clients.clear();
     // Windows: the pipe goes with the server; its name file only when it still names this window's pipe

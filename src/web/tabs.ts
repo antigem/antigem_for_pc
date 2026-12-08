@@ -25,7 +25,8 @@ interface Pending {
 export class WebTabs {
   private tabs = new Map<string, Tab>();
   private pending = new Map<string, Pending>();
-  private actions = new Map<string, () => void>();
+  /** Pop-up buttons: what each runs, given the tab where it was pressed. */
+  private actions = new Map<string, (tabId: string) => void>();
   /** Focus or visibility changed (chat notifications only for chats not looked at). */
   onAttention: () => void = () => {};
 
@@ -106,7 +107,7 @@ export class WebTabs {
   }
 
   /** A button on a pop-up (web.notify): runs [run] when pressed. */
-  action(run: () => void): string {
+  action(run: (tabId: string) => void): string {
     const id = randomUUID();
     this.actions.set(id, run);
     // pop-ups are short-lived: old buttons are forgotten
@@ -135,7 +136,7 @@ export class WebTabs {
       case 'web.notifyAction': {
         const run = this.actions.get(msg.actionId);
         this.actions.delete(msg.actionId);
-        run?.();
+        run?.(id);
         return;
       }
     }

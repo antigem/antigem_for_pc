@@ -101,8 +101,8 @@ export interface Platform {
   notify?(message: string, action?: { label: string; run: () => void }): void;
   /** The VS Code window has the focus (absent = always). */
   windowFocused?(): boolean;
-  /** A chat alert as a VS Code pop-up; [open] shows the chat (its "Open" button). */
-  chatAlert?(alert: ChatAlert, open: () => void): void;
+  /** A chat alert as a VS Code pop-up; [open] shows the chat (its "Open" button; [viewId]: the view where it was pressed). */
+  chatAlert?(alert: ChatAlert, open: (viewId?: string) => void): void;
   /** A chat alert as a desktop notification (a click opens the chat); false when it could not be shown. */
   systemAlert?(alert: ChatAlert): Promise<boolean>;
   /** Why desktop notifications cannot be shown here (null = they can; absent = never). */
@@ -204,7 +204,7 @@ export class AppHost {
       windowFocused: () => this.platform.windowFocused?.() ?? true,
       prefs: () => this.settings.notifyPrefs(),
       system: platform.systemAlert && ((a) => (platform.systemAlertUnavailable?.() ? Promise.resolve(false) : platform.systemAlert!(a))),
-      inApp: platform.chatAlert && ((a) => platform.chatAlert!(a, () => this.revealChat(a.conversationId))),
+      inApp: platform.chatAlert && ((a) => platform.chatAlert!(a, (viewId) => this.revealChat(a.conversationId, viewId))),
       setBadge: platform.setBadge && ((n, tip) => platform.setBadge!(n, tip)),
       log,
     });
@@ -314,12 +314,18 @@ export class AppHost {
     this.notifier.seen();
   }
 
-  /** A notification was clicked: show the chat (the view that has it, else the side bar, else an editor tab). */
-  revealChat(conversationId: string) {
+  /**
+   * A notification was clicked: show the chat (the view that has it, else the side bar, else an editor tab). [viewId]:
+   * the view where it was clicked; a browser tab (antigem-web) shows the chat itself instead of opening another tab.
+   */
+  revealChat(conversationId: string, viewId?: string) {
     if (!conversationId) return;
     const views = [...this.views.values()];
     const showing = views.find((v) => v.conversationId === conversationId && v.port.reveal);
-    if (showing) {
+    const asked = viewId ? this.views.get(viewId) : undefined;
+    if (asked && asked.port.kind === 'browser') {
+      if (asked.conversationId !== conversationId) this.show(asked, conversationId, this.agentOf(conversationId) ?? asked.agent);
+    } else if (showing) {
       showing.port.reveal!();
     } else {
       const side = views.find((v) => v.port.kind === 'sidebar');
