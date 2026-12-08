@@ -776,7 +776,9 @@ body.web-moving * {
 
 .we {
   position: absolute;
-  z-index: 3;
+  /* over the docked parts beside it (explorer, chat list: 4, terminal: 5), which it never covers itself: what Monaco
+     shows past its edge (the right-click menu, hovers, suggestions) stays visible instead of going under them */
+  z-index: 6;
   display: none;
   flex-direction: column;
   min-width: 0;
@@ -1188,4 +1190,98 @@ body.web-moving * {
   height: 16px;
   cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 55%, color-mix(in srgb, var(--wt-fg) 35%, transparent) 55%, color-mix(in srgb, var(--wt-fg) 35%, transparent) 62%, transparent 62%, transparent 75%, color-mix(in srgb, var(--wt-fg) 35%, transparent) 75%, color-mix(in srgb, var(--wt-fg) 35%, transparent) 82%, transparent 82%);
+}
+
+/* ---- Go to file (QuickOpen.tsx): a box at the top, like VS Code's Quick Open */
+.qo-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 880;
+  background: rgba(0, 0, 0, 0.12);
+}
+.qo {
+  position: fixed;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  z-index: 890;
+  width: min(620px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  max-height: min(480px, calc(100vh - 40px));
+  border-radius: 12px;
+  background: var(--surface-container-high, var(--surface));
+  color: var(--on-surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.32);
+  overflow: hidden;
+}
+.qo-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--background);
+  border: 1px solid color-mix(in srgb, var(--primary) 55%, transparent);
+  color: var(--text-secondary);
+}
+.qo-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--on-background);
+  font: inherit;
+  font-size: calc(13.5 * var(--sp));
+}
+.qo-input::placeholder {
+  color: var(--text-secondary);
+}
+.qo-list {
+  overflow-y: auto;
+  padding: 0 6px 6px;
+}
+.qo-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: calc(13 * var(--sp));
+  white-space: nowrap;
+}
+.qo-row.on {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.qo-icon {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--text-secondary);
+}
+.qo-name {
+  flex-shrink: 0;
+  color: var(--on-surface);
+}
+.qo-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+  font-size: calc(12 * var(--sp));
+}
+.qo-row mark {
+  background: none;
+  color: var(--inline-code, var(--primary));
+  font-weight: 700;
+}
+.qo-note {
+  padding: 8px 10px;
+  color: var(--text-secondary);
+  font-size: calc(12.5 * var(--sp));
 }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import type { BridgeManager } from '../core/bridge/BridgeManager';
-import type { GitDiff, GitStatus, IdeFile, IdeNode, IdeOp, IdeSaveResult, IdeStat, TermInfo } from '../../shared/web';
+import type { GitDiff, GitStatus, IdeFile, IdeFileList, IdeNode, IdeOp, IdeSaveResult, IdeStat, TermInfo } from '../../shared/web';
 
 /** Text shown at most (a longer file shows its start). */
 const TEXT_MAX = 2 * 1024 * 1024;
@@ -45,6 +45,8 @@ export async function runIdeOp(bridge: BridgeManager, op: IdeOp): Promise<unknow
     }
     case 'browse':
       return browse(home(op.dir));
+    case 'files':
+      return listFiles(home(op.project));
     case 'gitStatus': {
       await bridge.ensureRunning();
       return bridge.json<GitStatus>(`/api/git/status?project=${q(home(op.project))}`);
@@ -199,6 +201,66 @@ function readStart(file: string, max: number): string {
 }
 
 /** The folder picker: a folder's sub-folders (hidden ones last) and its parent. */
+/** Go to file lists at most this many files (a bigger project: the first ones; truncated). */
+const FILES_MAX = 50_000;
+/** Folders the walk leaves out (a folder that is not a git repository): dependencies, builds, caches. */
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'target', 'vendor', '__pycache__', 'venv', 'Pods', 'DerivedData', 'coverage']);
+
+/** Every file of [project], relative to it with forward slashes (see IdeOp 'files'). */
+async function listFiles(project: string): Promise<IdeFileList> {
+  const root = path.resolve(project);
+  const z = (s: string) => s.split('\0').filter(Boolean);
+  // from the project folder, git lists what is under it, relative to it
+  const [staged, others, deleted] = await Promise.all([
+    git(root, ['ls-files', '-z', '--cached', '--stage']),
+    git(root, ['ls-files', '-z', '--others', '--exclude-standard']),
+    git(root, ['ls-files', '-z', '--deleted']),
+  ]);
+  if (staged || others) {
+    const gone = new Set(z(deleted));
+    const seen = new Set<string>();
+    const files: string[] = [];
+    const add = (f: string) => {
+      if (!gone.has(f) && !seen.has(f)) {
+        seen.add(f);
+        files.push(f);
+      }
+    };
+    // "<mode> <hash> <stage>\t<path>": 160000 is a submodule (a folder), not a file
+    for (const line of z(staged)) {
+      const tab = line.indexOf('\t');
+      if (tab > 0 && !line.startsWith('160000 ')) add(line.slice(tab + 1));
+    }
+    for (const f of z(others)) add(f);
+    return { root, files: files.slice(0, FILES_MAX), truncated: files.length > FILES_MAX };
+  }
+  // not a git repository: the folders, hidden and dependency folders left out, for at most 3 s
+  const files: string[] = [];
+  const until = Date.now() + 3000;
+  let truncated = false;
+  const walk = async (dir: string, rel: string, depth: number) => {
+    if (depth > 12) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (files.length >= FILES_MAX || Date.now() > until) {
+        truncated = true;
+        return;
+      }
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (!e.name.startsWith('.') && !SKIP_DIRS.has(e.name)) await walk(path.join(dir, e.name), r, depth + 1);
+      } else if (e.isFile() || e.isSymbolicLink()) files.push(r);
+    }
+  };
+  await walk(root, '', 0);
+  return { root, files, truncated };
+}
+
 function browse(dir: string): { dir: string; parent: string | null; folders: IdeNode[] } {
   const abs = path.resolve(dir || os.homedir());
   const folders: IdeNode[] = [];

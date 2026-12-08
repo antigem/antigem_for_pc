@@ -5,7 +5,7 @@
 import { createEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js';
 import type * as Monaco from 'monaco-esm/editor/editor.api.js';
 import { Dialog, DropdownMenu, Icon, type IconName, type MenuItem } from '../../ui/primitives';
-import { showToast } from '../../state/store';
+import { setEditorContext, showToast } from '../../state/store';
 import { editorShown, explorerSide, layout, otherSide, setEditorHidden, setExplorerSide } from '../state';
 import { copyText, shortPath } from '../util';
 import { UnifiedDiff } from './UnifiedDiff';
@@ -56,6 +56,9 @@ createEffect(() => {
     /* private mode */
   }
 });
+
+/** A selection's text sent with a message at most (as VS Code's extension.ts). */
+const MAX_SELECTION = 40_000;
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
@@ -117,8 +120,48 @@ export function EditorArea(props: { root: string }) {
       const KS = mod.monaco.KeyMod.CtrlCmd | mod.monaco.KeyCode.KeyS;
       code.addCommand(KS, save);
       diff.getModifiedEditor().addCommand(KS, save);
+      code.onDidChangeCursorSelection(offerSoon);
+      code.onDidChangeModel(offerSoon);
       setM(mod);
     });
+  });
+
+  // the file in front and its selected lines: the composer's offer chip, as VS Code's editor gives it (extension.ts
+  // editorContext). Selections change with every cursor move: worked out once they settle, and only a real change
+  // reaches the composer.
+  let offerTimer: ReturnType<typeof setTimeout> | undefined;
+  let offered = '';
+  const offerSoon = () => {
+    clearTimeout(offerTimer);
+    offerTimer = setTimeout(offer, 120);
+  };
+  const offer = () => {
+    const t = activeTab();
+    const model = code?.getModel();
+    if (!t || t.kind !== 'file' || mode() !== 'code' || !model || !editorShown()) {
+      if (offered) setEditorContext(null);
+      offered = '';
+      return;
+    }
+    const sel = code!.getSelection();
+    let selection: { startLine: number; endLine: number; text: string } | null = null;
+    if (sel && !sel.isEmpty()) {
+      // a selection that ends at column 1 of the next line covers only the lines above it
+      const endLine = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber;
+      const text = model.getValueInRange(sel);
+      selection = { startLine: sel.startLineNumber, endLine, text: text.length > MAX_SELECTION ? text.slice(0, MAX_SELECTION) : text };
+    }
+    const key = `${t.path}:${selection ? `${selection.startLine}-${selection.endLine}:${selection.text.length}` : ''}`;
+    if (key === offered) return;
+    offered = key;
+    const root = props.root.replace(/\/+$/, '');
+    const relativePath = root && t.path.startsWith(`${root}/`) ? t.path.slice(root.length + 1) : t.path;
+    setEditorContext({ path: t.path, relativePath, name: t.title, languageId: model.getLanguageId(), selection });
+  };
+  createEffect(on([() => activeTab()?.key, mode, editorShown], offerSoon, { defer: true }));
+  onCleanup(() => {
+    clearTimeout(offerTimer);
+    if (offered) setEditorContext(null);
   });
 
   // a tab's models are about to go: Monaco lets go of them first
@@ -240,8 +283,11 @@ export function EditorArea(props: { root: string }) {
         {(t) => <Status tab={t} root={props.root} />}
       </Show>
       <div class="we-body">
-        <div class="we-monaco" ref={codeHost} classList={{ hidden: mode() !== 'code' }} />
-        <div class="we-monaco" ref={diffHost} classList={{ hidden: mode() !== 'diff' }} />
+        {/* monaco-component: Monaco's theme colors (--vscode-*) are set on .monaco-editor and .monaco-component; its
+            right-click menu sits beside .monaco-editor (a shadow root in this box) and takes them from here (without
+            them: no background, black text) */}
+        <div class="we-monaco monaco-component" ref={codeHost} classList={{ hidden: mode() !== 'code' }} />
+        <div class="we-monaco monaco-component" ref={diffHost} classList={{ hidden: mode() !== 'diff' }} />
         <Show when={activeTab()} keyed>
           {(t) => <Other tab={t} monacoReady={!!m()} />}
         </Show>

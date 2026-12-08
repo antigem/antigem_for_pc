@@ -74,6 +74,11 @@ export type IdeOp =
   | { op: 'termKill'; id: string }
   /** Sub-folders of a folder, for the folder picker (IdeNode[] with only folders, plus the parent). */
   | { op: 'browse'; dir: string }
+  /**
+   * Every file of a project, for Go to file (IdeFileList): git's list (tracked + new, without ignored files) in a git
+   * repository, else the folders walked (dependency and build folders left out).
+   */
+  | { op: 'files'; project: string }
   | { op: 'gitStatus'; project: string }
   | { op: 'gitDiff'; project: string; file: string; staged: boolean }
   | { op: 'gitStage' | 'gitUnstage' | 'gitDiscard'; project: string; paths: string[] }
@@ -84,6 +89,16 @@ export interface IdeNode {
   path: string;
   isDir: boolean;
   size: number;
+}
+
+/** A project's files for Go to file (IdeOp 'files'). */
+export interface IdeFileList {
+  /** The project folder, absolute. */
+  root: string;
+  /** Relative to [root], with forward slashes. */
+  files: string[];
+  /** More files than listed. */
+  truncated: boolean;
 }
 
 export interface IdeFile {

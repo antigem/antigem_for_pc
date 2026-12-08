@@ -160,6 +160,13 @@ function applyTheme() {
       'editorHoverWidget.border': border,
       'editorSuggestWidget.background': panel,
       'editorSuggestWidget.border': border,
+      // the right-click menu
+      'menu.background': panel,
+      'menu.foreground': fg,
+      'menu.border': border,
+      'menu.selectionBackground': withAlpha(primary, 0.28),
+      'menu.selectionForeground': fg,
+      'menu.separatorBackground': border,
       'input.background': bg,
       'input.border': border,
       'focusBorder': withAlpha(primary, 0.8),

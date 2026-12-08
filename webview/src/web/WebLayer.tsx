@@ -8,6 +8,7 @@ import { chatWorkspaceUri, newChatProjectUri, openConversation, showToast, state
 import { FilesTree } from './Files';
 import { ChangesView } from './Changes';
 import { EditorArea } from './editor/EditorArea';
+import { openQuickOpen, QuickOpen, quickOpenKey } from './QuickOpen';
 import { activeFilePath, checkDisk, editor, editorStarted, openFile, openText, refreshDiffs, restoreTabs } from './editor/store';
 import { actionToast, ask, cancelAsk, WebDialogs, answer } from './Dialogs';
 import { PartDropPreview, startPartDrag } from './partDrag';
@@ -70,6 +71,9 @@ export function WebTopButtons() {
           <span class="web-badge">{editorTabCount()}</span>
         </button>
       </Show>
+      <button class="header-icon" title={`Go to file (${quickOpenKey})`} aria-label="Go to file" onClick={openQuickOpen}>
+        <Icon name="search" size={18} />
+      </button>
       <button class="header-icon" classList={{ 'web-toggle-on': panelShown() }} title={panelShown() ? 'Hide files and changes' : 'Files and changes'} onClick={() => togglePanel()}>
         <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
@@ -311,6 +315,7 @@ export default function WebLayer() {
     <>
       <Explorer />
       <EditorArea root={root()} />
+      <QuickOpen root={root} />
       <Show when={termLoaded()}>
         <TerminalPanel cwd={root} />
       </Show>
