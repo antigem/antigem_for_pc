@@ -71,7 +71,8 @@ Other commands (installed version, Linux / macOS for the background ones):
   antigem --bg [folder] [options]   run in the background (closing the terminal keeps it running)
   antigem --ps                      list the ones running in the background
   antigem --stop [port|all]         stop one running in the background
-  antigem update | antigem uninstall
+  antigem --update                  update now, if there is a newer version (also: antigem update)
+  antigem uninstall
 `;
 
 const argv = process.argv.slice(2);

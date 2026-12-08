@@ -351,7 +351,7 @@ The Windows installer is new and has not been tested on a Windows PC yet. Window
 - **Updates come by themselves.** It looks for a newer version every few hours and downloads it in the background. The
   new version starts the next time you start `antigem`, or right away with **Restart now** on the notice in the page.
   Other ways:
-  - `antigem update` updates right away.
+  - `antigem --update` (or `antigem update`) updates right away when there is a newer version.
   - `antigem --auto-update off` stops the automatic downloads.
 - **Uninstall:** `antigem uninstall`. Your settings stay in the AntiGem web folder (see below) until you delete it.
 - **Options** (`antigem --help` lists them all):

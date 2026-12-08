@@ -123,7 +123,7 @@ rm -rf "$APP_HOME/app.next" "$APP_HOME/update"
 mkdir -p "$BIN_DIR"
 {
   printf '#!/bin/sh\n'
-  printf '# AntiGem in your browser: antigem --help | antigem --bg | antigem --ps | antigem --stop | antigem update | antigem uninstall\n'
+  printf '# AntiGem in your browser: antigem --help | antigem --bg | antigem --ps | antigem --stop | antigem --update | antigem uninstall\n'
   printf 'APP_HOME="${ANTIGEM_WEB_HOME:-%s}"\n' "$APP_HOME"
   printf 'REPO="%s"\n' "$REPO"
   cat <<'EOF'
@@ -213,7 +213,7 @@ case "${1:-}" in
     fi
     exit 0
     ;;
-  update)
+  update|--update)
     shift
     URL="https://raw.githubusercontent.com/$REPO/master/install-web.sh"
     if command -v curl >/dev/null 2>&1; then exec sh -c 'curl --connect-timeout 4 -fsSL "$0" | sh -s -- "$@"' "$URL" "$@"
