@@ -38,6 +38,14 @@ Needs [Node.js 20+](https://nodejs.org). **Linux and macOS:**
 curl -fsSL https://raw.githubusercontent.com/antigem/antigem_for_pc/master/install-web.sh | sh
 ```
 
+If `curl` sits at connecting for a long time: some networks give several GitHub addresses, and `curl` can keep trying
+one that does not answer for 30 seconds or more. Add a connect timeout so it moves on to the next one quickly (the
+installer does the same for its own downloads):
+
+```sh
+curl --connect-timeout 5 -fsSL https://raw.githubusercontent.com/antigem/antigem_for_pc/master/install-web.sh | sh
+```
+
 **Windows** (PowerShell):
 
 ```powershell
