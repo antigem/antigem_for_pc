@@ -15,6 +15,7 @@ import { luminance, resolveTheme } from '../../themes';
 import { ide, setTermOpen, termOpen } from '../state';
 import { copyText } from '../util';
 import type { TermInfo } from '@shared/web';
+import nerdFontUrl from './fonts/SymbolsNerdFontMono-Regular.ttf?url';
 
 export interface TermTab {
   id: string;
@@ -98,12 +99,43 @@ createRoot(() =>
   }),
 );
 
+// ------------------------------------------------------------------------------------------------ Nerd Font icons
+
+/**
+ * Nerd Font icons (prompts like Starship / Powerlevel10k, eza, lsd, nvim file icons) are in Unicode's private use area,
+ * which normal fonts leave empty (the icons showed as boxes). The symbols-only Nerd Font (MIT, fonts/) comes after the
+ * terminal's own font: it draws only those code points, so letters keep the user's font. Loaded with the first
+ * terminal (the terminal's code is only loaded when one opens); a page could not use a font installed on the computer
+ * reliably anyway (Safari never lets it). xterm draws on a canvas, which does not wait for fonts: once it is ready,
+ * the terminals draw their glyphs again.
+ */
+const NERD_FONT = 'Symbols Nerd Font Mono';
+let nerdFont: Promise<void> | null = null;
+function loadNerdFont() {
+  nerdFont ??= (async () => {
+    try {
+      const face = new FontFace(NERD_FONT, `url(${nerdFontUrl}) format('truetype')`, {
+        // its icons only (Powerline, Font Awesome, Devicons, Codicons… and Material Design in plane 15; ⏻ ♥ ⚡ ⭘)
+        unicodeRange: 'U+E000-F8FF, U+F0000-FFFFD, U+23FB-23FE, U+2665, U+26A1, U+2B58',
+      });
+      document.fonts.add(await face.load());
+      for (const s of sessions.values()) {
+        s.term.clearTextureAtlas();
+        s.term.refresh(0, s.term.rows - 1);
+      }
+    } catch {
+      /* not loaded (offline page, old browser): the icons stay boxes */
+    }
+  })();
+}
+
 // ------------------------------------------------------------------------------------------------ sessions
 
 function make(id: string, cwd: string): Session {
   const mono = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'monospace';
+  loadNerdFont();
   const term = new Terminal({
-    fontFamily: mono,
+    fontFamily: `${mono}, '${NERD_FONT}'`,
     fontSize: 13,
     lineHeight: 1.15,
     cursorBlink: true,
