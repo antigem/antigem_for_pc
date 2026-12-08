@@ -10,7 +10,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "types": ["vite/client"],
-    "paths": { "@shared/*": ["../shared/*"] }
+    "paths": { "@shared/*": ["../shared/*"], "monaco-esm/*": ["../node_modules/monaco-editor/esm/vs/*"] }
   },
   "include": ["src", "../shared"]
 }

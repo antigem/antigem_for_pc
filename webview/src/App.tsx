@@ -44,11 +44,12 @@ import { WallpaperThemesIntro } from './components/WallpaperUi';
 import { Icon } from './ui/primitives';
 import { VoiceCallPill } from './voice/CallScreen';
 import { VoiceLayer } from './voice/Transcript';
-import { docked, dockRoom, panelDocked, setDockCollapsed, web } from './web/state';
+import { chatsSide, docked, dockRoom, setDockCollapsed, web } from './web/state';
 
-// the browser version's side panel, dialogs and top-bar button (antigem-web): loaded only outside VS Code
+// the browser version's layout (explorer, editor, terminal), dialogs and top-bar buttons (antigem-web): loaded only
+// outside VS Code
 const WebLayer = lazy(() => import('./web/WebLayer'));
-const PanelToggle = lazy(() => import('./web/WebLayer').then((m) => ({ default: m.PanelToggle })));
+const WebTopButtons = lazy(() => import('./web/WebLayer').then((m) => ({ default: m.WebTopButtons })));
 
 export function App() {
   const [drawerOpen, setDrawerOpen] = createSignal(false);
@@ -121,10 +122,14 @@ export function App() {
   onCleanup(() => document.removeEventListener('keydown', onKey));
 
   return (
-    <div class="app" classList={{ wide: state.viewKind !== 'sidebar', 'web-dock': docked(), 'web-panel-docked': panelDocked() }} onClick={onClick}>
+    <div
+      class="app"
+      classList={{ wide: state.viewKind !== 'sidebar', 'web-layout': web, 'web-dock': docked(), 'web-chats-right': web && chatsSide() === 'right' }}
+      onClick={onClick}
+    >
       <div class="screen">
         {/* browser on a wide window: ☰ folds / unfolds the chat list beside the chat instead of sliding it in */}
-        <TopBar onMenu={() => (dockRoom() ? setDockCollapsed((c) => !c) : setDrawerOpen(true))} extra={web ? <PanelToggle /> : undefined} />
+        <TopBar onMenu={() => (dockRoom() ? setDockCollapsed((c) => !c) : setDrawerOpen(true))} extra={web ? <WebTopButtons /> : undefined} />
         <main class="column" classList={{ 'input-expanded': inputExpanded() }}>
           {/* a member's chat (Teams): the member's face, role and state; click → its page */}
           <TeamMemberStrip />

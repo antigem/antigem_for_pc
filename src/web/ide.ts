@@ -3,8 +3,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import type { BridgeManager } from '../core/bridge/BridgeManager';
-import type { GitDiff, GitStatus, IdeFile, IdeNode, IdeOp } from '../../shared/web';
+import type { GitDiff, GitStatus, IdeFile, IdeNode, IdeOp, IdeSaveResult, IdeStat, TermInfo } from '../../shared/web';
 
 /** Text shown at most (a longer file shows its start). */
 const TEXT_MAX = 2 * 1024 * 1024;
@@ -25,6 +27,22 @@ export async function runIdeOp(bridge: BridgeManager, op: IdeOp): Promise<unknow
     }
     case 'read':
       return readFile(bridge, home(op.path));
+    case 'save':
+      return saveFile(bridge, home(op.path), op.content, op.expectedHash, op.force);
+    case 'stat':
+      return op.paths.slice(0, 500).map(statOf);
+    case 'gitShow':
+      return { text: await gitShow(home(op.project), op.file, op.ref) };
+    case 'termList': {
+      await bridge.ensureRunning();
+      const r = await bridge.json<{ sessions?: TermInfo[] }>('/api/term/list');
+      return r?.sessions ?? [];
+    }
+    case 'termKill': {
+      await bridge.ensureRunning();
+      await post(bridge, '/api/term/kill', { id: op.id });
+      return true;
+    }
     case 'browse':
       return browse(home(op.dir));
     case 'gitStatus': {
@@ -80,9 +98,89 @@ async function readFile(bridge: BridgeManager, file: string): Promise<IdeFile> {
   if (category === 'image') return { path: file, size, category, mime, base64: data.toString('base64') };
   if (category === 'text') {
     const truncated = data.length > TEXT_MAX;
-    return { path: file, size, category, mime, text: data.subarray(0, TEXT_MAX).toString('utf8'), truncated };
+    const out: IdeFile = { path: file, size, category, mime, text: data.subarray(0, TEXT_MAX).toString('utf8'), truncated, mtime: mtimeOf(file) };
+    if (!truncated) out.hash = sha256(data);
+    return out;
   }
   return { path: file, size, category, mime };
+}
+
+const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+
+function mtimeOf(file: string): number {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+function statOf(p: string): IdeStat {
+  const file = home(p);
+  try {
+    const st = fs.statSync(file);
+    return { path: p, exists: st.isFile(), mtime: st.mtimeMs, size: st.size };
+  } catch {
+    return { path: p, exists: false, mtime: 0, size: 0 };
+  }
+}
+
+/**
+ * The editor's save, through the bridge's /api/file/save (the app's IDE uses it too): with [expectedHash] the bridge
+ * writes only when the file on disk is still the one the editor opened, else it answers 409 with what is on disk now.
+ */
+async function saveFile(bridge: BridgeManager, file: string, content: string, expectedHash?: string, force?: boolean): Promise<IdeSaveResult> {
+  await bridge.ensureRunning();
+  const res = await bridge.fetch('/api/file/save', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: file, content, ...(expectedHash ? { expectedHash } : {}), ...(force ? { force: true } : {}) }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const body = (await res.json().catch(() => ({}))) as { hash?: string; error?: string; message?: string; diskHash?: string; diskContent?: string };
+  if (res.status === 409) {
+    return { ok: false, conflict: true, diskHash: body.diskHash ?? '', diskContent: body.diskContent ?? '', message: body.message ?? 'The file changed on disk' };
+  }
+  if (!res.ok) throw new Error(body.error || `Cannot save (HTTP ${res.status})`);
+  return { ok: true, hash: body.hash || sha256(content), mtime: mtimeOf(file) };
+}
+
+/** A file's text at HEAD or in the index (null: not there, e.g. a new file). */
+async function gitShow(project: string, file: string, ref: 'HEAD' | 'INDEX'): Promise<string | null> {
+  const abs = path.isAbsolute(file) ? file : path.join(project, file);
+  const top = (await git(project, ['rev-parse', '--show-toplevel'])).trim();
+  if (!top) return null;
+  // git wants forward slashes, relative to the repository's top folder
+  const rel = path.relative(fs.realpathSync(top), realpathOr(abs)).split(path.sep).join('/');
+  try {
+    return await git(top, ['show', `${ref === 'HEAD' ? 'HEAD' : ''}:${rel}`], true);
+  } catch {
+    return null;
+  }
+}
+
+function realpathOr(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    // a deleted file: its folder still exists
+    try {
+      return path.join(fs.realpathSync(path.dirname(p)), path.basename(p));
+    } catch {
+      return p;
+    }
+  }
+}
+
+function git(cwd: string, args: string[], strict = false): Promise<string> {
+  return new Promise((resolve, reject) =>
+    execFile('git', ['-C', cwd, ...args], { maxBuffer: 64 * 1024 * 1024, timeout: 20_000, windowsHide: true }, (err, stdout) => {
+      if (err) {
+        if (strict) reject(err);
+        else resolve('');
+      } else resolve(stdout);
+    }),
+  );
 }
 
 function cat(c: string | null | undefined): IdeFile['category'] {

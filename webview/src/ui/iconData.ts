@@ -39,6 +39,8 @@ import i_add from '@material-design-icons/svg/outlined/add.svg?raw';
 import i_auto_awesome from '@material-design-icons/svg/outlined/auto_awesome.svg?raw';
 import i_chat_bubble from '@material-design-icons/svg/outlined/chat_bubble_outline.svg?raw';
 import i_more_vert from '@material-design-icons/svg/filled/more_vert.svg?raw';
+import i_view_quilt from '@material-design-icons/svg/outlined/view_quilt.svg?raw';
+import i_picture_in_picture from '@material-design-icons/svg/outlined/picture_in_picture_alt.svg?raw';
 import i_more_vert_o from '@material-design-icons/svg/outlined/more_vert.svg?raw';
 import i_call_split from '@material-design-icons/svg/filled/call_split.svg?raw';
 import i_archive from '@material-design-icons/svg/outlined/archive.svg?raw';
@@ -266,6 +268,8 @@ const raw = {
   auto_awesome: i_auto_awesome,
   chat_bubble: i_chat_bubble,
   more_vert: i_more_vert,
+  view_quilt: i_view_quilt,
+  picture_in_picture: i_picture_in_picture,
   more_vert_o: i_more_vert_o,
   call_split: i_call_split,
   archive: i_archive,

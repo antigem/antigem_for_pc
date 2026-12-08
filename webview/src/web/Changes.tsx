@@ -1,9 +1,10 @@
 // The side panel's Changes tab (browser version only): the project's git changes from the bridge (/api/git/*, as the
-// Android app's Git screen). A file opens its diff in the viewer; stage, unstage, discard and commit without a terminal.
+// Android app's Git screen). A file opens its diff in an editor tab; stage, unstage, discard and commit without a terminal.
 import { createSignal, For, Show } from 'solid-js';
 import { Dialog, Icon } from '../ui/primitives';
 import { showToast } from '../state/store';
-import { ide, openInViewer, viewer } from './state';
+import { ide } from './state';
+import { activeTab, openDiff } from './editor/store';
 import type { GitFile, GitStatus } from '@shared/web';
 
 type Op = 'gitStage' | 'gitUnstage' | 'gitDiscard';
@@ -43,8 +44,8 @@ export function ChangesView(props: { root: string; status: GitStatus | null; err
   };
 
   const selected = () => {
-    const v = viewer();
-    return v?.kind === 'diff' ? `${v.staged ? 's' : 'u'}:${v.file}` : null;
+    const t = activeTab();
+    return t?.kind === 'diff' && t.diff ? `${t.diff.staged ? 's' : 'u'}:${t.diff.file}` : null;
   };
 
   const Row = (p: { f: GitFile; section: 'staged' | 'changes' | 'untracked' }) => {
@@ -57,7 +58,8 @@ export function ChangesView(props: { root: string; status: GitStatus | null; err
         <button
           class="wg-file"
           title={p.f.oldPath ? `${p.f.oldPath} → ${p.f.path}` : p.f.path}
-          onClick={() => openInViewer({ kind: 'diff', project: props.root, file: p.f.path, staged, untracked: p.section === 'untracked' })}
+          onClick={() => openDiff({ project: props.root, file: p.f.path, staged, untracked: p.section === 'untracked' }, { preview: true })}
+          onDblClick={() => openDiff({ project: props.root, file: p.f.path, staged, untracked: p.section === 'untracked' })}
         >
           <span class="wg-name" classList={{ gone: p.f.status === 'D' }}>
             {name()}

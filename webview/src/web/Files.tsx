@@ -1,9 +1,10 @@
 // The side panel's Files tab (browser version only): the project's folders, read one level at a time from the bridge
-// (/api/tree?depth=1, as the Android app's IDE). A file opens in the viewer.
+// (/api/tree?depth=1, as the Android app's IDE). A file opens in an editor tab (a single click: a preview tab, a double click keeps it).
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { Icon } from '../ui/primitives';
-import { ide, openInViewer } from './state';
+import { ide } from './state';
+import { openFile } from './editor/store';
 import type { IdeNode } from '@shared/web';
 
 interface DirState {
@@ -86,7 +87,8 @@ export function FilesTree(props: { root: string; selected: string | null; refres
                 classList={{ sel: props.selected === n.path, dir: n.isDir }}
                 style={{ 'padding-left': `${6 + p.depth * 14}px` }}
                 title={n.path}
-                onClick={() => (n.isDir ? toggle(n.path) : openInViewer({ kind: 'file', path: n.path }))}
+                onClick={() => (n.isDir ? toggle(n.path) : openFile(n.path, { preview: true }))}
+                onDblClick={() => !n.isDir && openFile(n.path)}
               >
                 <span class="wf-chev" classList={{ open: isOpen() }}>
                   <Show when={n.isDir}>

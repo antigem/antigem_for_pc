@@ -25,13 +25,13 @@ export type WebHostToView =
   | { type: 'web.cancel'; id: string }
   | { type: 'web.copy'; text: string }
   | { type: 'web.openUrl'; url: string }
-  /** Show a file of the server's computer in the side panel's viewer. */
+  /** Show a file of the server's computer in an editor tab. */
   | { type: 'web.openFile'; path: string; line?: number; endLine?: number }
   | { type: 'web.openText'; title: string; content: string; language?: string | null }
   | { type: 'web.download'; name: string; base64: string; mime?: string }
   /** A pop-up message, optionally with one button (its press: web.notifyAction). */
   | { type: 'web.notify'; message: string; level?: 'info' | 'warning' | 'error'; actionId?: string; actionLabel?: string }
-  /** "Run in terminal": the browser has no terminal, so the command is shown to copy. */
+  /** "Run in terminal": runs in a new tab of the page's Terminal panel. */
   | { type: 'web.command'; command: string; cwd?: string | null }
   | { type: 'web.badge'; count: number; tooltip: string }
   /** "Open in editor": the chat in a new browser tab. */
@@ -60,6 +60,18 @@ export type IdeOp =
   | { op: 'tree'; dir: string }
   /** A file to show (IdeFile). */
   | { op: 'read'; path: string }
+  /**
+   * Writes a file the editor changed (IdeSaveResult). [expectedHash]: the text it was opened with; a file changed on
+   * disk since then is not written (conflict) unless [force].
+   */
+  | { op: 'save'; path: string; content: string; expectedHash?: string; force?: boolean }
+  /** When open files last changed on disk (IdeStat[]): the editor notices changes made by agents or other programs. */
+  | { op: 'stat'; paths: string[] }
+  /** A file's text in git (HEAD: the last commit, INDEX: staged), for side-by-side diffs ({ text: string | null }). */
+  | { op: 'gitShow'; project: string; file: string; ref: 'HEAD' | 'INDEX' }
+  /** The Terminal panel's shells running in the bridge (TermInfo[]). */
+  | { op: 'termList' }
+  | { op: 'termKill'; id: string }
   /** Sub-folders of a folder, for the folder picker (IdeNode[] with only folders, plus the parent). */
   | { op: 'browse'; dir: string }
   | { op: 'gitStatus'; project: string }
@@ -85,6 +97,33 @@ export interface IdeFile {
   base64?: string;
   /** Larger than the viewer reads: only the first part is shown (text), or nothing. */
   truncated?: boolean;
+  /** sha256 of the whole file (text read in full): the base a save checks against. */
+  hash?: string;
+  /** Last change on disk (ms). */
+  mtime?: number;
+}
+
+export type IdeSaveResult =
+  | { ok: true; hash: string; mtime: number }
+  /** The file changed on disk since it was opened: nothing written. */
+  | { ok: false; conflict: true; diskHash: string; diskContent: string; message: string };
+
+export interface IdeStat {
+  path: string;
+  exists: boolean;
+  mtime: number;
+  size: number;
+}
+
+export interface TermInfo {
+  id: string;
+  cwd: string;
+  shell: string;
+  pid: number;
+  created: number;
+  exited: boolean;
+  exitCode: number;
+  clients: number;
 }
 
 export interface GitFile {

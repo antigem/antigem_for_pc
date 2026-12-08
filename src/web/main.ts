@@ -43,6 +43,7 @@ import type { WebHostToView, WebViewToHost } from '../../shared/web';
 import { WebTabs } from './tabs';
 import { webPlatform, tildify } from './platform';
 import { runIdeOp } from './ide';
+import { proxyTerminal } from './terminal';
 import { RESTART_CODE, Updater } from './update';
 
 // ------------------------------------------------------------------------------------------------ options
@@ -331,17 +332,9 @@ const listening = (port: number) =>
  */
 let mcpBound = false;
 let teamsLead = false;
-let teamsChecked = false;
-/**
- * Started from the AntiGem app's own terminal on a phone (its home is the app's, not Termux's): the app keeps its Teams
- * in that same home (~/.antigem/teams) and runs the members itself, so they never run here.
- */
-const insideAntigemApp = (process.platform as string) === 'android' && /^\/data\/(data|user\/\d+)\/(?!com\.termux\/)[^/]+\//.test(os.homedir() + '/');
 const teamsLeader = async () => {
-  const lead = mcpBound && !insideAntigemApp && (MCP_PORT === VSCODE_MCP_PORT || !(await listening(VSCODE_MCP_PORT)));
-  // (the first answer is logged too: who runs the members)
-  if (lead === teamsLead && teamsChecked) return;
-  teamsChecked = true;
+  const lead = mcpBound && (MCP_PORT === VSCODE_MCP_PORT || !(await listening(VSCODE_MCP_PORT)));
+  if (lead === teamsLead) return;
   teamsLead = lead;
   teams.setLeader(lead);
   if (lead) teamChats = attachChats(teams, teamDms, { backend: (a) => app.agentBackend(a), mcpUrl: (p) => mcp.url(p), mcpHeaders: () => mcp.headers(), log });
@@ -349,7 +342,7 @@ const teamsLeader = async () => {
     teamChats?.detach();
     teamChats = null;
   }
-  log(lead ? '[teams] team members run here' : insideAntigemApp ? '[teams] the AntiGem app runs the team members' : '[teams] AntiGem in VS Code runs the team members');
+  log(lead ? '[teams] team members run here' : '[teams] AntiGem in VS Code runs the team members');
 };
 void mcp.start().then((bound) => {
   mcpBound = bound;
@@ -473,18 +466,24 @@ const server = http.createServer((req, res) => {
 
 // uploads (files attached from the browser) come over the socket
 const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 * 1024, perMessageDeflate: false });
+// the Terminal panel: one socket per terminal, passed through to the bridge's shell (terminal.ts)
+const termWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024, perMessageDeflate: false });
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
   const origin = req.headers.origin ?? '';
   // only the page itself: same address as it was loaded from, with the key's cookie
   const ok =
-    url.pathname === '/ws' && hostOk(req.headers.host) && (origin === `http://${req.headers.host}` || origin === `https://${req.headers.host}`) && sameToken(cookieToken(req));
+    (url.pathname === '/ws' || url.pathname === '/term') &&
+    hostOk(req.headers.host) &&
+    (origin === `http://${req.headers.host}` || origin === `https://${req.headers.host}`) &&
+    sameToken(cookieToken(req));
   if (!ok) {
     socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     socket.destroy();
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  if (url.pathname === '/term') termWss.handleUpgrade(req, socket, head, (ws) => proxyTerminal(ws, url, bridge, log));
+  else wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
 });
 
 wss.on('connection', (ws: WebSocket) => {
@@ -564,8 +563,7 @@ const updater =
     : null;
 
 function openBrowser(url: string) {
-  // Termux (Node says "android"): its own link opener
-  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : (process.platform as string) === 'android' ? 'termux-open-url' : 'xdg-open';
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
   try {
     const p = spawn(cmd, args, { stdio: 'ignore', detached: true });

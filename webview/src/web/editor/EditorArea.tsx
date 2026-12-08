@@ -1,0 +1,558 @@
+// The browser version's editor (antigem-web): file and diff tabs beside the chat, like VS Code's editor. Monaco shows
+// and edits the text (Ctrl+S saves); the tabs scroll sideways; each tab keeps its cursor and scroll. A file changed on
+// disk, a save that would overwrite someone else's change and closing with unsaved changes are handled like the
+// AntiGem app's IDE (store.ts).
+import { createEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js';
+import type * as Monaco from 'monaco-esm/editor/editor.api.js';
+import { Dialog, DropdownMenu, Icon, type IconName, type MenuItem } from '../../ui/primitives';
+import { showToast } from '../../state/store';
+import { chatSide, editorShown, layout, setChatSide, setEditorHidden } from '../state';
+import { copyText, shortPath } from '../util';
+import { UnifiedDiff } from './UnifiedDiff';
+import {
+  activateTab,
+  activeTab,
+  closeAsk,
+  closeTab,
+  closeTabs,
+  diffModelsOf,
+  editor,
+  fileKey,
+  imageOf,
+  keepMine,
+  loadMonaco,
+  modelOf,
+  onTabDispose,
+  openCompare,
+  openFile,
+  overwrite,
+  pinTab,
+  reloadTab,
+  saveTab,
+  tabOf,
+  useDiskVersion,
+  viewStates,
+  type Tab,
+} from './store';
+
+type MonacoModule = Awaited<ReturnType<typeof loadMonaco>>;
+
+const PREFS = 'antigem-web-editor-prefs';
+const prefs: { wrap?: boolean; inline?: boolean; minimap?: boolean } = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS) ?? '{}');
+  } catch {
+    return {};
+  }
+})();
+const [wrap, setWrap] = createSignal(!!prefs.wrap);
+const [inlineDiff, setInlineDiff] = createSignal(!!prefs.inline);
+const [minimap, setMinimap] = createSignal(prefs.minimap !== false);
+createEffect(() => {
+  try {
+    localStorage.setItem(PREFS, JSON.stringify({ wrap: wrap(), inline: inlineDiff(), minimap: minimap() }));
+  } catch {
+    /* private mode */
+  }
+});
+
+const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+
+const tabIcon = (t: Tab): IconName => (t.kind === 'diff' || t.kind === 'compare' ? 'difference' : t.kind === 'text' ? 'code' : t.state === 'image' ? 'image' : 'description_o');
+
+export function EditorArea(props: { root: string }) {
+  const rect = () => layout().editor;
+  const [m, setM] = createSignal<MonacoModule | null>(null);
+  let codeHost!: HTMLDivElement;
+  let diffHost!: HTMLDivElement;
+  let code: Monaco.editor.IStandaloneCodeEditor | null = null;
+  let diff: Monaco.editor.IStandaloneDiffEditor | null = null;
+  /** What Monaco shows now ('code' | 'diff' | null) and for which tab. */
+  let shownKey: string | null = null;
+  const [mode, setMode] = createSignal<'code' | 'diff' | null>(null);
+
+  const mono = () => getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'monospace';
+
+  // Monaco comes with the first tab
+  createEffect(() => {
+    if (!editor.tabs.length || m()) return;
+    void loadMonaco().then((mod) => {
+      if (m()) return;
+      const common: Monaco.editor.IEditorOptions = {
+        automaticLayout: true,
+        fontFamily: mono(),
+        fontSize: 13,
+        lineHeight: 20,
+        fontLigatures: false,
+        minimap: { enabled: minimap(), renderCharacters: false, maxColumn: 100 },
+        scrollBeyondLastLine: false,
+        smoothScrolling: true,
+        cursorBlinking: 'smooth',
+        cursorSmoothCaretAnimation: 'on',
+        renderLineHighlight: 'all',
+        wordWrap: wrap() ? 'on' : 'off',
+        stickyScroll: { enabled: true },
+        bracketPairColorization: { enabled: true },
+        padding: { top: 6, bottom: 6 },
+        fixedOverflowWidgets: true,
+        scrollbar: { verticalScrollbarSize: 12, horizontalScrollbarSize: 12, useShadows: false },
+        mouseWheelZoom: true,
+      };
+      code = mod.monaco.editor.create(codeHost, { ...common, model: null, theme: 'antigem' });
+      diff = mod.monaco.editor.createDiffEditor(diffHost, {
+        ...common,
+        theme: 'antigem',
+        readOnly: true,
+        originalEditable: false,
+        renderSideBySide: !inlineDiff(),
+        useInlineViewWhenSpaceIsLimited: true,
+        ignoreTrimWhitespace: false,
+        renderOverviewRuler: true,
+        hideUnchangedRegions: { enabled: false },
+      });
+      const save = () => {
+        if (editor.active) void saveTab(editor.active);
+      };
+      const KS = mod.monaco.KeyMod.CtrlCmd | mod.monaco.KeyCode.KeyS;
+      code.addCommand(KS, save);
+      diff.getModifiedEditor().addCommand(KS, save);
+      setM(mod);
+    });
+  });
+
+  // a tab's models are about to go: Monaco lets go of them first
+  onMount(() =>
+    onCleanup(
+      onTabDispose((key) => {
+        if (shownKey !== key) return;
+        saveView();
+        code?.setModel(null);
+        diff?.setModel(null);
+        shownKey = null;
+        setMode(null);
+      }),
+    ),
+  );
+
+  const saveView = () => {
+    if (!shownKey) return;
+    if (mode() === 'code' && code?.getModel()) viewStates.set(shownKey, code.saveViewState());
+    if (mode() === 'diff' && diff?.getModel()) viewStates.set(shownKey, diff.saveViewState());
+  };
+
+  // the tab in front into Monaco
+  createEffect(() => {
+    const mod = m();
+    const t = activeTab();
+    const key = t?.key ?? null;
+    const state = t?.state;
+    const fallback = t?.diffFallback;
+    const readOnly = t?.readOnly;
+    if (!mod || !code || !diff) return;
+    const want: 'code' | 'diff' | null =
+      !t || state !== 'ready' ? null : t.kind === 'file' || t.kind === 'text' ? 'code' : t.kind === 'diff' && fallback ? null : 'diff';
+    if (shownKey !== key || mode() !== want) saveView();
+    if (want === 'code') {
+      const model = modelOf(key!);
+      if (!model) return;
+      const changed = code.getModel() !== model;
+      if (changed) code.setModel(model);
+      code.updateOptions({ readOnly: !!readOnly, readOnlyMessage: { value: t!.truncated ? 'Only the start of this large file is shown: it cannot be edited here' : 'This text cannot be edited' } });
+      if (changed || shownKey !== key) {
+        const vs = viewStates.get(key!) as Monaco.editor.ICodeEditorViewState | undefined;
+        if (vs) code.restoreViewState(vs);
+      }
+    } else if (want === 'diff') {
+      const dm = diffModelsOf(key!);
+      if (!dm) return;
+      const cur = diff.getModel();
+      if (cur?.original !== dm.original || cur?.modified !== dm.modified) {
+        diff.setModel({ original: dm.original, modified: dm.modified });
+        const vs = viewStates.get(key!) as Monaco.editor.IDiffEditorViewState | undefined;
+        if (vs) diff.restoreViewState(vs);
+      }
+      diff.updateOptions({ readOnly: t!.kind !== 'compare', originalEditable: false });
+    } else if (shownKey && mode() !== null) {
+      code.setModel(null);
+      diff.setModel(null);
+    }
+    shownKey = want ? key : null;
+    setMode(want);
+  });
+
+  createEffect(() => {
+    const w = wrap();
+    const mm = minimap();
+    if (!m()) return;
+    const o = { wordWrap: (w ? 'on' : 'off') as 'on' | 'off', minimap: { enabled: mm, renderCharacters: false, maxColumn: 100 } };
+    code?.updateOptions(o);
+    diff?.updateOptions(o);
+  });
+  createEffect(() => {
+    const inline = inlineDiff();
+    if (m()) diff?.updateOptions({ renderSideBySide: !inline });
+  });
+
+  // a link from the chat: show those lines, selected (once per request)
+  const revealed = new Map<string, number>();
+  createEffect(
+    on(
+      () => [activeTab()?.reveal, activeTab()?.state, mode()] as const,
+      ([reveal, state]) => {
+        const t = activeTab();
+        if (!reveal || state !== 'ready' || !t?.line || mode() !== 'code' || !code || revealed.get(t.key) === reveal) return;
+        const model = code.getModel();
+        if (!model) return;
+        const a = Math.min(Math.max(1, t.line), model.getLineCount());
+        const b = Math.min(Math.max(a, t.endLine ?? a), model.getLineCount());
+        code.setSelection({ startLineNumber: a, startColumn: 1, endLineNumber: b, endColumn: model.getLineMaxColumn(b) });
+        code.revealLinesInCenterIfOutsideViewport(a, b);
+        revealed.set(t.key, reveal);
+      },
+    ),
+  );
+
+  // Ctrl+S anywhere while a file is in front (the browser would save the page)
+  const onKey = (e: KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's' || !editorShown()) return;
+    const t = activeTab();
+    if (!t || (t.kind !== 'file' && t.kind !== 'compare')) return;
+    e.preventDefault();
+    void saveTab(t.key);
+  };
+  onMount(() => document.addEventListener('keydown', onKey));
+  onCleanup(() => {
+    document.removeEventListener('keydown', onKey);
+    code?.dispose();
+    diff?.dispose();
+  });
+
+  return (
+    <section
+      class="we"
+      classList={{ shown: !!rect(), overlay: !!rect() && !rect()!.docked }}
+      style={rect() ? { left: `${rect()!.x}px`, top: `${rect()!.y}px`, width: `${rect()!.w}px`, height: `${rect()!.h}px` } : undefined}
+      aria-hidden={!rect()}
+    >
+      <EditorHead root={props.root} docked={!!rect()?.docked} />
+      <Show when={activeTab()} keyed>
+        {(t) => <Status tab={t} root={props.root} />}
+      </Show>
+      <div class="we-body">
+        <div class="we-monaco" ref={codeHost} classList={{ hidden: mode() !== 'code' }} />
+        <div class="we-monaco" ref={diffHost} classList={{ hidden: mode() !== 'diff' }} />
+        <Show when={activeTab()} keyed>
+          {(t) => <Other tab={t} monacoReady={!!m()} />}
+        </Show>
+      </div>
+      <CloseDialog />
+    </section>
+  );
+}
+
+/** Whatever is not Monaco: loading, errors, pictures, other files, a diff as text. */
+function Other(props: { tab: Tab; monacoReady: boolean }) {
+  const t = () => tabOf(props.tab.key) ?? props.tab;
+  return (
+    <Switch>
+      <Match when={t().state === 'idle' || t().state === 'loading' || (t().state === 'ready' && !props.monacoReady)}>
+        <div class="wv-note">Opening…</div>
+      </Match>
+      <Match when={t().state === 'error'}>
+        <div class="wv-note error">
+          {t().error}
+          <button class="text-btn" onClick={() => void reloadTab(t().key)}>
+            Try again
+          </button>
+        </div>
+      </Match>
+      <Match when={t().state === 'image'}>
+        <div class="wv-image">
+          <img src={(t().reveal, imageOf(t().key))} alt={t().title} />
+          <span class="wv-meta">
+            {t().mime} · {size(t().size ?? 0)}
+          </span>
+        </div>
+      </Match>
+      <Match when={t().state === 'binary'}>
+        <div class="wv-note">
+          This file is not text: it cannot be shown here ({size(t().size ?? 0)}
+          {t().mime ? `, ${t().mime}` : ''})
+        </div>
+      </Match>
+      <Match when={t().kind === 'diff' && t().diffFallback && t().diff}>
+        <div class="we-fallback">
+          <UnifiedDiff target={t().diff!} reload={t().reveal ?? 0} />
+        </div>
+      </Match>
+    </Switch>
+  );
+}
+
+/** The tab strip and the editor's buttons. */
+function EditorHead(props: { root: string; docked: boolean }) {
+  let strip!: HTMLDivElement;
+  const [menuFor, setMenuFor] = createSignal<{ key: string; el: HTMLElement } | null>(null);
+  const [moreOpen, setMoreOpen] = createSignal(false);
+  let moreBtn!: HTMLButtonElement;
+
+  // the tab in front stays in view (scrollLeft only: scrollIntoView would move the page around it)
+  createEffect(
+    on(
+      () => [editor.active, editor.tabs.length] as const,
+      ([key]) => {
+        if (!key) return;
+        requestAnimationFrame(() => {
+          const el = strip?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+          if (!el) return;
+          const l = el.offsetLeft;
+          const r = l + el.offsetWidth;
+          if (l < strip.scrollLeft) strip.scrollLeft = l - 8;
+          else if (r > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = r - strip.clientWidth + 8;
+        });
+      },
+    ),
+  );
+  // a mouse wheel scrolls the tabs sideways
+  const onWheel = (e: WheelEvent) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    strip.scrollLeft += e.deltaY;
+    e.preventDefault();
+  };
+
+  const tabMenu = (): MenuItem[] => {
+    const f = menuFor();
+    const t = f && tabOf(f.key);
+    if (!t) return [];
+    const i = editor.tabs.findIndex((x) => x.key === t.key);
+    const items: MenuItem[] = [
+      { label: 'Close', icon: 'close', onClick: () => void closeTab(t.key) },
+      { label: 'Close others', onClick: () => void closeTabs(editor.tabs.filter((x) => x.key !== t.key).map((x) => x.key)) },
+      { label: 'Close to the right', onClick: () => void closeTabs(editor.tabs.slice(i + 1).map((x) => x.key)) },
+      { label: 'Close saved', onClick: () => void closeTabs(editor.tabs.filter((x) => !x.dirty).map((x) => x.key)) },
+      { label: 'Close all', onClick: () => void closeTabs(editor.tabs.map((x) => x.key)) },
+    ];
+    if (t.preview) items.push({ label: 'Keep open', icon: 'push_pin', divider: true, onClick: () => pinTab(t.key) });
+    if (t.path)
+      items.push({
+        label: 'Copy the path',
+        icon: 'copy',
+        divider: !t.preview,
+        onClick: () => {
+          copyText(t.path);
+          showToast('Path copied', 'success');
+        },
+      });
+    return items;
+  };
+
+  const more = (): MenuItem[] => {
+    const t = activeTab();
+    const items: MenuItem[] = [];
+    if (t && (t.kind === 'file' || t.kind === 'compare') && !t.readOnly) items.push({ label: 'Save', icon: 'save', description: 'Ctrl+S', onClick: () => void saveTab(t.key) });
+    if (t && (t.kind === 'file' || t.kind === 'diff'))
+      items.push({ label: t.kind === 'diff' ? 'Read the changes again' : 'Reload from disk', icon: 'refresh', description: t.dirty ? 'Unsaved changes are dropped (Undo brings them back)' : undefined, onClick: () => void reloadTab(t.key) });
+    items.push(
+      { label: wrap() ? 'Word wrap: on' : 'Word wrap: off', icon: 'format_list_numbered', divider: items.length > 0, onClick: () => setWrap((w) => !w) },
+      { label: minimap() ? 'Minimap: on' : 'Minimap: off', icon: 'map', onClick: () => setMinimap((x) => !x) },
+      { label: chatSide() === 'right' ? 'Chat on the left of the editor' : 'Chat on the right of the editor', icon: 'swap_horiz', divider: true, onClick: () => setChatSide((s) => (s === 'right' ? 'left' : 'right')) },
+      { label: 'Hide the editor', icon: 'close_fullscreen', description: 'The tabs stay open', onClick: () => setEditorHidden(true) },
+      { label: 'Close all tabs', icon: 'close', onClick: () => void closeTabs(editor.tabs.map((x) => x.key)) },
+    );
+    return items;
+  };
+
+  return (
+    <div class="we-head">
+      <Show when={!props.docked}>
+        <button class="icon-btn we-btn" title="Back to the chat (the tabs stay open)" onClick={() => setEditorHidden(true)}>
+          <Icon name="arrow_back" size={18} />
+        </button>
+      </Show>
+      <div class="we-tabs" ref={strip} onWheel={onWheel} role="tablist">
+        <For each={editor.tabs}>
+          {(t) => (
+            <div
+              class="we-tab"
+              classList={{ on: editor.active === t.key, preview: t.preview, dirty: t.dirty, gone: t.disk?.kind === 'deleted' }}
+              data-key={t.key}
+              role="tab"
+              aria-selected={editor.active === t.key}
+              title={t.path || t.title}
+              onClick={() => activateTab(t.key)}
+              onDblClick={() => pinTab(t.key)}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  void closeTab(t.key);
+                }
+              }}
+              onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenuFor({ key: t.key, el: e.currentTarget });
+              }}
+            >
+              <Icon name={tabIcon(t)} size={14} class="we-tab-icon" />
+              <span class="we-tab-name">{t.title}</span>
+              <Show when={t.kind === 'diff'}>
+                <span class="we-tab-tag">{t.diff?.untracked ? 'new' : t.diff?.staged ? 'staged' : 'changes'}</span>
+              </Show>
+              <button
+                class="we-tab-x"
+                title={t.dirty ? 'Unsaved changes. Close' : 'Close'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void closeTab(t.key);
+                }}
+              >
+                <span class="we-dot" />
+                <Icon name="close" size={14} class="we-x" />
+              </button>
+            </div>
+          )}
+        </For>
+      </div>
+      <Show when={activeTab()?.kind === 'diff' && !activeTab()?.diffFallback}>
+        <button class="text-btn we-mode" title="Show the two versions side by side, or the changes in one column" onClick={() => setInlineDiff((x) => !x)}>
+          {inlineDiff() ? 'Inline' : 'Side by side'}
+        </button>
+      </Show>
+      <Show when={activeTab()?.kind === 'diff' && !activeTab()?.diff?.staged}>
+        <button class="icon-btn we-btn" title="Open the file" onClick={() => openFile(activeTab()!.path)}>
+          <Icon name="description_o" size={17} />
+        </button>
+      </Show>
+      <Show when={(activeTab()?.kind === 'file' || activeTab()?.kind === 'compare') && !activeTab()?.readOnly}>
+        <button class="icon-btn we-btn" classList={{ live: !!tabOf(fileKey(activeTab()!.path))?.dirty }} title="Save (Ctrl+S)" disabled={!tabOf(fileKey(activeTab()!.path))?.dirty} onClick={() => void saveTab(activeTab()!.key)}>
+          <Icon name="save" size={17} />
+        </button>
+      </Show>
+      <button class="icon-btn we-btn" ref={moreBtn} title="More" onClick={() => setMoreOpen((o) => !o)}>
+        <Icon name="more_vert" size={18} />
+      </button>
+      <DropdownMenu anchor={() => moreBtn} open={moreOpen()} onClose={() => setMoreOpen(false)} items={more()} align="end" minWidth={240} />
+      <DropdownMenu anchor={() => menuFor()?.el} open={!!menuFor()} onClose={() => setMenuFor(null)} items={tabMenu()} minWidth={200} />
+    </div>
+  );
+}
+
+/** The line under the tabs: where the file is, what is going on (saving, read-only), and anything to decide. */
+function Status(props: { tab: Tab; root: string }) {
+  const t = () => tabOf(props.tab.key) ?? props.tab;
+  const ft = () => (t().kind === 'compare' ? tabOf(fileKey(t().path)) : t());
+  const dir = () => {
+    const p = t().path;
+    if (!p) return '';
+    const name = p.split(/[\\/]/).pop() ?? p;
+    return shortPath(p.slice(0, Math.max(0, p.length - name.length - 1)), props.root);
+  };
+  const name = () => t().path.split(/[\\/]/).pop() ?? t().title;
+  return (
+    <>
+      <div class="we-crumbs">
+        <span class="we-path" title={t().path}>
+          <bdi dir="ltr">{dir()}</bdi>
+        </span>
+        <Show when={ft()?.saving}>
+          <span class="we-flag">Saving…</span>
+        </Show>
+        <Show when={t().readOnly && t().kind === 'file' && t().state === 'ready'}>
+          <span class="we-flag">Read-only</span>
+        </Show>
+        <Show when={t().kind === 'diff'}>
+          <span class="we-flag">{t().diff?.untracked ? 'New file' : t().diff?.staged ? 'Last commit ↔ staged' : 'Staged ↔ your changes'}</span>
+        </Show>
+        <Show when={t().notice}>
+          <span class="we-flag info">{t().notice}</span>
+        </Show>
+      </div>
+      <Show when={t().truncated}>
+        <div class="we-banner">Large file ({size(t().size ?? 0)}): only its start is shown, and it cannot be edited here.</div>
+      </Show>
+      <Show when={t().kind === 'compare'}>
+        <div class="we-banner info">
+          <span class="we-banner-text">Left: the file on disk now. Right: your version (you can still edit it).</span>
+          <button class="text-btn" onClick={() => void overwrite(t().key)}>
+            Save mine over it
+          </button>
+          <button class="text-btn" onClick={() => useDiskVersion(t().key)}>
+            Use the disk version
+          </button>
+        </div>
+      </Show>
+      <Show when={t().kind === 'file' && t().disk} keyed>
+        {(d) => (
+          <div class="we-banner" classList={{ warn: d.kind !== 'deleted' }}>
+            <Icon name="warning_amber" size={16} />
+            <span class="we-banner-text">
+              {d.kind === 'conflict'
+                ? `Not saved: ${name()} was changed on disk after you opened it.`
+                : d.kind === 'changed'
+                  ? `${name()} was changed on disk, and you have unsaved changes here.`
+                  : t().dirty
+                    ? `${name()} was deleted on disk. Saving creates it again.`
+                    : `${name()} was deleted on disk.`}
+            </span>
+            <Show when={d.kind !== 'deleted'}>
+              <button class="text-btn" onClick={() => openCompare(t().path)}>
+                Compare
+              </button>
+              <Show when={d.kind === 'conflict'} fallback={<button class="text-btn" onClick={() => keepMine(t().key)}>Keep mine</button>}>
+                <button class="text-btn" onClick={() => void overwrite(t().key)}>
+                  Overwrite
+                </button>
+              </Show>
+              <button class="text-btn" onClick={() => useDiskVersion(t().key)}>
+                Use the disk version
+              </button>
+            </Show>
+            <Show when={d.kind === 'deleted' && !t().dirty}>
+              <button class="text-btn" onClick={() => void closeTab(t().key)}>
+                Close the tab
+              </button>
+            </Show>
+          </div>
+        )}
+      </Show>
+      <Show when={ft()?.saveError}>
+        <div class="we-banner error">
+          <span class="we-banner-text">Could not save: {ft()!.saveError}</span>
+          <button class="text-btn" onClick={() => void saveTab(ft()!.key)}>
+            Try again
+          </button>
+        </div>
+      </Show>
+    </>
+  );
+}
+
+/** "Save the changes?" before a tab with unsaved changes closes. */
+function CloseDialog() {
+  const names = () => (closeAsk()?.keys ?? []).map((k) => tabOf(k)?.title ?? k);
+  const answer = (a: 'save' | 'discard' | 'cancel') => closeAsk()?.answer(a);
+  return (
+    <Dialog
+      open={!!closeAsk()}
+      onClose={() => answer('cancel')}
+      title={names().length > 1 ? `Save the changes to ${names().length} files?` : `Save the changes to ${names()[0] ?? 'this file'}?`}
+      actions={
+        <>
+          <button class="text-btn" onClick={() => answer('cancel')}>
+            Cancel
+          </button>
+          <button class="text-btn" onClick={() => answer('discard')}>
+            Don't save
+          </button>
+          <button class="text-btn strong" onClick={() => answer('save')}>
+            {names().length > 1 ? 'Save all' : 'Save'}
+          </button>
+        </>
+      }
+    >
+      <p class="wd-text">
+        {names().length > 1 ? `${names().join(', ')} have changes that are not saved.` : 'Your changes are lost if you close without saving.'}
+      </p>
+    </Dialog>
+  );
+}

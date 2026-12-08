@@ -99,3 +99,11 @@ function readFile(f: File): Promise<WebUpload> {
     r.readAsDataURL(f);
   });
 }
+
+/** A 1x1 spot at the pointer for a menu to open from (a right-click menu); remove it when the menu closes. */
+export function pointAnchor(e: MouseEvent): HTMLElement {
+  const el = document.createElement('div');
+  el.style.cssText = `position:fixed;left:${e.clientX}px;top:${e.clientY}px;width:1px;height:1px;pointer-events:none`;
+  document.body.appendChild(el);
+  return el;
+}

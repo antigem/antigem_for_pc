@@ -1,11 +1,10 @@
 // What VS Code shows in its own windows, shown in the page (browser version only): yes / no, a text, a choice between
-// buttons, a folder of the server's computer, files to send, a command to run. Questions come from antigem-web
+// buttons, a folder of the server's computer, files to send. Questions come from antigem-web
 // (web.req, src/web/tabs.ts); the first tab to answer wins, the others close theirs (web.cancel).
 import { createResource, createSignal, For, Match, Show, Switch } from 'solid-js';
 import { Dialog, Icon } from '../ui/primitives';
-import { showToast } from '../state/store';
 import { ide, sendWeb } from './state';
-import { chooseFiles, copyText } from './util';
+import { chooseFiles } from './util';
 import type { IdeNode, WebRequest } from '@shared/web';
 
 interface Asked {
@@ -14,7 +13,6 @@ interface Asked {
 }
 
 const [queue, setQueue] = createSignal<Asked[]>([]);
-const [command, setCommand] = createSignal<{ command: string; cwd?: string | null } | null>(null);
 interface ActionToast {
   key: number;
   message: string;
@@ -38,10 +36,6 @@ export function cancelAsk(id: string) {
   setQueue((q) => q.filter((a) => a.id !== id));
 }
 
-export function showCommand(c: { command: string; cwd?: string | null }) {
-  setCommand(c);
-}
-
 /** A pop-up with one button (web.notify with an action, or a link the browser would not open by itself). */
 export function actionToast(message: string, level: string, label: string, run: () => void) {
   const key = ++toastKey;
@@ -56,35 +50,6 @@ export function WebDialogs() {
       <Show when={cur()} keyed>
         {(a) => <Asking asked={a} />}
       </Show>
-      <Dialog
-        open={!!command()}
-        onClose={() => setCommand(null)}
-        title="Run in a terminal"
-        width={520}
-        actions={
-          <>
-            <button class="text-btn" onClick={() => setCommand(null)}>
-              Close
-            </button>
-            <button
-              class="text-btn strong"
-              onClick={() => {
-                copyText(command()?.command ?? '');
-                showToast('Command copied', 'success');
-                setCommand(null);
-              }}
-            >
-              Copy
-            </button>
-          </>
-        }
-      >
-        <p class="wd-text">The browser has no terminal: copy the command and run it in one{command()?.cwd ? ' in this folder' : ''}.</p>
-        <Show when={command()?.cwd}>
-          <p class="wd-text wd-mono">{command()!.cwd}</p>
-        </Show>
-        <pre class="wd-command">{command()?.command}</pre>
-      </Dialog>
       <div class="web-toasts">
         <For each={actionToasts()}>
           {(t) => (

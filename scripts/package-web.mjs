@@ -1,14 +1,13 @@
 // Packages antigem-web (AntiGem in a browser tab, src/web) for one computer type: a .tar.gz (Linux, macOS) or .zip
 // (Windows) that install-web.sh / install-web.ps1 unpack to ~/.antigem-web/app, each with only its own bridge program.
 // The GitHub release workflow (.github/workflows/web-release.yml) runs this; the installers download from the release.
-// Usage: npm run build && node scripts/package-web.mjs <linux-x64|linux-arm64|darwin-x64|darwin-arm64|win32-x64|android-arm64|all>
-// (android-arm64 = Termux on a phone)
+// Usage: npm run build && node scripts/package-web.mjs <linux-x64|linux-arm64|darwin-x64|darwin-arm64|win32-x64|all>
 // (needs the bridge programs in bin/: npm run build:bridge)
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const TARGETS = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64', 'android-arm64'];
+const TARGETS = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64'];
 const arg = process.argv[2];
 const targets = arg === 'all' ? TARGETS : TARGETS.includes(arg) ? [arg] : null;
 if (!targets) {

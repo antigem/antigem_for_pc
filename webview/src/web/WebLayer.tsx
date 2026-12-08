@@ -1,32 +1,152 @@
-// The browser version's own parts (antigem-web; App.tsx loads this file only outside VS Code): the side panel with
-// Files / Changes and the viewer, the stand-ins for VS Code's dialogs, and what the server asks the browser to do
-// (copy, open a link, download, notify).
-import { createEffect, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
-import { Dialog, Icon } from '../ui/primitives';
+// The browser version's own parts (antigem-web; App.tsx loads this file only outside VS Code), laid out like VS Code
+// (state.ts works out where each goes): the explorer (Files / Changes), the editor (editor/), the terminal (terminal/),
+// the splitters between them, the stand-ins for VS Code's dialogs, and what the server asks the browser to do (copy,
+// open a link, a file, run a command, notify).
+import { batch, createEffect, createSignal, Index, lazy, on, onCleanup, onMount, Show } from 'solid-js';
+import { Dialog, DropdownMenu, Icon } from '../ui/primitives';
 import { chatWorkspaceUri, newChatProjectUri, openConversation, showToast, state } from '../state/store';
 import { FilesTree } from './Files';
 import { ChangesView } from './Changes';
-import { Viewer } from './Viewer';
-import { actionToast, ask, cancelAsk, showCommand, WebDialogs, answer } from './Dialogs';
-import { ide, onWeb, openInViewer, panelDocked, panelOverlay, panelShown, panelTab, panelWidth, sendWeb, setPanelTab, setPanelWidth, setViewer, togglePanel, viewer } from './state';
+import { EditorArea } from './editor/EditorArea';
+import { activeFilePath, checkDisk, editor, editorStarted, openFile, openText, refreshDiffs, restoreTabs } from './editor/store';
+import { actionToast, ask, cancelAsk, WebDialogs, answer } from './Dialogs';
+import { PartDropPreview, startPartDrag } from './partDrag';
+import {
+  chatSide,
+  chatsSide,
+  dockCollapsed,
+  editorHidden,
+  editorTabCount,
+  explorerSide,
+  ide,
+  layout,
+  onWeb,
+  panelShown,
+  panelTab,
+  partSize,
+  resetLayout,
+  resetPart,
+  resizePart,
+  sendWeb,
+  setChatSide,
+  setChatsSide,
+  setDockCollapsed,
+  setEditorHidden,
+  setExplorerSide,
+  setPanelTab,
+  setTermFloat,
+  setTermMax,
+  setTermPos,
+  termFloat,
+  termOpen,
+  termPos,
+  togglePanel,
+  toggleTerminal,
+  type Splitter,
+} from './state';
 import { chooseFiles, copyText, downloadBase64, shortPath, uriPath } from './util';
 import type { GitStatus, WebHostToView, WebRequest } from '@shared/web';
 import './web.css';
 
+const TerminalPanel = lazy(() => import('./terminal/TerminalPanel'));
+const terminalModule = () => import('./terminal/sessions');
+
 const [info, setInfo] = createSignal<{ workspace: string; version: string; logFile: string } | null>(null);
+/** The terminal's code is loaded (the first time it opens, or a command runs). */
+const [termLoaded, setTermLoaded] = createSignal(termOpen());
 
 /** The folder the panel shows: the open chat's, else the one a new chat would use, else where antigem-web started. */
 const root = () => uriPath(chatWorkspaceUri()) ?? uriPath(newChatProjectUri()) ?? info()?.workspace ?? '';
 
-/** ☰-row button: shows / hides the side panel. */
-export function PanelToggle() {
+/** The top bar's buttons (beside "New chat"): files and changes, the terminal, the editor (when hidden), the layout. */
+export function WebTopButtons() {
+  const [layoutOpen, setLayoutOpen] = createSignal(false);
+  let layoutBtn!: HTMLButtonElement;
   return (
-    <button class="header-icon" classList={{ 'web-toggle-on': panelShown() }} title={panelShown() ? 'Hide files and changes' : 'Files and changes'} onClick={() => togglePanel()}>
-      <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
-        <rect x="13.5" y="5.4" width="6.1" height="13.2" rx="1" fill="currentColor" opacity={panelShown() ? 0.9 : 0.25} />
-      </svg>
-    </button>
+    <>
+      <Show when={editorTabCount() > 0 && (editorHidden() || !layout().editor)}>
+        <button class="header-icon web-editor-btn" title="Show the editor" onClick={() => setEditorHidden(false)}>
+          <Icon name="description_o" size={18} />
+          <span class="web-badge">{editorTabCount()}</span>
+        </button>
+      </Show>
+      <button class="header-icon" classList={{ 'web-toggle-on': panelShown() }} title={panelShown() ? 'Hide files and changes' : 'Files and changes'} onClick={() => togglePanel()}>
+        <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+          <rect x="13.5" y="5.4" width="6.1" height="13.2" rx="1" fill="currentColor" opacity={panelShown() ? 0.9 : 0.25} />
+        </svg>
+      </button>
+      <button class="header-icon" classList={{ 'web-toggle-on': termOpen() }} title={termOpen() ? 'Hide the terminal (Ctrl+`)' : 'Terminal (Ctrl+`)'} onClick={() => toggleTerminal()}>
+        <Icon name="terminal_o" size={19} />
+      </button>
+      <button class="header-icon" ref={layoutBtn} classList={{ 'web-toggle-on': layoutOpen() }} title="Layout: show, hide and move the parts" onClick={() => setLayoutOpen((o) => !o)}>
+        <Icon name="view_quilt" size={19} />
+      </button>
+      <DropdownMenu anchor={() => layoutBtn} open={layoutOpen()} onClose={() => setLayoutOpen(false)} align="end" minWidth={300} class="wl-menu">
+        <LayoutMenu />
+      </DropdownMenu>
+    </>
+  );
+}
+
+/** Show / hide each part and choose its side. */
+function LayoutMenu() {
+  const Seg = <T extends string>(p: { value: T; options: [T, string][]; set: (v: T) => void }) => (
+    <span class="wl-seg">
+      {p.options.map(([v, label]) => (
+        <button classList={{ on: p.value === v }} onClick={() => p.set(v)}>
+          {label}
+        </button>
+      ))}
+    </span>
+  );
+  const Row = (p: { label: string; on: boolean; disabled?: boolean; toggle: () => void; children?: unknown }) => (
+    <div class="wl-row" classList={{ disabled: p.disabled }}>
+      <button class="wl-check" disabled={p.disabled} onClick={p.toggle}>
+        <Icon name={p.on ? 'check_box' : 'check_box_blank'} size={18} />
+        <span>{p.label}</span>
+      </button>
+      {p.children as never}
+    </div>
+  );
+  return (
+    <div class="wl">
+      <Row label="Chat list" on={!dockCollapsed()} toggle={() => setDockCollapsed((c) => !c)}>
+        <Seg value={chatsSide()} options={[['left', 'Left'], ['right', 'Right']]} set={(v) => (setChatsSide(v), setDockCollapsed(false))} />
+      </Row>
+      <Row label="Files and changes" on={panelShown()} toggle={() => togglePanel()}>
+        <Seg value={explorerSide()} options={[['left', 'Left'], ['right', 'Right']]} set={(v) => (setExplorerSide(v), togglePanel(true))} />
+      </Row>
+      <Row label={editorTabCount() ? `Editor (${editorTabCount()} open)` : 'Editor (no file open)'} on={editorTabCount() > 0 && !editorHidden()} disabled={!editorTabCount()} toggle={() => setEditorHidden((h) => !h)}>
+        <Seg value={chatSide() === 'right' ? 'left' : 'right'} options={[['left', 'Left'], ['right', 'Right']]} set={(v) => setChatSide(v === 'left' ? 'right' : 'left')} />
+      </Row>
+      <Row label="Terminal" on={termOpen()} toggle={() => toggleTerminal()}>
+        <Seg
+          value={termFloat() ? 'float' : termPos()}
+          options={[
+            ['bottom', 'Bottom'],
+            ['left', 'Left'],
+            ['right', 'Right'],
+            ['float', 'Float'],
+          ]}
+          set={(v) =>
+            batch(() => {
+              setTermMax(false);
+              if (v === 'float') setTermFloat(true);
+              else {
+                setTermFloat(false);
+                setTermPos(v);
+              }
+              toggleTerminal(true);
+            })
+          }
+        />
+      </Row>
+      <p class="wl-hint">Drag a part's header to move it; drag the lines between parts to resize them (double-click one for its first size).</p>
+      <button class="text-btn wl-reset" onClick={resetLayout}>
+        Reset the layout
+      </button>
+    </div>
   );
 }
 
@@ -50,11 +170,69 @@ export default function WebLayer() {
       openConversation(decodeURIComponent(m[1]));
       history.replaceState(null, '', location.pathname + location.search);
     }
+    restoreTabs();
+    editorStarted();
   });
   onCleanup(() => {
     document.removeEventListener('visibilitychange', report);
     window.removeEventListener('focus', report);
     window.removeEventListener('blur', report);
+  });
+
+  // the terminal's code: loaded the first time it opens (it starts in the chat's project)
+  createEffect(() => {
+    if (termOpen()) setTermLoaded(true);
+  });
+  const run = (command: string, cwd?: string | null) =>
+    void terminalModule().then((m) => {
+      m.setTerminalCwd(root);
+      setTermLoaded(true);
+      m.runInTerminal(command, cwd);
+    });
+
+  // open files changed on disk (an agent, another program): looked at while the page is in front
+  onMount(() => {
+    const t = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && editor.tabs.length) void checkDisk();
+    }, 2500);
+    const onFocus = () => void checkDisk();
+    window.addEventListener('focus', onFocus);
+    onCleanup(() => {
+      clearInterval(t);
+      window.removeEventListener('focus', onFocus);
+    });
+  });
+  createEffect(
+    on(
+      () => state.chat.isStreaming,
+      (streaming, was) => {
+        if (was && !streaming) void checkDisk();
+      },
+      { defer: true },
+    ),
+  );
+
+  // keys: Ctrl+` shows / hides the terminal, Ctrl+Shift+` opens another one
+  const onKey = (e: KeyboardEvent) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey || (e.key !== '`' && e.code !== 'Backquote')) return;
+    e.preventDefault();
+    if (e.shiftKey) {
+      setTermLoaded(true);
+      void terminalModule().then((m) => m.newTerminal());
+    } else toggleTerminal();
+  };
+  // the docked chat list moves by its header (Drawer.tsx is shared with VS Code: watched from here)
+  const onDown = (e: PointerEvent) => {
+    const t = e.target as HTMLElement;
+    if (t.closest?.('.app.web-dock .drawer-header')) startPartDrag('chats', e);
+  };
+  onMount(() => {
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+  });
+  onCleanup(() => {
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('pointerdown', onDown);
   });
 
   const handle = (m: WebHostToView) => {
@@ -85,9 +263,9 @@ export default function WebLayer() {
         return;
       }
       case 'web.openFile':
-        return openInViewer({ kind: 'file', path: m.path, line: m.line, endLine: m.endLine });
+        return openFile(m.path, { line: m.line, endLine: m.endLine });
       case 'web.openText':
-        return openInViewer({ kind: 'text', title: m.title, content: m.content, language: m.language });
+        return openText(m.title, m.content, m.language);
       case 'web.download':
         return downloadBase64(m.name, m.base64, m.mime);
       case 'web.notify':
@@ -97,7 +275,7 @@ export default function WebLayer() {
         } else showToast(m.message, m.level ?? 'info');
         return;
       case 'web.command':
-        return showCommand({ command: m.command, cwd: m.cwd });
+        return run(m.command, m.cwd);
       case 'web.badge':
         document.title = m.count > 0 ? `(${m.count}) AntiGem` : 'AntiGem';
         return;
@@ -112,10 +290,52 @@ export default function WebLayer() {
 
   return (
     <>
-      <SidePanel />
+      <Explorer />
+      <EditorArea root={root()} />
+      <Show when={termLoaded()}>
+        <TerminalPanel cwd={root} />
+      </Show>
+      <Splitters />
+      <PartDropPreview />
       <WebDialogs />
       <UpdateNotice />
     </>
+  );
+}
+
+/** The lines between parts: drag to resize, double-click for the first size. */
+function Splitters() {
+  const start = (sp: Splitter, e: PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const apply = resizePart(sp.id, sp.dir, partSize(sp.id, sp.dir));
+    const s0 = sp.dir === 'col' ? e.clientX : e.clientY;
+    const sign = sp.sign;
+    document.body.classList.add('web-resizing', sp.dir === 'row' ? 'web-resizing-row' : 'web-resizing-col');
+    const move = (ev: PointerEvent) => apply(sign * ((sp.dir === 'col' ? ev.clientX : ev.clientY) - s0));
+    const up = () => {
+      document.body.classList.remove('web-resizing', 'web-resizing-row', 'web-resizing-col');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+  return (
+    <Index each={layout().splitters}>
+      {(sp) => (
+        <div
+          class="web-split"
+          classList={{ row: sp().dir === 'row' }}
+          style={{ left: `${sp().x}px`, top: `${sp().y}px`, width: `${sp().w}px`, height: `${sp().h}px` }}
+          title="Drag to resize (double-click: first size)"
+          onPointerDown={(e) => start(sp(), e)}
+          onDblClick={() => resetPart(sp().id, sp().dir)}
+        />
+      )}
+    </Index>
   );
 }
 
@@ -170,8 +390,8 @@ function UpdateNotice() {
         }
       >
         <p class="wd-text">
-          {state.chat.isStreaming ? 'An agent is still working in this chat. ' : ''}Any chat that is still working stops. The page comes back by itself in a few seconds with
-          version {update()?.version}.
+          {state.chat.isStreaming ? 'An agent is still working in this chat. ' : ''}Any chat that is still working stops. Open terminals keep running unless
+          AntiGem itself stops. The page comes back by itself in a few seconds with version {update()?.version}.
         </p>
       </Dialog>
     </>
@@ -219,12 +439,15 @@ async function systemAlert(title: string, body: string, conversationId: string |
   }
 }
 
-function SidePanel() {
+/** Files / Changes: beside the chat on either side (or over it on a narrow window). */
+function Explorer() {
+  const rect = () => layout().explorer;
   const [refresh, setRefresh] = createSignal(0);
   const [git, setGit] = createSignal<GitStatus | null>(null);
   const [gitError, setGitError] = createSignal('');
   const [gitLoading, setGitLoading] = createSignal(false);
-  const [expanded, setExpanded] = createSignal(false);
+  const [moreOpen, setMoreOpen] = createSignal(false);
+  let moreBtn!: HTMLButtonElement;
 
   let gitSeq = 0;
   const loadGit = async () => {
@@ -243,13 +466,16 @@ function SidePanel() {
       if (n === gitSeq) setGitLoading(false);
     }
   };
+  const gitChanged = () => {
+    void loadGit();
+    refreshDiffs();
+  };
 
-  // another project: its own changes (and the viewer closes)
+  // another project: its own changes
   createEffect(
-    on(root, (r, prev) => {
+    on(root, () => {
       setGit(null);
       setGitError('');
-      if (prev !== undefined && r !== prev) setViewer(null);
       void loadGit();
     }),
   );
@@ -259,7 +485,7 @@ function SidePanel() {
     on(
       () => state.chat.isStreaming,
       (streaming, was) => {
-        if (was && !streaming) void loadGit();
+        if (was && !streaming) gitChanged();
       },
       { defer: true },
     ),
@@ -273,76 +499,42 @@ function SidePanel() {
   };
   onMount(() => window.addEventListener('focus', onFocus));
   onCleanup(() => window.removeEventListener('focus', onFocus));
-  // the chat's width beside a docked panel (App.tsx: .app.web-panel-docked .screen)
-  createEffect(() => document.documentElement.style.setProperty('--web-panel-w', `${panelWidth()}px`));
 
   const count = () => {
     const g = git();
     return g?.isGitRepo ? g.stagedFiles.length + g.unstagedFiles.length + g.untrackedFiles.length : 0;
   };
-  const selectedFile = () => {
-    const v = viewer();
-    return v?.kind === 'file' ? v.path : null;
-  };
-
-  // drag the left edge to resize (the chat keeps at least 360px)
-  const startResize = (e: PointerEvent) => {
-    e.preventDefault();
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => setPanelWidth(Math.round(Math.min(Math.max(window.innerWidth - ev.clientX, 320), Math.min(1200, window.innerWidth - 360))));
-    const up = () => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-  };
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || !panelShown()) return;
-    if (expanded()) setExpanded(false);
-    else if (panelOverlay()) togglePanel(false);
+    if (e.key !== 'Escape' || !rect() || rect()!.docked) return;
+    if ((e.target as HTMLElement | null)?.closest?.('.xterm, .monaco-editor')) return;
+    togglePanel(false);
   };
   onMount(() => document.addEventListener('keydown', onKey));
   onCleanup(() => document.removeEventListener('keydown', onKey));
 
   return (
     <>
-      <Show when={panelOverlay() || (expanded() && panelShown())}>
-        <div class="web-panel-scrim" onClick={() => (expanded() ? setExpanded(false) : togglePanel(false))} />
+      <Show when={rect() && !rect()!.docked}>
+        <div class="web-panel-scrim" onClick={() => togglePanel(false)} />
       </Show>
       <aside
         class="web-panel"
-        classList={{ shown: panelShown(), docked: panelDocked() && !expanded(), overlay: panelOverlay() || expanded(), expanded: expanded() }}
-        style={{ width: expanded() ? 'min(1100px, 92vw)' : panelOverlay() ? 'min(520px, 94vw)' : `${panelWidth()}px` }}
-        aria-hidden={!panelShown()}
+        classList={{ shown: !!rect(), docked: !!rect()?.docked, overlay: !!rect() && !rect()!.docked, left: explorerSide() === 'left' }}
+        style={rect() ? { left: `${rect()!.x}px`, top: `${rect()!.y}px`, width: `${rect()!.w}px`, height: `${rect()!.h}px` } : undefined}
+        aria-hidden={!rect()}
       >
-        <Show when={panelDocked() && !expanded()}>
-          <div class="web-panel-resize" onPointerDown={startResize} title="Drag to resize" />
-        </Show>
-        <div class="wp-head">
+        <div class="wp-head" onPointerDown={(e) => rect()?.docked && startPartDrag('explorer', e)}>
           <div class="wp-tabs" role="tablist">
-            <button
-              class="wp-tab"
-              classList={{ on: panelTab() === 'files' && !viewer() }}
-              role="tab"
-              onClick={() => {
-                setPanelTab('files');
-                setViewer(null);
-              }}
-            >
+            <button class="wp-tab" classList={{ on: panelTab() === 'files' }} role="tab" onClick={() => setPanelTab('files')}>
               Files
             </button>
             <button
               class="wp-tab"
-              classList={{ on: panelTab() === 'changes' && !viewer() }}
+              classList={{ on: panelTab() === 'changes' }}
               role="tab"
               onClick={() => {
                 setPanelTab('changes');
-                setViewer(null);
                 void loadGit();
               }}
             >
@@ -353,21 +545,40 @@ function SidePanel() {
             </button>
           </div>
           <span class="wp-spacer" />
-          <Show when={!viewer()}>
-            <button
-              class="icon-btn wp-btn"
-              title="Refresh"
-              onClick={() => {
-                setRefresh((n) => n + 1);
-                void loadGit();
-              }}
-            >
-              <Icon name="refresh" size={17} />
-            </button>
-          </Show>
-          <button class="icon-btn wp-btn" title="Close" onClick={() => (expanded() ? setExpanded(false) : togglePanel(false))}>
+          <button
+            class="icon-btn wp-btn"
+            title="Refresh"
+            onClick={() => {
+              setRefresh((n) => n + 1);
+              gitChanged();
+            }}
+          >
+            <Icon name="refresh" size={17} />
+          </button>
+          <button class="icon-btn wp-btn" ref={moreBtn} title="More" onClick={() => setMoreOpen((o) => !o)}>
+            <Icon name="more_vert" size={17} />
+          </button>
+          <button class="icon-btn wp-btn" title="Close" onClick={() => togglePanel(false)}>
             <Icon name="close" size={18} />
           </button>
+          <DropdownMenu
+            anchor={() => moreBtn}
+            open={moreOpen()}
+            onClose={() => setMoreOpen(false)}
+            align="end"
+            minWidth={220}
+            items={[
+              { label: explorerSide() === 'left' ? 'Move to the right' : 'Move to the left', icon: 'swap_horiz', onClick: () => setExplorerSide((s) => (s === 'left' ? 'right' : 'left')) },
+              {
+                label: 'Copy the folder path',
+                icon: 'copy',
+                onClick: () => {
+                  copyText(root());
+                  showToast('Path copied', 'success');
+                },
+              },
+            ]}
+          />
         </div>
         <div class="wp-root" title={root()}>
           <Icon name="folder_o" size={14} />
@@ -377,16 +588,13 @@ function SidePanel() {
           </span>
         </div>
         <div class="wp-body">
-          {/* both lists stay mounted (open folders, scroll) while the viewer or the other tab is shown */}
-          <div class="wp-pane" classList={{ hidden: !!viewer() || panelTab() !== 'files' }}>
-            <FilesTree root={root()} selected={selectedFile()} refresh={refresh()} />
+          {/* both lists stay mounted (open folders, scroll) while the other tab is shown */}
+          <div class="wp-pane" classList={{ hidden: panelTab() !== 'files' }}>
+            <FilesTree root={root()} selected={activeFilePath()} refresh={refresh()} />
           </div>
-          <div class="wp-pane" classList={{ hidden: !!viewer() || panelTab() !== 'changes' }}>
-            <ChangesView root={root()} status={git()} error={gitError()} loading={gitLoading()} onChanged={() => void loadGit()} />
+          <div class="wp-pane" classList={{ hidden: panelTab() !== 'changes' }}>
+            <ChangesView root={root()} status={git()} error={gitError()} loading={gitLoading()} onChanged={gitChanged} />
           </div>
-          <Show when={viewer()}>
-            <Viewer root={root()} expanded={expanded()} onExpand={() => setExpanded((x) => !x)} />
-          </Show>
         </div>
       </aside>
     </>

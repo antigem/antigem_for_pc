@@ -269,11 +269,15 @@ switch windows.
 AntiGem also runs as a normal web page, with no VS Code needed. You start it with one command in a terminal and open
 the link it prints. It is the same app with the same agents and chats, plus a layout for big screens:
 
-- **The chat list stays open on the left** of a wide window. ☰ folds it away.
-- **A Files / Changes panel on the right:**
-  - Browse the project and open files in a read-only viewer with line numbers.
-  - See the git changes with their diffs, then stage, unstage, discard and commit without a terminal.
-  - Drag the panel's edge to resize it.
+- **The chat list and a Files / Changes panel stay open beside the chat** on a wide window. ☰ folds the list away.
+  - Browse the project, see the git changes, then stage, unstage, discard and commit.
+- **An editor beside the chat:** files and diffs open in tabs (Monaco, VS Code's own editor). Edit and save with
+  Ctrl+S. A file that changed on disk since you opened it is never overwritten without asking, a tab with unsaved
+  changes asks before it closes, and unsaved text survives a page reload.
+- **A terminal:** real shells in tabs, at the bottom, at a side or floating over the page (Ctrl+` shows it). They keep
+  running when the page reloads or closes; closing a tab ends its shell.
+- **A layout like VS Code's:** drag the lines between parts to resize them, drag a part's header to move it to the
+  other side, or use the Layout button in the top bar. Sizes and places are remembered.
 - **It runs next to VS Code.** It has its own ports and settings, and both see the same chats.
 
 **What you need:** Node.js 20 or newer, and the agent CLIs you want to use (`agy`, `claude`, `codex`, `opencode`).
@@ -331,22 +335,6 @@ system).
 
 The Windows installer is new and has not been tested on a Windows PC yet. Windows on ARM runs the x64 build.
 
-### Android (Termux)
-
-On a phone, the [AntiGem app](https://github.com/antigem/antigem) is the full version. In [Termux](https://termux.dev)
-(64-bit ARM phones), the browser version runs as well:
-
-1. **Node.js and curl:** `pkg install nodejs curl`
-2. **Install AntiGem** (the same command as on Linux):
-   ```sh
-   curl -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
-   ```
-   The `antigem` command goes to Termux's own `bin` folder, which is always on the PATH.
-3. **Start it** with `antigem --open`. The page opens in the phone's browser.
-
-Only the agents that Termux itself can run work there: for example Codex (`pkg install codex`). The AntiGem app sets
-up the others (Antigravity, Claude Code, OpenCode) itself. The Termux version has not been tested on a phone yet.
-
 ### Using it
 
 - **The link:** it looks like `http://127.0.0.1:1270/?token=…`.
@@ -374,17 +362,15 @@ up the others (Antigravity, Claude Code, OpenCode) itself. The Termux version ha
 
 **Where things are:**
 
-| | Linux / macOS (Termux: the command is in `$PREFIX/bin`) | Windows |
+| | Linux / macOS | Windows |
 |---|---|---|
 | Command | `~/.local/bin/antigem` | `%USERPROFILE%\.antigem-web\bin\antigem.cmd` |
 | Program | `~/.antigem-web/app` | `%USERPROFILE%\.antigem-web\app` |
 | Settings, key, logs | `~/.antigem-web/state` (log: `server.log`) | `%USERPROFILE%\.antigem-web\state` |
 
 **Differences from the VS Code version:**
-- There is no editor around it:
-  - File links in chats open in the side panel's viewer.
-  - *Run in terminal* shows the command to copy.
-  - Attached files are copied from your browser to the computer AntiGem runs on.
+- File links in chats open in the page's own editor, and *Run in terminal* runs in its Terminal panel.
+- Attached files are copied from your browser to the computer AntiGem runs on.
 - Desktop notifications come from the browser. Allow them once: *Settings → Notifications → Send a test notification*.
 - While AntiGem is also open in VS Code, VS Code runs the Teams members, so team messages are never answered twice.
   The browser version takes over when VS Code closes.
