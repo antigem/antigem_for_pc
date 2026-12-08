@@ -1,7 +1,7 @@
 #!/bin/sh
 # AntiGem in your browser (AntiGem web): install, or update to the newest version. Installs the `antigem` command.
 #
-#   curl -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
+#   curl --connect-timeout 2 -fsSL https://raw.githubusercontent.com/antigem/antigem_vscode_extension/master/install-web.sh | sh
 #
 # Then run `antigem` in a project folder and open the link it prints. Newer versions download by themselves and
 # start the next time it starts (antigem --auto-update off turns that off).
@@ -51,11 +51,11 @@ NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0
 
 # ---- download tool
 if command -v curl >/dev/null 2>&1; then
-  get() { curl -fsSL "$1"; }
-  download() { curl -fL --progress-bar -o "$2" "$1"; }
+  get() { curl --connect-timeout 2 -fsSL "$1"; }
+  download() { curl --connect-timeout 2 -fL --progress-bar -o "$2" "$1"; }
 elif command -v wget >/dev/null 2>&1; then
-  get() { wget -qO- "$1"; }
-  download() { wget -q --show-progress -O "$2" "$1"; }
+  get() { wget --connect-timeout=2 -qO- "$1"; }
+  download() { wget --connect-timeout=2 -q --show-progress -O "$2" "$1"; }
 else
   fail "curl or wget is needed."
 fi
@@ -131,8 +131,8 @@ case "${1:-}" in
   update)
     shift
     URL="https://raw.githubusercontent.com/$REPO/master/install-web.sh"
-    if command -v curl >/dev/null 2>&1; then exec sh -c 'curl -fsSL "$0" | sh -s -- "$@"' "$URL" "$@"
-    else exec sh -c 'wget -qO- "$0" | sh -s -- "$@"' "$URL" "$@"; fi
+    if command -v curl >/dev/null 2>&1; then exec sh -c 'curl --connect-timeout 2 -fsSL "$0" | sh -s -- "$@"' "$URL" "$@"
+    else exec sh -c 'wget --connect-timeout=2 -qO- "$0" | sh -s -- "$@"' "$URL" "$@"; fi
     ;;
   uninstall)
     rm -rf "$APP_HOME/app" "$APP_HOME/app.next" "$APP_HOME/update"
