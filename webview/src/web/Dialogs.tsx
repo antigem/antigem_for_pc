@@ -3,6 +3,7 @@
 // (web.req, src/web/tabs.ts); the first tab to answer wins, the others close theirs (web.cancel).
 import { createResource, createSignal, For, Match, Show, Switch } from 'solid-js';
 import { Dialog, Icon } from '../ui/primitives';
+import { FileIcon } from './icons/fileIcons';
 import { ide, sendWeb } from './state';
 import { chooseFiles } from './util';
 import type { IdeNode, WebRequest } from '@shared/web';
@@ -230,8 +231,8 @@ function FolderPicker(props: { start: string; onDone: (path: string | null) => v
         </Show>
         <For each={data.latest?.folders ?? []}>
           {(f) => (
-            <button class="wf-row dir" onClick={() => go(f.path)}>
-              <Icon name="folder" size={16} class="wf-icon" />
+            <button class="wf-row dir" onClick={() => go(f.path)} onDblClick={() => props.onDone(f.path)} title={`${f.path}\n(double-click: use this folder)`}>
+              <FileIcon name={f.name} dir class="wf-icon" />
               <span class="wf-name">{f.name}</span>
             </button>
           )}

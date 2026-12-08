@@ -1,7 +1,7 @@
 // The view's whole state: one Solid store fed by host messages (protocol.ts). Messages live in their own keyed store
 // and are merged with reconcile(), so a streaming patch only touches the fields that changed: one message re-renders,
 // the rest of the chat does not.
-import { batch, createSignal } from 'solid-js';
+import { batch, createEffect, createRoot, createSignal } from 'solid-js';
 import { createStore, produce, reconcile } from 'solid-js/store';
 import type {
   AgentKind,
@@ -31,7 +31,7 @@ import type {
   AttentionChatView,
   PetStoreView,
 } from '@shared/protocol';
-import { host } from '../host';
+import { host, isVsCode } from '../host';
 import { receivePackFiles, setPetPacks } from '../pets/pack/packs';
 import { patchUiPrefs, setThemeSurface, setUiPrefsSignal, uiPrefs } from '../theme';
 import { jarvisDraft, setJarvisDraft } from './jarvis';
@@ -437,9 +437,73 @@ function onHostMessage(msg: HostToView) {
   }
 }
 
+// ---- the browser version: the open chat comes back after a page reload (VS Code keeps its own view state)
+
+const OPEN_CHAT = 'antigem-web-open-chat';
+interface OpenChat {
+  id: string | null;
+  agent: AgentKind;
+}
+/** This tab's chat before the reload (sessionStorage: per tab), else the last chat opened in any tab (a new tab). */
+function savedOpenChat(): OpenChat | null {
+  if (isVsCode) return null;
+  try {
+    const raw = sessionStorage.getItem(OPEN_CHAT) ?? localStorage.getItem(OPEN_CHAT);
+    const v = raw ? (JSON.parse(raw) as OpenChat) : null;
+    return v && (v.id === null || typeof v.id === 'string') ? v : null;
+  } catch {
+    return null;
+  }
+}
+let restoredChatId: string | null = null;
+function rememberOpenChat() {
+  if (isVsCode) return;
+  createRoot(() =>
+    createEffect(() => {
+      const v: OpenChat = { id: state.chat.conversationId, agent: state.chat.agent };
+      if (!state.initialized) return;
+      try {
+        sessionStorage.setItem(OPEN_CHAT, JSON.stringify(v));
+        // a new chat with nothing in it yet is not worth opening in another tab
+        if (v.id) localStorage.setItem(OPEN_CHAT, JSON.stringify(v));
+      } catch {
+        /* private mode */
+      }
+    }),
+  );
+  // the chat it opened was deleted meanwhile: a new chat instead of an empty, failing one
+  createRoot(() =>
+    createEffect(() => {
+      const id = restoredChatId;
+      // (the list can come before the host shows the restored chat: wait for that too)
+      if (!id || !state.conversationsLoaded || !state.chat.conversationId) return;
+      // moved on, or it is there: nothing to do
+      if (state.chat.conversationId !== id || state.conversations.some((c) => c.id === id)) {
+        restoredChatId = null;
+        return;
+      }
+      // not listed (deleted, or its agent turned off): a moment for late lists, then a new chat unless it shows something
+      const gone = () => state.chat.conversationId === id && !state.conversations.some((c) => c.id === id) && (!!state.chat.error || !state.chat.order.length);
+      if (state.chat.error) {
+        restoredChatId = null;
+        newChat();
+      } else
+        setTimeout(() => {
+          if (restoredChatId !== id) return;
+          restoredChatId = null;
+          if (gone()) newChat();
+        }, 4000);
+    }),
+  );
+}
+
 export function startHost() {
   host.onMessage(onHostMessage);
-  host.send({ type: 'ready' });
+  // (the browser version: the chat this tab showed before a reload)
+  const open = savedOpenChat();
+  restoredChatId = open?.id ?? null;
+  host.send(open?.id ? { type: 'ready', conversationId: open.id, agent: open.agent } : { type: 'ready' });
+  rememberOpenChat();
   // the browser version's socket came back: the new view on the server shows the open chat again
   host.onReconnect(() => host.send({ type: 'ready', conversationId: state.chat.conversationId, agent: state.chat.agent }));
 }
