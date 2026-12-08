@@ -1,5 +1,5 @@
 // antigem-web updates itself: an installed copy (~/.antigem-web/app) looks for a newer GitHub release now and then,
-// downloads its package for this computer in the background, checks it against the release's SHA-256 and unpacks it
+// downloads its package for this computer in the background (each time it starts, then every 6 hours), checks it against the release's SHA-256 and unpacks it
 // to ~/.antigem-web/app.next. The running program is never replaced (that would stop running chats): the antigem
 // command switches to app.next the next time it starts (install-web.sh / install-web.ps1 write that command), or when
 // the page's "Restart now" ends this program with RESTART_CODE (the command then switches and starts it again).
@@ -86,7 +86,8 @@ export class Updater {
     } catch {
       /* none */
     }
-    const t = setTimeout(() => void this.check(), 20_000);
+    // every start looks right away (a few seconds in: the page and the bridge come first), then every 6 hours
+    const t = setTimeout(() => void this.check(true), 4_000);
     const every = setInterval(() => void this.check(), EVERY);
     t.unref();
     every.unref();
@@ -98,7 +99,7 @@ export class Updater {
     this.timers = [];
   }
 
-  /** Looks for a newer release (at most every 6 hours) and downloads it. */
+  /** Looks for a newer release (at most every 6 hours unless [force]: each start) and downloads it. */
   async check(force = false): Promise<void> {
     if (this.busy) return;
     const last = this.o.kv.get<number>('web.update.checkedAt') ?? 0;

@@ -343,13 +343,18 @@ The Windows installer is new and has not been tested on a Windows PC yet. Window
 - **The link:** it looks like `http://127.0.0.1:1270/?token=…`.
   - The key in it keeps other websites from reaching your agents. The browser remembers it after the first visit.
   - `antigem --key` prints the link again.
-- **Stop it** with Ctrl+C in its terminal. Its bridge and agents stop with it.
-- **In the background** (Linux / macOS): `antigem --bg` (or `--background`, with any other options) prints the link and
-  gives the terminal back; closing the terminal keeps AntiGem running.
+- **`agm`** is the same command, shorter to type (`agm`, `agm --stop`, …).
+- **It runs in the background** (Linux / macOS): `antigem` prints the link, opens it in your browser, copies it to the
+  clipboard (paste it if no page opened) and gives the terminal back; closing the terminal keeps AntiGem running.
+  Typing `antigem` again while it runs only prints the same link. `--no-open` leaves the browser alone.
   - `antigem --ps` lists the ones running in the background (port, folder, link).
-  - `antigem --stop` stops it, like Ctrl+C would. With several running: `antigem --stop <port>` or `antigem --stop all`.
-- **Updates come by themselves.** It looks for a newer version every few hours and downloads it in the background. The
-  new version starts the next time you start `antigem`, or right away with **Restart now** on the notice in the page.
+  - `antigem --stop` stops it. With several running: `antigem --stop <port>` or `antigem --stop all`.
+  - `antigem --fg` (or `--foreground`) runs it in the terminal instead; Ctrl+C stops it. On Windows it always runs in
+    its terminal window.
+  - (`--bg` from older versions still works: it is the default now.)
+- **Updates come by themselves.** Each time it starts (and every few hours after that) it looks for a newer version and
+  downloads it in the background. The page then offers **Restart now** (everything running in AntiGem stops: chats,
+  agents, terminals; the page reloads by itself), or the new version starts the next time you start `antigem`.
   Other ways:
   - `antigem --update` (or `antigem update`) updates right away when there is a newer version.
   - `antigem --auto-update off` stops the automatic downloads.
@@ -360,7 +365,7 @@ The Windows installer is new and has not been tested on a Windows PC yet. Window
   |---|---|
   | `antigem <folder>` | Start in that project folder (default: the current folder) |
   | `--port <n>` | The page's port (default `1270`) |
-  | `--open` | Open the page in your browser |
+  | `--no-open` | Don't open the page in your browser (it opens by itself when the computer has a screen) |
   | `--host 0.0.0.0` | Let other devices on your network open it (they need the link with its key) |
   | `--bridge-port <n>`, `--mcp-port <n>`, `--preview-port <n>` | Other ports (defaults `1274` (its hub uses the next one), `1276`, `1277`) |
   | `--new-key` | Make a new key (old links stop working) |

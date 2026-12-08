@@ -1,6 +1,7 @@
 // antigem-web: AntiGem in a browser tab, without VS Code. One program runs the same host code as the VS Code extension
 // (bridge, the four agents, MCP servers, Teams, Jarvis, plugins) and serves the UI and its socket on one port.
-//   antigem [folder] [--port 1270] [--host 127.0.0.1] [--open]   (the installed command; from the repository: node dist/web-server.js)
+//   antigem [folder] [--port 1270] [--host 127.0.0.1] [--open]   (the installed command, also `agm`; it runs this in the
+//   background unless --fg; from the repository: node dist/web-server.js, always in the foreground)
 // Ports differ from VS Code's (1244-1247) so both run side by side. The page needs the key printed at start (a cookie
 // keeps it after that): any other website could otherwise talk to the socket on 127.0.0.1 and drive the agents.
 import fs from 'node:fs';
@@ -8,7 +9,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { AppHost } from '../core/host';
@@ -41,7 +42,7 @@ import { attachChats, forwardToLeader, type TeamChats } from '../core/teams/chat
 import type { KeyValueStore } from '../core/types';
 import type { WebHostToView, WebViewToHost } from '../../shared/web';
 import { WebTabs } from './tabs';
-import { webPlatform, tildify } from './platform';
+import { saveUploadsIn, webPlatform, tildify } from './platform';
 import { runIdeOp } from './ide';
 import { proxyTerminal } from './terminal';
 import { CommitGenerator } from './commitGen';
@@ -51,12 +52,13 @@ import { RESTART_CODE, Updater } from './update';
 
 const HELP = `AntiGem in your browser
 
-Usage: antigem [folder] [options]
+Usage: antigem [folder] [options]      (agm is the same command)
 
   folder               the project to start in (default: the current folder)
   --port <n>           the page's port (default 1270)
   --host <address>     listen on this address (default 127.0.0.1; 0.0.0.0 = other devices too)
-  --open               open the page in the browser
+  --no-open            do not open the page in the browser (it opens by itself when this computer has a screen)
+  --open               open it even when no screen is found
   --bridge-port <n>    the bridge's port (default 1274; its Antigravity hub uses the next one)
   --mcp-port <n>       the built-in MCP servers' port (default 1276)
   --preview-port <n>   chat previews (Interactive Apps, videos) (default 1277)
@@ -68,15 +70,18 @@ Usage: antigem [folder] [options]
   --version            print the version
   -h, --help           this help
 
-Other commands (installed version, Linux / macOS for the background ones):
-  antigem --bg [folder] [options]   run in the background (closing the terminal keeps it running)
+Running it (installed version):
+  antigem [folder] [options]        starts in the background (closing the terminal keeps it running) and prints
+                                    its link; already running there: prints that one's link (Linux / macOS)
+  antigem --fg [folder] [options]   in this terminal instead (also --foreground; Ctrl+C stops it)
   antigem --ps                      list the ones running in the background
   antigem --stop [port|all]         stop one running in the background
   antigem --update                  update now, if there is a newer version (also: antigem update)
   antigem uninstall
 `;
 
-const argv = process.argv.slice(2);
+// --port=1280 is read as --port 1280
+const argv = process.argv.slice(2).flatMap((a) => (/^--[a-z-]+=/.test(a) ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a]));
 const flag = (name: string) => argv.includes(name);
 const opt = (name: string): string | undefined => {
   const i = argv.indexOf(name);
@@ -109,10 +114,28 @@ if (flag('--version')) {
 }
 
 const valued = new Set(['--port', '--host', '--bridge-port', '--mcp-port', '--preview-port', '--auto-update']);
+/** Options without a value (--fg / --bg come from the antigem command; run directly, this always runs in the foreground). */
+const switches = new Set(['-h', '--help', '--version', '--open', '--no-open', '--key', '--new-key', '--verbose', '--no-update', '--fg', '--foreground', '--bg', '--background']);
+{
+  const unknown = argv.filter((a, i) => a.startsWith('-') && !valued.has(a) && !switches.has(a) && !valued.has(argv[i - 1] ?? ''));
+  if (unknown.length) {
+    console.error(`antigem: unknown option ${unknown.join(', ')}\n(antigem --help lists them)`);
+    process.exit(2);
+  }
+  const missing = argv.findIndex((a, i) => valued.has(a) && (argv[i + 1] === undefined || argv[i + 1].startsWith('--')));
+  if (missing >= 0) {
+    console.error(`antigem: ${argv[missing]} needs a value\n(antigem --help lists them)`);
+    process.exit(2);
+  }
+}
 const positional = argv.filter((a, i) => !a.startsWith('-') && !valued.has(argv[i - 1] ?? ''));
 const workspace = path.resolve(positional[0] ?? process.cwd());
+if (positional.length > 1) {
+  console.error(`antigem: one folder at most (got ${positional.map((p) => `"${p}"`).join(', ')})\n(antigem --help lists the options)`);
+  process.exit(2);
+}
 if (!fs.existsSync(workspace) || !fs.statSync(workspace).isDirectory()) {
-  console.error(`Not a folder: ${workspace}`);
+  console.error(`antigem: no such folder: ${workspace}\n(antigem --help lists the options)`);
   process.exit(2);
 }
 
@@ -248,6 +271,13 @@ host = new AppHost(
   kv,
 );
 const app = host;
+
+// the theme: Discord for everyone, once (2026-12-08); whatever they pick after that stays. Only this program's own
+// settings (VS Code keeps its own).
+if (kv.get<number>('web.themeDefault') !== 1) {
+  app.patchUiPrefs({ theme: 'dark', darkTheme: 'discord' });
+  kv.set('web.themeDefault', 1);
+}
 // Settings → Git commit generator (browser version only): the Changes tab's ✨ button, with the Copilot CLI
 let commitGenChanged = () => {};
 const commitGen = new CommitGenerator(kv, log, () => commitGenChanged());
@@ -451,6 +481,8 @@ const server = http.createServer((req, res) => {
     res.writeHead(400).end();
     return;
   }
+  // the browser asks for /favicon.ico before the page names its icon
+  if (rel === '/favicon.ico') rel = '/web-assets/icon.png';
   const base = rel.startsWith('/web-assets/') ? assetsDir : webDir;
   const file = path.resolve(base, '.' + (rel === '/' ? '/index.html' : base === assetsDir ? rel.slice('/web-assets'.length) : rel));
   if (!file.startsWith(base + path.sep)) {
@@ -523,12 +555,16 @@ wss.on('connection', (ws: WebSocket) => {
       const m = msg as WebViewToHost;
       if (m.type === 'web.ide') {
         // the Git commit generator answers its own two (it has the settings and the Copilot CLI); the bridge the rest
+        const op = m.op;
         const job =
-          m.op.op === 'commitGenEnabled'
+          op.op === 'commitGenEnabled'
             ? Promise.resolve(commitGen.enabled())
-            : m.op.op === 'commitMessage'
-              ? commitGen.generate(m.op.project)
-              : runIdeOp(bridge, m.op);
+            : op.op === 'commitMessage'
+              ? commitGen.generate(op.project)
+              : op.op === 'upload'
+                ? // files dropped on the chat: saved like picked ones, answered as attachments
+                  Promise.resolve().then(() => app.attachmentsForPaths(saveUploadsIn(path.join(stateDir, 'uploads'), op.files)))
+                : runIdeOp(bridge, op);
         job.then(
           (result) => send({ type: 'web.ide.res', id: m.id, ok: true, data: result } satisfies WebHostToView),
           (e) => send({ type: 'web.ide.res', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies WebHostToView),
@@ -556,16 +592,22 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 });
 
 server.listen(PORT, HOST, () => {
+  // a fresh start (not "Restart now": that page comes back by itself, and the clipboard stays the person's): the
+  // page opens in the browser (--no-open: not), and the link goes to the clipboard in case no page opened
+  const fresh = !process.env.ANTIGEM_WEB_RESTARTED;
+  const autoOpen = fresh && !flag('--no-open') && !process.env.ANTIGEM_WEB_NO_OPEN && hasScreen();
+  const copied = fresh && copyToClipboard(link());
   console.log(`\n  AntiGem ${version ? `${version} ` : ''}is running\n`);
   console.log(`  Open:     ${clickable(link(), process.stdout)}`);
   console.log(`  Project:  ${tildify(workspace)}`);
   console.log(`  Logs:     ${tildify(logFile)}`);
+  if (copied) console.log(`\n  The link is copied: ${autoOpen ? 'if no page opened, paste' : 'paste'} it in your browser.`);
   if (!localOnly) console.log(`\n  ! Listening on ${HOST}: other devices on your network can open it with the key.`);
   console.log(`\n  Press Ctrl+C to stop.\n`);
   log(`[web] serving on ${HOST}:${PORT}, workspace ${workspace}, bridge ${BRIDGE_PORT}/${HUB_PORT}, mcp ${MCP_PORT}`);
   // start the bridge now (the first chat opens faster)
   bridge.ensureRunning().catch((e) => log(`[bridge] ${e instanceof Error ? e.message : String(e)}`));
-  if (flag('--open')) openBrowser(link());
+  if (flag('--open') || autoOpen) openBrowser(link());
   if (updater) updater.start();
   else if (installed) log('[update] off (--no-update, ANTIGEM_WEB_NO_UPDATE or --auto-update off)');
 });
@@ -584,6 +626,43 @@ const updater =
         },
       })
     : null;
+
+/**
+ * [text] on this computer's clipboard, when it has one (macOS pbcopy, Windows clip, Linux wl-copy / xclip / xsel on a
+ * screen); true when a copier took it. Quick: the Linux copiers keep the text from a process of their own.
+ */
+function copyToClipboard(text: string): boolean {
+  const tries: [string, string[]][] =
+    process.platform === 'darwin'
+      ? [['pbcopy', []]]
+      : process.platform === 'win32'
+        ? [['clip', []]]
+        : [
+            ...(process.env.WAYLAND_DISPLAY ? [['wl-copy', []] as [string, string[]]] : []),
+            ...(process.env.DISPLAY
+              ? [
+                  ['xclip', ['-selection', 'clipboard']] as [string, string[]],
+                  ['xsel', ['--clipboard', '--input']] as [string, string[]],
+                ]
+              : []),
+          ];
+  for (const [cmd, args] of tries) {
+    try {
+      // no pipes back: a copier that stays to serve the clipboard must not keep this waiting
+      const r = spawnSync(cmd, args, { input: text, stdio: ['pipe', 'ignore', 'ignore'], timeout: 3000, windowsHide: true });
+      if (!r.error && r.status === 0) return true;
+    } catch {
+      /* not here: the next one */
+    }
+  }
+  return false;
+}
+
+/** A browser can show up here: macOS / Windows, or Linux with a display (not a plain SSH session). */
+function hasScreen(): boolean {
+  if (process.platform === 'darwin' || process.platform === 'win32') return true;
+  return !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+}
 
 function openBrowser(url: string) {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';

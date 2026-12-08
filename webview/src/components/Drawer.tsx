@@ -1,7 +1,7 @@
 // ui/drawer/ChatHistoryDrawer.kt: wordmark + round header buttons (search, group by workspace, archive), the agent
 // filter chips, the newest-first chat list (sub-agent chats nested as a tree, optional grouping by workspace with
 // "Show N more"), each row with its agent-tinted icon, running dot, relative time and ⋮ menu.
-import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch, type JSX } from 'solid-js';
 import type { AgentKind, Conversation } from '@shared/model';
 import { conversationAction, enabledAgents, openConversation, pinnedIds, send, setPinned, setUi, showToast, state } from '../state/store';
 import { openSettings, setThemePanelOpen, themePanelOpen } from '../state/settings';
@@ -104,7 +104,11 @@ export function chatMenuItems(c: Conversation, sub = false): MenuItem[] {
   ];
 }
 
-export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: () => void }) {
+/**
+ * [embedded] (browser version only): the list inside the side panel's Chats tab, as a plain part of it (no scrim, no
+ * second search dialog). [headerExtra] (browser version only): more buttons at the end of the header.
+ */
+export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: () => void; embedded?: boolean; headerExtra?: JSX.Element }) {
   const [searchOpen, setSearchOpen] = createSignal(false);
   const [query, setQuery] = createSignal('');
   const [expandedParents, setExpandedParents] = createSignal<Set<string>>(new Set());
@@ -280,8 +284,10 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
 
   return (
     <>
-      <div class="drawer-scrim" classList={{ shown: props.open }} onClick={props.onClose} />
-      <aside class="drawer" classList={{ open: props.open }} aria-hidden={!props.open}>
+      <Show when={!props.embedded}>
+        <div class="drawer-scrim" classList={{ shown: props.open }} onClick={props.onClose} />
+      </Show>
+      <aside class="drawer" classList={{ open: props.open, embedded: !!props.embedded }} aria-hidden={!props.open}>
         <div class="drawer-inner">
           <div class="drawer-header">
             <span class="wordmark">AntiGem</span>
@@ -315,6 +321,7 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
               active={stopped()}
               onClick={() => send(stopped() ? { type: 'retryConnections' } : { type: 'powerOff' })}
             />
+            {props.headerExtra}
           </div>
 
           <Collapse when={searchOpen() || !!query()}>
@@ -531,7 +538,9 @@ export function Drawer(props: { open: boolean; onClose: () => void; onNotes?: ()
           </div>
         </div>
       </aside>
-      <SearchChatsDialog onPick={props.onClose} />
+      <Show when={!props.embedded}>
+        <SearchChatsDialog onPick={props.onClose} />
+      </Show>
 
       <Dialog
         open={!!toDelete()}

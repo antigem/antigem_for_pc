@@ -1383,8 +1383,9 @@ export class AppHost {
         if (this.pets) v.port.post({ type: 'petPacks', packs: this.pets.packs.packs() });
         v.port.post(this.voice.message(true));
         // a reloaded webview (hidden editor tab shown again) gets back what it showed
-        const target = v.conversationId ?? v.port.initialConversationId ?? null;
-        if (target) this.show(v, target, v.conversationId ? v.agent : (this.agentOf(target) ?? v.agent));
+        // (a browser tab that reconnected names the chat it shows)
+        const target = v.conversationId ?? msg.conversationId ?? v.port.initialConversationId ?? null;
+        if (target) this.show(v, target, v.conversationId ? v.agent : (this.agentOf(target) ?? (msg.agent && this.isEnabled(msg.agent) ? msg.agent : v.agent)));
         else this.show(v, null, v.agent);
         return;
       }

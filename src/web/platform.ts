@@ -27,21 +27,23 @@ export interface WebPlatformDeps {
   log: (line: string) => void;
 }
 
+/** Files picked or dropped in the browser: written under [uploadsDir] (each time its own folder, names kept). */
+export function saveUploadsIn(uploadsDir: string, files: WebUpload[] | null): string[] {
+  if (!files?.length) return [];
+  const dir = path.join(uploadsDir, randomUUID().slice(0, 8));
+  fs.mkdirSync(dir, { recursive: true });
+  return files.map((f) => {
+    const name = path.basename(f.name || 'file').replace(/[\0/\\]/g, '_') || 'file';
+    const out = path.join(dir, name);
+    fs.writeFileSync(out, Buffer.from(f.base64, 'base64'));
+    return out;
+  });
+}
+
 export function webPlatform(d: WebPlatformDeps): Platform {
   const { tabs, bridge, log } = d;
 
-  /** Files picked in the browser: written under uploadsDir (each pick its own folder, names kept). */
-  const saveUploads = (files: WebUpload[] | null): string[] => {
-    if (!files?.length) return [];
-    const dir = path.join(d.uploadsDir, randomUUID().slice(0, 8));
-    fs.mkdirSync(dir, { recursive: true });
-    return files.map((f) => {
-      const name = path.basename(f.name || 'file').replace(/[\0/\\]/g, '_') || 'file';
-      const out = path.join(dir, name);
-      fs.writeFileSync(out, Buffer.from(f.base64, 'base64'));
-      return out;
-    });
-  };
+  const saveUploads = (files: WebUpload[] | null): string[] => saveUploadsIn(d.uploadsDir, files);
 
   const download = (name: string, data: Buffer, mime?: string) => {
     if (data.length > DOWNLOAD_MAX) {

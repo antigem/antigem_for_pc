@@ -85,13 +85,14 @@ export function chooseFiles(multiple: boolean, accept?: string): Promise<WebUplo
         showToast(`${big.name} is larger than 100 MB`, 'error');
         return finish(null);
       }
-      Promise.all(files.map(readFile)).then(finish, () => finish(null));
+      Promise.all(files.map(readUpload)).then(finish, () => finish(null));
     });
     input.click();
   });
 }
 
-function readFile(f: File): Promise<WebUpload> {
+/** A file of this computer, read for sending to the server. */
+export function readUpload(f: File): Promise<WebUpload> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve({ name: f.name, base64: String(r.result).replace(/^data:[^,]*,/, '') });

@@ -10,6 +10,8 @@ import { batch, createSignal } from 'solid-js';
 import { createStore, produce } from 'solid-js/store';
 import type * as Monaco from 'monaco-esm/editor/editor.api.js';
 import { ide, setEditorHidden, setEditorTabCount } from '../state';
+import { showToast } from '../../state/store';
+import { previewTabs } from './prefs';
 import type { IdeFile, IdeSaveResult, IdeStat } from '@shared/web';
 
 type MonacoModule = typeof import('./monaco');
@@ -27,6 +29,8 @@ export interface DiffRef {
   file: string;
   staged: boolean;
   untracked?: boolean;
+  /** A commit's change to the file (its parent ↔ it; [project] is the repository's top folder). */
+  commit?: string;
 }
 
 export type TabKind = 'file' | 'diff' | 'text' | 'compare';
@@ -62,6 +66,8 @@ export interface Tab {
   reveal?: number;
   /** text tabs: the language the host named. */
   language?: string | null;
+  /** A Markdown file shown rendered (the tab bar's Preview button); its text stays editable underneath. */
+  mdPreview?: boolean;
 }
 
 interface FileState {
@@ -75,6 +81,8 @@ interface FileState {
 
 const [s, set] = createStore<{ tabs: Tab[]; active: string | null }>({ tabs: [], active: null });
 export const editor = s;
+/** Counts saves (the explorer looks at git again after one). */
+export const [savedTick, setSavedTick] = createSignal(0);
 
 /** Monaco's text of each file / text tab (by key), and the two sides of diff and compare tabs. */
 const models = new Map<string, Monaco.editor.ITextModel>();
@@ -90,7 +98,7 @@ const savingPaths = new Set<string>();
 let restoredDirty: Record<string, { content: string; baseHash?: string }> = {};
 
 export const fileKey = (path: string) => `file:${path}`;
-export const diffKey = (d: DiffRef) => `diff:${d.untracked ? 'n' : d.staged ? 's' : 'u'}:${joinPath(d.project, d.file)}`;
+export const diffKey = (d: DiffRef) => `diff:${d.commit ? `c${d.commit}` : d.untracked ? 'n' : d.staged ? 's' : 'u'}:${joinPath(d.project, d.file)}`;
 const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
 
 export function joinPath(dir: string, file: string) {
@@ -164,6 +172,8 @@ const blank = (key: string, kind: TabKind, title: string, path: string, preview:
 
 /** Opens a file of the server's computer (or shows its tab), optionally at [line]..[endLine]. */
 export function openFile(path: string, o: { line?: number; endLine?: number; preview?: boolean } = {}) {
+  // preview tabs turned off (the editor's ⋯ menu): every file keeps its tab
+  if (!previewTabs()) o = { ...o, preview: false };
   const key = fileKey(path);
   const existing = tabOf(key);
   if (existing) {
@@ -175,6 +185,7 @@ export function openFile(path: string, o: { line?: number; endLine?: number; pre
 
 /** A file's changes in git, both versions side by side (or inline). */
 export function openDiff(d: DiffRef, o: { preview?: boolean } = {}) {
+  if (!previewTabs()) o = { ...o, preview: false };
   const key = diffKey(d);
   const existing = tabOf(key);
   if (existing) {
@@ -184,6 +195,7 @@ export function openDiff(d: DiffRef, o: { preview?: boolean } = {}) {
   } else {
     const t = blank(key, 'diff', baseName(d.file), joinPath(d.project, d.file), !!o.preview);
     t.diff = d;
+    if (d.commit) t.title = `${baseName(d.file)} (${d.commit.slice(0, 7)})`;
     insert(t);
   }
   activate(key);
@@ -212,6 +224,72 @@ export function openCompare(path: string) {
     insert(t);
   }
   activate(key);
+}
+
+/** Text dropped on the editor from another app, shown at most (larger: not opened). */
+const LOCAL_TEXT_MAX = 5 * 1024 * 1024;
+
+/**
+ * A file from another app dropped on the editor: a picture, or text in a read-only tab (nothing is written anywhere;
+ * dropping it on Files copies it into the project).
+ */
+export async function openLocalFile(f: File) {
+  const isImage = f.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i.test(f.name);
+  if (isImage) {
+    const key = `local:${++seq}`;
+    const t = blank(key, 'text', f.name, '', false);
+    Object.assign(t, { state: 'image', size: f.size, mime: f.type || 'image' });
+    images.set(key, URL.createObjectURL(f));
+    insert(t);
+    activate(key);
+    return;
+  }
+  if (f.size > LOCAL_TEXT_MAX) {
+    showToast(`${f.name} is too large to show here (${(f.size / 1048576).toFixed(1)} MB)`, 'warning');
+    return;
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await f.arrayBuffer());
+  } catch {
+    showToast(`${f.name} cannot be read (a folder?)`, 'warning');
+    return;
+  }
+  if (bytes.subarray(0, 8000).includes(0)) {
+    showToast(`${f.name} is not text: it cannot be shown here`, 'warning');
+    return;
+  }
+  openText(f.name, new TextDecoder().decode(bytes));
+}
+
+/** A diff tab's file, opened in the diff tab's place (the diff closes). */
+export function replaceWithFile(key: string) {
+  const t = tabOf(key);
+  if (!t?.path) return;
+  const fk = fileKey(t.path);
+  if (tabOf(fk)) {
+    activate(fk);
+    void closeTabs([key], true);
+    return;
+  }
+  disposeTab(key);
+  const tab = blank(fk, 'file', baseName(t.path), t.path, false);
+  set(
+    produce((st) => {
+      const i = st.tabs.findIndex((x) => x.key === key);
+      if (i >= 0) st.tabs[i] = tab;
+    }),
+  );
+  mru = mru.map((k) => (k === key ? fk : k));
+  set('active', null);
+  activate(fk);
+}
+
+/** Markdown tabs: rendered, or the text. */
+export function toggleMdPreview(key: string) {
+  const t = tabOf(key);
+  if (t) patch(key, { mdPreview: !t.mdPreview });
+  persistSoon();
 }
 
 /** Keeps a preview tab open (double click, or an edit). */
@@ -317,7 +395,7 @@ function applyText(model: Monaco.editor.ITextModel, text: string) {
 
 const staleDiffs = new Set<string>();
 
-async function gitText(d: DiffRef, ref: 'HEAD' | 'INDEX'): Promise<string | null> {
+async function gitText(d: DiffRef, ref: string): Promise<string | null> {
   const r = await ide<{ text: string | null }>({ op: 'gitShow', project: d.project, file: d.file, ref });
   return r.text;
 }
@@ -342,7 +420,11 @@ async function loadDiff(key: string, again: boolean) {
         return '';
       }
     };
-    if (d.untracked) {
+    if (d.commit) {
+      // a commit never changes: its parent's text and its own (nothing on a side: added / deleted there)
+      original = (await gitText(d, `${d.commit}^`)) ?? '';
+      modified = (await gitText(d, d.commit)) ?? '';
+    } else if (d.untracked) {
       original = '';
       modified = await working();
     } else if (d.staged) {
@@ -457,6 +539,7 @@ export async function saveTab(key: string, o: { force?: boolean } = {}): Promise
     const ck = `compare:${t.path}`;
     if (tabOf(ck)) patch(ck, { dirty });
     persistSoon();
+    setSavedTick((n) => n + 1);
     return true;
   } catch (e) {
     patch(t.key, { saveError: e instanceof Error ? e.message : String(e) });
@@ -610,6 +693,8 @@ function disposeTab(key: string) {
   }
   diffModels.delete(key);
   models.delete(key);
+  const img = images.get(key);
+  if (img?.startsWith('blob:')) URL.revokeObjectURL(img);
   images.delete(key);
   viewStates.delete(key);
   if (t?.kind === 'file') files.delete(t.path);
@@ -627,7 +712,7 @@ let checking = false;
  */
 export async function checkDisk() {
   if (checking) return;
-  const open = s.tabs.filter((t) => (t.kind === 'file' && (t.state === 'ready' || t.state === 'image')) || (t.kind === 'diff' && t.state === 'ready'));
+  const open = s.tabs.filter((t) => (t.kind === 'file' && (t.state === 'ready' || t.state === 'image')) || (t.kind === 'diff' && t.state === 'ready' && !t.diff?.commit));
   if (!open.length) return;
   checking = true;
   try {
@@ -635,7 +720,7 @@ export async function checkDisk() {
     const stats = await ide<IdeStat[]>({ op: 'stat', paths });
     for (const stt of stats) {
       // diff tabs of a changed file: read again when in front, else when shown next
-      const diffs = s.tabs.filter((t) => t.kind === 'diff' && t.path === stt.path);
+      const diffs = s.tabs.filter((t) => t.kind === 'diff' && t.path === stt.path && !t.diff?.commit);
       const st = files.get(stt.path);
       const t = tabOf(fileKey(stt.path));
       if (!st || !t) {
@@ -701,7 +786,7 @@ function markDiffs(keys: string[], stt: IdeStat) {
 /** git changed (a commit, stage, a reply finished): diff tabs read again (the one in front now). */
 export function refreshDiffs() {
   for (const t of s.tabs) {
-    if (t.kind !== 'diff' || t.state !== 'ready') continue;
+    if (t.kind !== 'diff' || t.state !== 'ready' || t.diff?.commit) continue;
     if (s.active === t.key) void loadDiff(t.key, true);
     else staleDiffs.add(t.key);
   }
@@ -733,6 +818,7 @@ interface SavedTab {
   title: string;
   preview: boolean;
   diff?: DiffRef;
+  md?: boolean;
 }
 
 function persistSoon() {
@@ -743,7 +829,7 @@ function persistSoon() {
 function persist() {
   const tabs: SavedTab[] = s.tabs
     .filter((t) => t.kind === 'file' || t.kind === 'diff')
-    .map((t) => ({ key: t.key, kind: t.kind as 'file' | 'diff', path: t.path, title: t.title, preview: t.preview, diff: t.diff ? { ...t.diff } : undefined }));
+    .map((t) => ({ key: t.key, kind: t.kind as 'file' | 'diff', path: t.path, title: t.title, preview: t.preview, diff: t.diff ? { ...t.diff } : undefined, md: t.mdPreview || undefined }));
   const dirty: Record<string, { content: string; baseHash?: string }> = {};
   let used = 0;
   unkept = false;
@@ -785,6 +871,7 @@ export function restoreTabs() {
     tabs.map((t) => {
       const tab = blank(t.key, t.kind, t.title || baseName(t.path), t.path, !!t.preview);
       if (t.diff) tab.diff = t.diff;
+      if (t.md) tab.mdPreview = true;
       if (t.kind === 'file' && restoredDirty[t.path]) tab.dirty = true;
       return tab;
     }),

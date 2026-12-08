@@ -3,8 +3,10 @@
 // Right click (on a row, or the empty space for the project folder): new file / folder, rename, duplicate, delete (to
 // the Trash; if that fails, it asks to delete for good), copy the path, add to the chat. A name is typed in place, as
 // in VS Code. F2 renames, Delete (Cmd+Backspace on a Mac) deletes the focused row. The server does these (src/web/ide.ts)
-// and never overwrites an existing name.
-import { createEffect, createSignal, For, on, onMount, Show } from 'solid-js';
+// and never overwrites an existing name. Icons as VS Code's Material Icon Theme; files git sees as changed are tinted
+// with their letter (M, U, A, D) and their folders get a dot. Rows can be dragged into the chat (a chip), the editor
+// (opens) or onto a folder (moves there); files from other apps dropped here are written into that folder (drops.tsx).
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { Dialog, DropdownMenu, Icon, type MenuItem } from '../ui/primitives';
 import { showToast } from '../state/store';
@@ -12,7 +14,13 @@ import { addComposerAttachments, fileChip } from '../components/InputBar';
 import { ide } from './state';
 import { copyText } from './util';
 import { filesDeleted, filesMoved, openFile } from './editor/store';
+import { FileIcon } from './icons/fileIcons';
+import { Codicon } from './codicons';
+import { INTERNAL_DRAG, onFilesChanged } from './drops';
 import type { IdeNode } from '@shared/web';
+
+/** How git sees a path (Explorer passes it): the letter and its color class, or a folder with changes inside. */
+export type Decor = { letter: string; cls: string } | { inside: string } | null;
 
 interface DirState {
   entries?: IdeNode[];
@@ -37,7 +45,7 @@ const parentOf = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-export function FilesTree(props: { root: string; selected: string | null; refresh: number; onChanged?: () => void }) {
+export function FilesTree(props: { root: string; selected: string | null; refresh: number; onChanged?: () => void; decor?: (path: string, isDir: boolean) => Decor }) {
   const [dirs, setDirs] = createStore<Record<string, DirState>>({});
   const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set());
   const [menu, setMenu] = createSignal<{ x: number; y: number; node: IdeNode | null; dir: string } | null>(null);
@@ -93,6 +101,27 @@ export function FilesTree(props: { root: string; selected: string | null; refres
     if (dir === props.root || open().has(dir)) return;
     toggle(dir);
   };
+  /** Every folder closed (the explorer's "Collapse all"). */
+  const collapseAll = () => setOpen(new Set<string>());
+
+  // files written or moved by a drop: those folders again, opened
+  onMount(() =>
+    onCleanup(
+      onFilesChanged((dirsChanged, reveal) => {
+        for (const d of dirsChanged) if (d === props.root || open().has(d) || dirs[d]) void load(d);
+        for (const d of reveal ?? []) {
+          // the folder and the ones above it inside the project
+          const chain: string[] = [];
+          for (let p = d; p && p !== props.root && p.startsWith(props.root); p = parentOf(p)) {
+            chain.unshift(p);
+            if (parentOf(p) === p) break;
+          }
+          for (const c of chain) expand(c);
+        }
+        props.onChanged?.();
+      }),
+    ),
+  );
 
   // ---- actions
 
@@ -220,15 +249,63 @@ export function FilesTree(props: { root: string; selected: string | null; refres
     setMenu({ x: e.clientX, y: e.clientY, node, dir });
   };
 
+  let treeEl!: HTMLDivElement;
+  /** The arrows move between rows as in VS Code: ↑ ↓, → opens a folder (or goes into it), ← closes it (or goes up). */
+  const moveFocus = (from: HTMLElement, by: number) => {
+    const rows = Array.from(treeEl.querySelectorAll<HTMLElement>('button.wf-row'));
+    const i = rows.indexOf(from);
+    const next = rows[Math.max(0, Math.min(rows.length - 1, i + by))];
+    next?.focus();
+    next?.scrollIntoView({ block: 'nearest' });
+  };
   const onRowKey = (e: KeyboardEvent, n: IdeNode, dir: string) => {
+    const el = e.currentTarget as HTMLElement;
     if (e.key === 'F2') {
       e.preventDefault();
       setEditing({ mode: 'rename', node: n, dir });
     } else if (e.key === 'Delete' || (isMac && e.metaKey && e.key === 'Backspace')) {
       e.preventDefault();
       setDeleting({ node: n, dir });
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveFocus(el, e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'ArrowRight' && n.isDir) {
+      e.preventDefault();
+      if (!open().has(n.path)) toggle(n.path);
+      else moveFocus(el, 1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (n.isDir && open().has(n.path)) toggle(n.path);
+      else treeEl.querySelector<HTMLElement>(`button.wf-row[title="${CSS.escape(dir)}"]`)?.focus();
+    } else if (e.key === 'Enter' && !n.isDir) {
+      // Enter (and Shift+Enter) keeps the tab (a click only previews)
+      e.preventDefault();
+      openFile(n.path);
     }
   };
+
+  // the file in front is shown in the tree (its folders open, scrolled to), as VS Code's explorer does
+  createEffect(
+    on(
+      () => props.selected,
+      (sel) => {
+        const root = props.root.replace(/[\\/]+$/, '');
+        if (!sel || !root || !sel.startsWith(`${root}/`)) return;
+        const chain: string[] = [];
+        for (let p = parentOf(sel); p.length > root.length; p = parentOf(p)) chain.unshift(p);
+        for (const d of chain) expand(d);
+        // after the folders are listed
+        let tries = 0;
+        const reveal = () => {
+          const row = treeEl?.querySelector<HTMLElement>(`button.wf-row[title="${CSS.escape(sel)}"]`);
+          if (row) row.scrollIntoView({ block: 'nearest' });
+          else if (++tries < 10) setTimeout(reveal, 150);
+        };
+        setTimeout(reveal, 50);
+      },
+      { defer: true },
+    ),
+  );
 
   // ---- the tree
 
@@ -249,9 +326,9 @@ export function FilesTree(props: { root: string; selected: string | null; refres
       input.setSelectionRange(0, p.isDir || dot <= 0 ? p.initial.length : dot);
     });
     return (
-      <div class="wf-row wf-editing" style={{ 'padding-left': `${6 + p.depth * 14}px` }}>
+      <div class="wf-row wf-editing" style={{ 'padding-left': `${6 + p.depth * 14}px`, '--depth': p.depth }}>
         <span class="wf-chev" />
-        <Icon name={p.isDir ? 'folder' : 'description_o'} size={16} class="wf-icon" />
+        <FileIcon name={p.initial || (p.isDir ? 'folder' : 'file')} dir={p.isDir} class="wf-icon" />
         <input
           ref={input}
           class="wf-input"
@@ -273,6 +350,37 @@ export function FilesTree(props: { root: string; selected: string | null; refres
       </div>
     );
   };
+
+  // ---- git colors, dragging rows
+
+  const decorOf = (n: IdeNode) => props.decor?.(n.path, n.isDir) ?? null;
+  const decorCls = (n: IdeNode) => {
+    const d = decorOf(n);
+    return !d ? '' : 'letter' in d ? ` git ${d.cls}` : ` git-inside ${d.inside}`;
+  };
+  const DecorMark = (p: { n: IdeNode }) => {
+    const d = () => decorOf(p.n);
+    return (
+      <Show when={d()}>
+        {(x) => {
+          const v = x();
+          return 'letter' in v ? <span class="wf-git">{v.letter}</span> : <span class="wf-git-dot" />;
+        }}
+      </Show>
+    );
+  };
+  const dragStart = (e: DragEvent, n: IdeNode) => {
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    dt.effectAllowed = 'copyMove';
+    dt.setData(INTERNAL_DRAG, JSON.stringify({ path: n.path, isDir: n.isDir }));
+    dt.setData('text/plain', n.path);
+  };
+
+  // a folder with thousands of entries (node_modules, build output) shows them a few hundred at a time
+  const PAGE = 400;
+  const [shown, setShown] = createSignal<Record<string, number>>({});
+  const shownOf = (dir: string) => shown()[dir] ?? PAGE;
 
   const Level = (p: { dir: string; depth: number }) => (
     <>
@@ -301,7 +409,7 @@ export function FilesTree(props: { root: string; selected: string | null; refres
           Empty
         </div>
       </Show>
-      <For each={dirs[p.dir]?.entries ?? []}>
+      <For each={(dirs[p.dir]?.entries ?? []).slice(0, shownOf(p.dir))}>
         {(n) => {
           const isOpen = () => n.isDir && open().has(n.path);
           const renaming = () => {
@@ -315,11 +423,15 @@ export function FilesTree(props: { root: string; selected: string | null; refres
                 keyed
                 fallback={
                   <button
-                    class="wf-row"
+                    class={`wf-row${decorCls(n)}`}
                     classList={{ sel: props.selected === n.path, dir: n.isDir, menu: menu()?.node?.path === n.path }}
-                    style={{ 'padding-left': `${6 + p.depth * 14}px` }}
+                    style={{ 'padding-left': `${6 + p.depth * 14}px`, '--depth': p.depth }}
                     title={n.path}
-                    onClick={() => (n.isDir ? toggle(n.path) : openFile(n.path, { preview: true }))}
+                    data-drop-dir={n.isDir ? n.path : p.dir}
+                    draggable={true}
+                    onDragStart={(e) => dragStart(e, n)}
+                    // a click previews (the next click replaces the tab); Shift+click (or a double click) keeps it
+                    onClick={(e) => (n.isDir ? toggle(n.path) : openFile(n.path, { preview: !e.shiftKey }))}
                     onDblClick={() => !n.isDir && openFile(n.path)}
                     onContextMenu={(e) => openMenu(e, n, p.dir)}
                     onKeyDown={(e) => onRowKey(e, n, p.dir)}
@@ -329,8 +441,9 @@ export function FilesTree(props: { root: string; selected: string | null; refres
                         <Icon name="chevron_right" size={16} />
                       </Show>
                     </span>
-                    <Icon name={n.isDir ? (isOpen() ? 'folder_open' : 'folder') : 'description_o'} size={16} class="wf-icon" />
+                    <FileIcon name={n.name} dir={n.isDir} open={isOpen()} class="wf-icon" />
                     <span class="wf-name">{n.name}</span>
+                    <DecorMark n={n} />
                   </button>
                 }
               >
@@ -343,11 +456,33 @@ export function FilesTree(props: { root: string; selected: string | null; refres
           );
         }}
       </For>
+      <Show when={(dirs[p.dir]?.entries?.length ?? 0) > shownOf(p.dir)}>
+        <button class="wf-row wf-more" style={{ 'padding-left': `${26 + p.depth * 14}px`, '--depth': p.depth }} onClick={() => setShown((m) => ({ ...m, [p.dir]: shownOf(p.dir) + PAGE * 5 }))}>
+          Show more ({(dirs[p.dir]?.entries?.length ?? 0) - shownOf(p.dir)} not shown)
+        </button>
+      </Show>
     </>
   );
 
+  const rootName = () => props.root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || props.root;
   return (
-    <div class="wf" onContextMenu={(e) => props.root && openMenu(e, null, props.root)}>
+    <div class="wf" ref={treeEl} data-drop-dir={props.root || undefined} onContextMenu={(e) => props.root && openMenu(e, null, props.root)}>
+      <Show when={props.root}>
+        <div class="wf-head" title={props.root}>
+          <span class="wf-head-name">{rootName()}</span>
+          <span class="wf-head-actions">
+            <button class="icon-btn wf-head-btn" title="New file…" onClick={() => startNew(props.root, 'file')}>
+              <Codicon name="newFile" />
+            </button>
+            <button class="icon-btn wf-head-btn" title="New folder…" onClick={() => startNew(props.root, 'folder')}>
+              <Codicon name="newFolder" />
+            </button>
+            <button class="icon-btn wf-head-btn" title="Collapse all folders" onClick={collapseAll}>
+              <Codicon name="collapseAll" />
+            </button>
+          </span>
+        </div>
+      </Show>
       <Show when={props.root} fallback={<div class="wf-note">No project folder</div>}>
         <Level dir={props.root} depth={0} />
       </Show>

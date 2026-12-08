@@ -105,7 +105,8 @@ function Install-AntigemWeb {
     $cmd = @'
 @echo off
 setlocal
-rem AntiGem in your browser: antigem --help, antigem update, antigem uninstall
+rem AntiGem in your browser (also: agm): antigem --help, antigem update, antigem uninstall
+rem (Windows runs it in this window; --fg / --bg are accepted and change nothing here)
 if not defined ANTIGEM_WEB_HOME set "ANTIGEM_WEB_HOME=__HOME__"
 set "APP_HOME=%ANTIGEM_WEB_HOME%"
 if /i "%~1"=="update" (powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/__REPO__/master/install-web.ps1 | iex" & exit /b)
@@ -117,7 +118,8 @@ if not exist "%APP_HOME%\app\dist\web-server.js" (echo AntiGem web is not instal
 set "ANTIGEM_WEB_INSTALLED=1"
 node "%APP_HOME%\app\dist\web-server.js" %*
 rem 75 = "Restart now" in the page: switch to the downloaded version and start again
-if "%ERRORLEVEL%"=="75" goto start
+rem (the page comes back by itself: the browser is not opened again)
+if "%ERRORLEVEL%"=="75" (set "ANTIGEM_WEB_RESTARTED=1" & goto start)
 exit /b %ERRORLEVEL%
 
 :switch
@@ -131,6 +133,7 @@ echo AntiGem web was updated.
 exit /b 0
 
 :uninstall
+if exist "%~dp0agm.cmd" findstr /c:"antigem.cmd" "%~dp0agm.cmd" >nul 2>nul && del "%~dp0agm.cmd"
 if exist "%APP_HOME%\app" rmdir /s /q "%APP_HOME%\app"
 if exist "%APP_HOME%\app.next" rmdir /s /q "%APP_HOME%\app.next"
 echo AntiGem web removed. Its settings stay in %APP_HOME%\state (delete that folder to remove them too).
@@ -141,6 +144,13 @@ echo AntiGem web removed. Its settings stay in %APP_HOME%\state (delete that fol
     # written beside, then swapped in (a running copy of the command reads its file as it goes)
     [IO.File]::WriteAllText("$cmdFile.new", ($cmd -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
     Move-Item "$cmdFile.new" $cmdFile -Force
+    # agm: the same command, shorter to type (an agm.cmd that is something else is left alone)
+    $agmFile = Join-Path $BinDir 'agm.cmd'
+    $agmOk = $false
+    if (-not (Test-Path $agmFile) -or ((Get-Content $agmFile -Raw) -match 'antigem\.cmd')) {
+      [IO.File]::WriteAllText($agmFile, "@echo off`r`ncall `"%~dp0antigem.cmd`" %*`r`n", [Text.Encoding]::ASCII)
+      $agmOk = $true
+    }
 
     # ---- on the PATH (the user's own PATH; terminals opened from now on see it)
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -157,7 +167,7 @@ echo AntiGem web removed. Its settings stay in %APP_HOME%\state (delete that fol
 
     Write-Host ''
     Write-Host "AntiGem web $newVersion is installed." -ForegroundColor Green
-    Write-Host "  Command:   $cmdFile"
+    if ($agmOk) { Write-Host "  Command:   $cmdFile (or agm)" } else { Write-Host "  Command:   $cmdFile" }
     Write-Host "  Program:   $app"
     Write-Host "  Settings:  $(Join-Path $AppHome 'state')"
     Write-Host ''

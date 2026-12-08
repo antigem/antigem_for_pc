@@ -983,7 +983,11 @@ export interface PetStoreView {
 export type ConversationAction = 'delete' | 'fork' | 'rename' | 'archive' | 'unarchive' | 'copyId' | 'openInEditor';
 
 export type ViewToHost =
-  | { type: 'ready' }
+  /**
+   * The view is up. The browser version sends it again after its socket reconnects, with the chat it shows (the
+   * server's new view for that socket starts empty).
+   */
+  | { type: 'ready'; conversationId?: string | null; agent?: AgentKind }
   /** The pet's glance: approve / deny a waiting item, or pick a simple question's answer. */
   | { type: 'attentionAnswer'; agent: AgentKind; chatId: string; itemId: string; action: 'approve' | 'deny' | 'answer'; answer?: string }
   /** The pet's glance: stop a working chat (open or not). */

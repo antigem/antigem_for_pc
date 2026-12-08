@@ -5,6 +5,7 @@
 // "name:12" opens at line 12.
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { Icon } from '../ui/primitives';
+import { FileIcon } from './icons/fileIcons';
 import { ide } from './state';
 import { editor, openFile } from './editor/store';
 import type { IdeFileList } from '@shared/web';
@@ -256,7 +257,7 @@ function Finder(props: { root: string }) {
                   onPointerMove={() => setSel(i())}
                   onClick={() => choose(h)}
                 >
-                  <Icon name="description_o" size={15} class="qo-icon" />
+                  <FileIcon name={name} class="qo-icon" />
                   <span class="qo-name">
                     <Marked text={name} offset={slash + 1} marks={marks} />
                   </span>

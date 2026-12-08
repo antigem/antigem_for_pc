@@ -5,11 +5,15 @@
 import { batch, createEffect, createMemo, createRoot, createSignal, Index, lazy, on, onCleanup, onMount, Show } from 'solid-js';
 import { Dialog, DropdownMenu, Icon } from '../ui/primitives';
 import { chatWorkspaceUri, newChatProjectUri, openConversation, showToast, state } from '../state/store';
-import { FilesTree } from './Files';
+import { FilesTree, type Decor } from './Files';
+import { Drawer } from '../components/Drawer';
+import { WebDrops } from './drops';
+import { Codicon } from './codicons';
+import { MdViewer, openMdViewer } from './MdViewer';
 import { ChangesView } from './Changes';
 import { EditorArea } from './editor/EditorArea';
-import { openQuickOpen, QuickOpen, quickOpenKey } from './QuickOpen';
-import { activeFilePath, checkDisk, editor, editorStarted, openFile, openText, refreshDiffs, restoreTabs } from './editor/store';
+import { isMac, openQuickOpen, QuickOpen, quickOpenKey } from './QuickOpen';
+import { activeFilePath, checkDisk, editor, editorStarted, openFile, openText, refreshDiffs, restoreTabs, savedTick } from './editor/store';
 import { actionToast, ask, cancelAsk, WebDialogs, answer } from './Dialogs';
 import { PartDropPreview, startPartDrag } from './partDrag';
 import {
@@ -45,8 +49,8 @@ import {
   toggleTerminal,
   type Splitter,
 } from './state';
-import { chooseFiles, copyText, downloadBase64, shortPath, uriPath } from './util';
-import type { GitStatus, WebHostToView, WebRequest } from '@shared/web';
+import { chooseFiles, copyText, downloadBase64, uriPath } from './util';
+import type { GitFile, GitStatus, WebHostToView, WebRequest } from '@shared/web';
 import './web.css';
 
 const TerminalPanel = lazy(() => import('./terminal/TerminalPanel'));
@@ -79,13 +83,13 @@ export function WebTopButtons() {
       <button class="header-icon" title={`Go to file (${quickOpenKey})`} aria-label="Go to file" onClick={openQuickOpen}>
         <Icon name="search" size={18} />
       </button>
-      <button class="header-icon" classList={{ 'web-toggle-on': panelShown() }} title={panelShown() ? 'Hide files and changes' : 'Files and changes'} onClick={() => togglePanel()}>
+      <button class="header-icon" classList={{ 'web-toggle-on': panelShown() }} title={`${panelShown() ? 'Hide files and changes' : 'Files and changes'} (${isMac ? '⌘' : 'Ctrl+'}B)`} onClick={() => togglePanel()}>
         <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8" />
           <rect x="13.5" y="5.4" width="6.1" height="13.2" rx="1" fill="currentColor" opacity={panelShown() ? 0.9 : 0.25} />
         </svg>
       </button>
-      <button class="header-icon" classList={{ 'web-toggle-on': termOpen() }} title={termOpen() ? 'Hide the terminal (Ctrl+`)' : 'Terminal (Ctrl+`)'} onClick={() => toggleTerminal()}>
+      <button class="header-icon" classList={{ 'web-toggle-on': termOpen() }} title={`${termOpen() ? 'Hide the terminal' : 'Terminal'} (${isMac ? '⌘' : 'Ctrl+'}J)`} onClick={() => toggleTerminal()}>
         <Icon name="terminal_o" size={19} />
       </button>
       <button class="header-icon" ref={layoutBtn} classList={{ 'web-toggle-on': layoutOpen() }} title="Layout: show, hide and move the parts" onClick={() => setLayoutOpen((o) => !o)}>
@@ -95,6 +99,20 @@ export function WebTopButtons() {
         <LayoutMenu />
       </DropdownMenu>
     </>
+  );
+}
+
+/** In the chat list's header: put the list on the other side of its chat (also in the Layout menu, or drag the header). */
+export function WebChatsSide() {
+  return (
+    <button
+      class="header-round web-chats-side"
+      title={chatsSide() === 'left' ? 'Move the chat list to the right of the chat' : 'Move the chat list to the left of the chat'}
+      aria-label="Move the chat list to the other side of the chat"
+      onClick={() => batch(() => (setChatsSide(chatsSide() === 'left' ? 'right' : 'left'), setDockCollapsed(false)))}
+    >
+      <Icon name="swap_horiz" size={18} />
+    </button>
   );
 }
 
@@ -142,7 +160,7 @@ function LayoutMenu() {
       <Row label="Files and changes" on={panelShown()} toggle={() => togglePanel()}>
         <Seg value={explorerSide()} options={[['left', 'Left'], ['right', 'Right']]} set={(v) => (setExplorerSide(v), togglePanel(true))} />
       </Row>
-      <Row label={editorTabCount() ? `Editor (${editorTabCount()} open)` : 'Editor (no file open)'} on={editorTabCount() > 0 && !editorHidden()} disabled={!editorTabCount()} toggle={() => setEditorHidden((h) => !h)}>
+      <Row label={editorTabCount() ? `Editor (${editorTabCount()} open)` : 'Editor (no file open)'} on={!editorHidden()} toggle={() => setEditorHidden((h) => !h)}>
         <span class="wl-note">next to the files</span>
       </Row>
       <Row label="Terminal" on={termOpen()} toggle={() => toggleTerminal()}>
@@ -169,7 +187,8 @@ function LayoutMenu() {
       </Row>
       <p class="wl-hint">
         The chat list stays beside its chat, the editor beside the files; moving the files moves the chat to the other side. Drag a header to move a part,
-        drag the lines between parts to resize them (double-click one for its first size).
+        drag the lines between parts to resize them (double-click one for its first size). Keys: {isMac ? '⌘' : 'Ctrl+'}B files, {isMac ? '⌘' : 'Ctrl+'}J terminal,{' '}
+        {quickOpenKey} go to file.
       </p>
       <button class="text-btn wl-reset" onClick={resetLayout}>
         Reset the layout
@@ -178,7 +197,7 @@ function LayoutMenu() {
   );
 }
 
-export default function WebLayer() {
+export default function WebLayer(props: { onNotes?: () => void }) {
   // the tab's focus and notification permission (the server notifies only about chats not looked at)
   const report = () =>
     sendWeb({
@@ -188,6 +207,13 @@ export default function WebLayer() {
       notify: 'Notification' in window ? Notification.permission : 'unsupported',
     });
   onMount(() => {
+    // the tab's icon (the page is VS Code's webview page: it names none)
+    if (!document.querySelector('link[rel="icon"]')) {
+      const icon = document.createElement('link');
+      icon.rel = 'icon';
+      icon.href = '/web-assets/icon.png';
+      document.head.appendChild(icon);
+    }
     report();
     document.addEventListener('visibilitychange', report);
     window.addEventListener('focus', report);
@@ -240,19 +266,38 @@ export default function WebLayer() {
     ),
   );
 
-  // keys: Ctrl+` shows / hides the terminal, Ctrl+Shift+` opens another one
+  // VS Code's keys: Ctrl+` and Ctrl/Cmd+J show / hide the terminal (hiding never closes a shell; opening an empty panel
+  // starts one), Ctrl+Shift+` opens another one; Ctrl/Cmd+B shows / hides Files and Changes; Ctrl/Cmd+Shift+E: Files,
+  // Ctrl/Cmd+Shift+G: Changes. (The terminal lets Ctrl+J / Ctrl+B through only at the shell prompt: sessions.ts.)
   const onKey = (e: KeyboardEvent) => {
-    if (!e.ctrlKey || e.altKey || e.metaKey || (e.key !== '`' && e.code !== 'Backquote')) return;
-    e.preventDefault();
-    if (e.shiftKey) {
-      setTermLoaded(true);
-      void terminalModule().then((m) => m.newTerminal());
-    } else toggleTerminal();
+    if (e.altKey || e.defaultPrevented) return;
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    if (e.ctrlKey && !e.metaKey && (e.key === '`' || e.code === 'Backquote')) {
+      e.preventDefault();
+      if (e.shiftKey) {
+        setTermLoaded(true);
+        void terminalModule().then((m) => m.newTerminal());
+      } else toggleTerminal();
+      return;
+    }
+    if (!mod || (isMac ? e.ctrlKey : e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (!e.shiftKey && k === 'j') {
+      e.preventDefault();
+      toggleTerminal();
+    } else if (!e.shiftKey && k === 'b') {
+      e.preventDefault();
+      togglePanel();
+    } else if (e.shiftKey && (k === 'e' || k === 'g')) {
+      e.preventDefault();
+      setPanelTab(k === 'e' ? 'files' : 'changes');
+      togglePanel(true);
+    }
   };
   // the docked chat list moves by its header (Drawer.tsx is shared with VS Code: watched from here)
   const onDown = (e: PointerEvent) => {
     const t = e.target as HTMLElement;
-    if (t.closest?.('.app.web-dock .drawer-header')) startPartDrag('chats', e);
+    if (t.closest?.('.app.web-dock .drawer-header') && !t.closest('.wp-pane-chats') && !t.closest('button')) startPartDrag('chats', e);
   };
   onMount(() => {
     document.addEventListener('keydown', onKey);
@@ -291,6 +336,8 @@ export default function WebLayer() {
         return;
       }
       case 'web.openFile':
+        // a Markdown file linked in the chat: shown rendered over the chat (Edit opens it in the editor), as the app does
+        if (!m.line && /\.(md|markdown|mdown|mkd)$/i.test(m.path)) return openMdViewer(m.path);
         return openFile(m.path, { line: m.line, endLine: m.endLine });
       case 'web.openText':
         return openText(m.title, m.content, m.language);
@@ -318,7 +365,7 @@ export default function WebLayer() {
 
   return (
     <>
-      <Explorer />
+      <Explorer onNotes={props.onNotes} />
       <EditorArea root={root()} />
       <QuickOpen root={root} />
       <Show when={termLoaded()}>
@@ -326,6 +373,8 @@ export default function WebLayer() {
       </Show>
       <Splitters />
       <PartDropPreview />
+      <WebDrops />
+      <MdViewer />
       <WebDialogs />
       <UpdateNotice />
     </>
@@ -341,7 +390,11 @@ function Splitters() {
     const s0 = sp.dir === 'col' ? e.clientX : e.clientY;
     const sign = sp.sign;
     document.body.classList.add('web-resizing', sp.dir === 'row' ? 'web-resizing-row' : 'web-resizing-col');
-    const move = (ev: PointerEvent) => apply(sign * ((sp.dir === 'col' ? ev.clientX : ev.clientY) - s0));
+    const move = (ev: PointerEvent) => {
+      // the button is up (its release went elsewhere): the drag is over
+      if (ev.buttons === 0) return up();
+      apply(sign * ((sp.dir === 'col' ? ev.clientX : ev.clientY) - s0));
+    };
     const up = () => {
       document.body.classList.remove('web-resizing', 'web-resizing-row', 'web-resizing-col');
       window.removeEventListener('pointermove', move);
@@ -382,7 +435,7 @@ function UpdateNotice() {
         <div class="web-update">
           <Icon name="download" size={18} class="web-update-icon" />
           <span class="web-update-text">
-            {restarting() ? 'Restarting…' : `AntiGem ${update()!.version} is ready. It starts the next time AntiGem starts.`}
+            {restarting() ? 'Restarting… the page reloads by itself' : `AntiGem ${update()!.version} is downloaded. Restart to use it (or it starts the next time AntiGem starts).`}
           </span>
           <Show when={update()!.canRestart && !restarting()}>
             <button class="text-btn strong" onClick={() => setAsking(true)}>
@@ -419,8 +472,8 @@ function UpdateNotice() {
         }
       >
         <p class="wd-text">
-          {state.chat.isStreaming ? 'An agent is still working in this chat. ' : ''}Any chat that is still working stops. Open terminals keep running unless
-          AntiGem itself stops. The page comes back by itself in a few seconds with version {update()?.version}.
+          {state.chat.isStreaming ? 'An agent is still working in this chat. ' : ''}Restarting stops everything running in AntiGem: every chat that is working,
+          its agents and the terminals here (their programs end). Then this page reloads by itself in a few seconds with version {update()?.version}.
         </p>
       </Dialog>
     </>
@@ -468,8 +521,10 @@ async function systemAlert(title: string, body: string, conversationId: string |
   }
 }
 
-/** Files / Changes: beside the chat on either side (or over it on a narrow window). */
-function Explorer() {
+/** Files / Changes / Chats: beside the chat on either side (or over it on a narrow window). */
+function Explorer(props: { onNotes?: () => void }) {
+  const [chatsSeen, setChatsSeen] = createSignal(panelTab() === 'chats');
+  createEffect(() => panelTab() === 'chats' && setChatsSeen(true));
   const rect = () => layout().explorer;
   const [refresh, setRefresh] = createSignal(0);
   const [git, setGit] = createSignal<GitStatus | null>(null);
@@ -534,6 +589,49 @@ function Explorer() {
     return g?.isGitRepo ? g.stagedFiles.length + g.unstagedFiles.length + g.untrackedFiles.length : 0;
   };
 
+  // a file saved in the editor: its git state again (a moment later: several saves come at once)
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  createEffect(
+    on(
+      savedTick,
+      () => {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => void loadGit(), 600);
+      },
+      { defer: true },
+    ),
+  );
+  onCleanup(() => clearTimeout(saveTimer));
+
+  // git's view of each file for the Files tree (VS Code's decorations): the letter on changed files, a dot on the
+  // folders they are in
+  const decor = createMemo(() => {
+    const g = git();
+    const files = new Map<string, { letter: string; cls: string }>();
+    const dirs = new Map<string, string>();
+    if (!g?.isGitRepo) return { files, dirs };
+    const r = root().replace(/[\\/]+$/, '');
+    const add = (f: GitFile, untracked: boolean) => {
+      const letter = untracked || f.status === '?' || !f.status ? 'U' : f.status;
+      const abs = `${r}/${f.path.replace(/\/+$/, '')}`;
+      if (files.has(abs)) return;
+      const cls = `s-${letter === 'U' || letter === 'A' ? 'U' : letter === 'D' ? 'D' : letter === 'C' || letter === '!' ? 'C' : 'M'}`;
+      files.set(abs, { letter, cls });
+      for (let p = abs.slice(0, abs.lastIndexOf('/')); p.length > r.length; p = p.slice(0, p.lastIndexOf('/'))) if (!dirs.has(p)) dirs.set(p, cls);
+    };
+    g.unstagedFiles.forEach((f) => add(f, false));
+    g.untrackedFiles.forEach((f) => add(f, true));
+    g.stagedFiles.forEach((f) => add(f, false));
+    return { files, dirs };
+  });
+  const decorOf = (path: string, isDir: boolean): Decor => {
+    const d = decor();
+    const f = d.files.get(path);
+    if (f) return f;
+    const inside = isDir ? d.dirs.get(path) : undefined;
+    return inside ? { inside } : null;
+  };
+
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !rect() || rect()!.docked) return;
     if ((e.target as HTMLElement | null)?.closest?.('.xterm, .monaco-editor')) return;
@@ -554,25 +652,49 @@ function Explorer() {
         aria-hidden={!rect()}
       >
         <div class="wp-head" onPointerDown={(e) => rect()?.docked && startPartDrag('explorer', e)}>
+          {/* icons only, as VS Code's activity bar: Files, Changes (git), Chats (the chat list here too) */}
           <div class="wp-tabs" role="tablist">
-            <button class="wp-tab" classList={{ on: panelTab() === 'files' }} role="tab" onClick={() => setPanelTab('files')}>
-              Files
+            <button
+              class="wp-tab"
+              classList={{ on: panelTab() === 'files' }}
+              role="tab"
+              aria-label="Files"
+              aria-selected={panelTab() === 'files'}
+              title={`Files (${isMac ? '⌘⇧' : 'Ctrl+Shift+'}E)`}
+              onClick={() => setPanelTab('files')}
+            >
+              <Icon name="folder_o" size={19} />
             </button>
             <button
               class="wp-tab"
               classList={{ on: panelTab() === 'changes' }}
               role="tab"
+              aria-label="Changes"
+              aria-selected={panelTab() === 'changes'}
+              title={`Changes: git${count() ? ` (${count()} changed)` : ''} (${isMac ? '⌘⇧' : 'Ctrl+Shift+'}G)`}
               onClick={() => {
                 setPanelTab('changes');
                 void loadGit();
               }}
             >
-              Changes
+              <Codicon name="branch" size={19} />
               <Show when={count() > 0}>
-                <span class="wp-count">{count() > 999 ? '999+' : count()}</span>
+                <span class="wp-count">{count() > 99 ? '99+' : count()}</span>
               </Show>
             </button>
+            <button
+              class="wp-tab"
+              classList={{ on: panelTab() === 'chats' }}
+              role="tab"
+              aria-label="Chats"
+              aria-selected={panelTab() === 'chats'}
+              title="Chats (the chat list here; the chat list beside the chat can stay or be hidden)"
+              onClick={() => setPanelTab('chats')}
+            >
+              <Icon name="forum" size={19} />
+            </button>
           </div>
+          <span class="wp-title">{panelTab() === 'files' ? 'Files' : panelTab() === 'changes' ? 'Changes' : 'Chats'}</span>
           <span class="wp-spacer" />
           <button
             class="icon-btn wp-btn"
@@ -587,9 +709,12 @@ function Explorer() {
           <button class="icon-btn wp-btn" ref={moreBtn} title="More" onClick={() => setMoreOpen((o) => !o)}>
             <Icon name="more_vert" size={17} />
           </button>
-          <button class="icon-btn wp-btn" title="Close" onClick={() => togglePanel(false)}>
-            <Icon name="close" size={18} />
-          </button>
+          {/* beside the chat it hides with the top bar's button or Ctrl+B; over the chat it needs its own */}
+          <Show when={rect() && !rect()!.docked}>
+            <button class="icon-btn wp-btn" title="Close" onClick={() => togglePanel(false)}>
+              <Icon name="close" size={18} />
+            </button>
+          </Show>
           <DropdownMenu
             anchor={() => moreBtn}
             open={moreOpen()}
@@ -611,24 +736,24 @@ function Explorer() {
                   showToast('Path copied', 'success');
                 },
               },
+              { label: 'Hide this panel', icon: 'close', description: `${isMac ? '⌘' : 'Ctrl+'}B shows it again`, divider: true, onClick: () => togglePanel(false) },
             ]}
           />
-        </div>
-        <div class="wp-root" title={root()}>
-          <Icon name="folder_o" size={14} />
-          {/* a long path is cut at its start (rtl box), the text itself stays left-to-right */}
-          <span>
-            <bdi dir="ltr">{shortPath(root(), '') || 'No project folder'}</bdi>
-          </span>
         </div>
         <div class="wp-body">
           {/* both lists stay mounted (open folders, scroll) while the other tab is shown */}
           <div class="wp-pane" classList={{ hidden: panelTab() !== 'files' }}>
-            <FilesTree root={root()} selected={activeFilePath()} refresh={refresh()} onChanged={gitChanged} />
+            <FilesTree root={root()} selected={activeFilePath()} refresh={refresh()} onChanged={gitChanged} decor={decorOf} />
           </div>
-          <div class="wp-pane" classList={{ hidden: panelTab() !== 'changes' }}>
+          <div class="wp-pane wp-pane-scm" classList={{ hidden: panelTab() !== 'changes' }}>
             <ChangesView root={root()} status={git()} error={gitError()} loading={gitLoading()} onChanged={gitChanged} />
           </div>
+          {/* the chat list (the same one as beside the chat), made the first time the tab is opened */}
+          <Show when={chatsSeen()}>
+            <div class="wp-pane wp-pane-chats" classList={{ hidden: panelTab() !== 'chats' }}>
+              <Drawer embedded open={panelTab() === 'chats' && panelShown()} onClose={() => {}} onNotes={props.onNotes} />
+            </div>
+          </Show>
         </div>
       </aside>
     </>

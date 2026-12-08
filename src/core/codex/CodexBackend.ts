@@ -188,6 +188,8 @@ class CodexSession {
   /** The chat before Codex lists it. */
   localConversation: Conversation | null = null;
   turnStartedAt = 0;
+  /** When a turn last ended (turn/completed or the thread went idle), on the same clock as turnStartedAt. */
+  turnEndedAt = 0;
   /** turn/start was sent and has not answered yet (an "idle" status meanwhile does not end the reply). */
   turnStartPending = false;
   /** The context window as of the last model request (null: not known yet, or compacted since). */
@@ -253,9 +255,11 @@ class CodexSession {
       let r = restore;
       do {
         this.reloadAgain = false;
-        await this.b.loadThread(this, r);
-        r = this.reloadRestore;
+        // false: what was read is older than a turn end seen meanwhile, read it again (the same way)
+        const applied = await this.b.loadThread(this, r);
+        r = (!applied && r) || this.reloadRestore;
         this.reloadRestore = false;
+        if (!applied) this.reloadAgain = true;
       } while (this.reloadAgain && !this.closed);
     })().finally(() => {
       this.reloading = null;
@@ -1484,10 +1488,13 @@ export class CodexBackend implements AgentBackend {
     return tp ? (this.provider(tp)?.name ?? tp) : 'ChatGPT';
   }
 
-  /** Loads a chat's turns (reading needs no subscription in Codex). Port of CodexChatBackend.reload. */
-  async loadThread(s: CodexSession, restore: boolean) {
+  /**
+   * Loads a chat's turns (reading needs no subscription in Codex). Port of CodexChatBackend.reload. False: nothing
+   * was applied because a turn ended while this was reading (the caller reads again).
+   */
+  async loadThread(s: CodexSession, restore: boolean): Promise<boolean> {
     const tid = s.threadId;
-    if (!tid || s.closed) return;
+    if (!tid || s.closed) return true;
     const startEpoch = this.epoch;
     const fail = (e: unknown) => {
       s.error = `Could not load this chat: ${errText(e)}`;
@@ -1509,18 +1516,21 @@ export class CodexBackend implements AgentBackend {
       } while (cursor && ++pages < 4);
     } catch (e) {
       fail(e);
-      return;
+      return true;
     }
     // each turn's model and token use: Codex's record on disk (history has neither)
     const meta = await this.client.turnsMeta(tid).catch(() => null);
     // the context chip of a chat opened now (live updates only come while it replies): the record's last token count
     const rollout = str(read, 'path');
     const disk = rollout && (restore || !s.context) ? await rolloutContext(rollout) : null;
-    if (s.closed || s.threadId !== tid) return;
-    if (disk && (!s.context || s.context.at === 0)) s.context = disk;
+    if (s.closed || s.threadId !== tid) return true;
     const active = str(o(read, 'status'), 'type') === 'active';
+    // a turn ended while this was loading: the snapshot still shows it running, and applying it would bring the
+    // spinner back with nothing left to end it (turn/completed and the idle status are used up): read it again
+    if (active && s.turnEndedAt > startEpoch) return false;
+    if (disk && (!s.context || s.context.at === 0)) s.context = disk;
     // a turn started while this was loading: the snapshot is older than what is shown, its end reloads again
-    if (!active && s.transcript.isTurnActive && s.turnStartedAt > startEpoch) return;
+    if (!active && s.transcript.isTurnActive && s.turnStartedAt > startEpoch) return true;
     s.transcript.model = str(read, 'model');
     // the bridge names the model of a thread on a custom provider "@provider/model"
     if (str(read, 'model') != null) s.provider = providerOf(str(read, 'model'));
@@ -1544,6 +1554,7 @@ export class CodexBackend implements AgentBackend {
     if (s.error?.startsWith('Could not load')) s.error = null;
     await this.refreshQueue(s);
     s.emitNow();
+    return true;
   }
 
   // ------------------------------------------------------------------ sending
@@ -2354,7 +2365,9 @@ export class CodexBackend implements AgentBackend {
       if (event === 'attached') {
         const since = this.lastSeq + 1;
         const missed = this.lastSeq >= 0 && (bufStart > since || next < since);
-        this.lastSeq = next - 1;
+        // the buffered events from `since` on follow this frame and move lastSeq themselves: jumping it to the end now
+        // would skip the rest of them, unnoticed, if the socket drops again while they replay (a lost turn/completed)
+        if (this.lastSeq < 0 || missed) this.lastSeq = next - 1;
         if (missed) this.resync();
         if (this.codexState !== 'READY') void this.refreshStatus();
       } else if (event === 'exited') {
@@ -2414,6 +2427,8 @@ export class CodexBackend implements AgentBackend {
             this.changed('conversations');
           }
           const s = this.sessions.get(tid);
+          // (a chat being read now reads again if that copy still shows a turn running: loadThread)
+          if (s && type === 'idle') s.turnEndedAt = ++this.epoch;
           if (s && type === 'idle' && s.transcript.isTurnActive && !s.turnStartPending) {
             s.transcript.settleAll();
             s.scheduleEmit();
@@ -2516,6 +2531,7 @@ export class CodexBackend implements AgentBackend {
     }
     const changed = s.transcript.apply(method, p);
     if (method === 'turn/completed') {
+      s.turnEndedAt = ++this.epoch;
       s.notice = null;
       s.emitNow();
       this.requestTitleOnce(s);

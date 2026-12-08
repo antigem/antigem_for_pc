@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import type { BridgeManager } from '../core/bridge/BridgeManager';
-import type { GitDiff, GitStatus, IdeFile, IdeFileList, IdeNode, IdeOp, IdeSaveResult, IdeStat, TermInfo } from '../../shared/web';
+import type { GitBranch, GitCommit, GitCommitDetails, GitDiff, GitLog, GitStatus, IdeFile, IdeFileList, IdeNode, IdeOp, IdeSaveResult, IdeStat, TermInfo } from '../../shared/web';
 
 /** Text shown at most (a longer file shows its start). */
 const TEXT_MAX = 2 * 1024 * 1024;
@@ -32,7 +32,23 @@ export async function runIdeOp(bridge: BridgeManager, op: IdeOp): Promise<unknow
     case 'stat':
       return op.paths.slice(0, 500).map(statOf);
     case 'gitShow':
-      return { text: await gitShow(home(op.project), op.file, op.ref) };
+      return { text: await gitShow(home(op.project), op.file, op.ref, !!op.fromTop) };
+    case 'gitLog': {
+      await bridge.ensureRunning();
+      const project = home(op.project);
+      const limit = Math.max(1, Math.min(200, Math.floor(op.limit) || 30));
+      const skip = Math.max(0, Math.floor(op.skip) || 0);
+      const [r, top] = await Promise.all([
+        bridge.json<{ commits?: GitCommit[] }>(`/api/git/log?project=${q(project)}&limit=${limit}&skip=${skip}`),
+        git(project, ['rev-parse', '--show-toplevel']).then((t) => t.trim(), () => project),
+      ]);
+      return { top: top || project, commits: r?.commits ?? [] } satisfies GitLog;
+    }
+    case 'gitCommitDetails': {
+      if (!/^[0-9a-f]{4,64}$/i.test(op.hash)) throw new Error('Not a commit');
+      await bridge.ensureRunning();
+      return bridge.json<GitCommitDetails>(`/api/git/commit/details?project=${q(home(op.project))}&hash=${q(op.hash)}`);
+    }
     case 'termList': {
       await bridge.ensureRunning();
       const r = await bridge.json<{ sessions?: TermInfo[] }>('/api/term/list');
@@ -82,11 +98,70 @@ export async function runIdeOp(bridge: BridgeManager, op: IdeOp): Promise<unknow
       if (!r?.success) throw new Error(r?.error || 'git commit failed');
       return r.output ?? '';
     }
+    case 'gitBranches': {
+      await bridge.ensureRunning();
+      const r = await bridge.json<{ branches?: GitBranch[] }>(`/api/git/branches?project=${q(home(op.project))}`);
+      return r?.branches ?? [];
+    }
+    case 'gitCheckout': {
+      await bridge.ensureRunning();
+      const r = await post(bridge, op.create ? '/api/git/branch/create' : '/api/git/checkout', { project: home(op.project), branch: op.branch, create: !!op.create });
+      if (!r?.success) throw new Error(r?.error || 'git checkout failed');
+      return true;
+    }
+    case 'gitPush':
+    case 'gitPull':
+    case 'gitInit': {
+      await bridge.ensureRunning();
+      const route = op.op === 'gitPush' ? 'push' : op.op === 'gitPull' ? 'pull' : 'init';
+      // push / pull wait for the network (the bridge gives git its time)
+      const r = await post(bridge, `/api/git/${route}`, { project: home(op.project) }, 5 * 60_000);
+      if (!r?.success) throw new Error([r?.error, r?.output].filter(Boolean).join('\n').trim() || `git ${route} failed`);
+      return r.output ?? '';
+    }
+    case 'writeFiles':
+      return writeFiles(home(op.dir), op.files, !!op.overwrite, !!op.check);
   }
 }
 
-function post(bridge: BridgeManager, route: string, body: unknown): Promise<{ success?: boolean; error?: string; output?: string }> {
-  return bridge.json(route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
+/** Files dropped on the explorer: written under [dir], never outside it; taken names only with [overwrite]. */
+async function writeFiles(dir: string, files: { rel: string; base64?: string; dir?: boolean }[], overwrite: boolean, check: boolean): Promise<{ written: string[]; exists: string[] }> {
+  const base = path.resolve(dir);
+  if (!(await fs.promises.stat(base).catch(() => null))?.isDirectory()) throw new Error(`Not a folder: ${base}`);
+  const target = (rel: string) => {
+    const parts = rel.split(/[\\/]+/).filter(Boolean);
+    if (!parts.length || parts.some((x) => x === '..' || x === '.' || x.includes('\0'))) throw new Error(`Not a usable name: ${rel}`);
+    const p = path.resolve(base, ...parts);
+    if (!p.startsWith(base + path.sep)) throw new Error(`Not a usable name: ${rel}`);
+    return p;
+  };
+  const exists: string[] = [];
+  for (const f of files) {
+    const p = target(f.rel);
+    const st = await fs.promises.lstat(p).catch(() => null);
+    // a folder that is there already is fine for a folder; anything else in the way is a taken name
+    if (st && !(f.dir && st.isDirectory())) exists.push(f.rel);
+  }
+  if (check) return { written: [], exists };
+  if (exists.length && !overwrite) throw new Error(exists.length === 1 ? `"${exists[0]}" already exists` : `${exists.length} names already exist`);
+  const written: string[] = [];
+  for (const f of files) {
+    const p = target(f.rel);
+    if (f.dir) {
+      await fs.promises.mkdir(p, { recursive: true });
+      continue;
+    }
+    await fs.promises.mkdir(path.dirname(p), { recursive: true });
+    const st = await fs.promises.lstat(p).catch(() => null);
+    if (st?.isDirectory()) throw new Error(`"${f.rel}" is a folder`);
+    await fs.promises.writeFile(p, Buffer.from(f.base64 ?? '', 'base64'));
+    written.push(f.rel);
+  }
+  return { written, exists: [] };
+}
+
+function post(bridge: BridgeManager, route: string, body: unknown, timeoutMs = 60_000): Promise<{ success?: boolean; error?: string; output?: string }> {
+  return bridge.json(route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /** A file for the viewer: the bridge reads it and says what it is (text, picture, other). */
@@ -160,14 +235,18 @@ async function saveFile(bridge: BridgeManager, file: string, content: string, ex
 }
 
 /** A file's text at HEAD or in the index (null: not there, e.g. a new file). */
-async function gitShow(project: string, file: string, ref: 'HEAD' | 'INDEX'): Promise<string | null> {
-  const abs = path.isAbsolute(file) ? file : path.join(project, file);
+async function gitShow(project: string, file: string, ref: string, fromTop: boolean): Promise<string | null> {
+  // HEAD, INDEX (":path"), a commit, or a commit's parent ("<hash>^"); nothing else reaches git
+  if (ref !== 'HEAD' && ref !== 'INDEX' && !/^[0-9a-f]{4,64}\^?$/i.test(ref)) throw new Error('Not a commit');
   const top = (await git(project, ['rev-parse', '--show-toplevel'])).trim();
   if (!top) return null;
   // git wants forward slashes, relative to the repository's top folder
-  const rel = path.relative(fs.realpathSync(top), realpathOr(abs)).split(path.sep).join('/');
+  const rel = fromTop
+    ? file.replace(/\\/g, '/').replace(/^\/+/, '')
+    : path.relative(fs.realpathSync(top), realpathOr(path.isAbsolute(file) ? file : path.join(project, file))).split(path.sep).join('/');
+  if (!rel || rel.split('/').includes('..')) return null;
   try {
-    return await git(top, ['show', `${ref === 'HEAD' ? 'HEAD' : ''}:${rel}`], true);
+    return await git(top, ['show', `${ref === 'INDEX' ? '' : ref}:${rel}`], true);
   } catch {
     return null;
   }

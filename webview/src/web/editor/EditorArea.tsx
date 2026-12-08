@@ -1,15 +1,21 @@
 // The browser version's editor (antigem-web): file and diff tabs beside the chat, like VS Code's editor. Monaco shows
 // and edits the text (Ctrl+S saves); the tabs scroll sideways; each tab keeps its cursor and scroll. A file changed on
 // disk, a save that would overwrite someone else's change and closing with unsaved changes are handled like the
-// AntiGem app's IDE (store.ts).
+// AntiGem app's IDE (store.ts). With no tab open the editor keeps its room (an empty editor with the keys, as VS Code's)
+// until it is hidden. Markdown files have a Preview button (rendered by the chat's own Markdown renderer).
 import { createEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js';
 import type * as Monaco from 'monaco-esm/editor/editor.api.js';
-import { Dialog, DropdownMenu, Icon, type IconName, type MenuItem } from '../../ui/primitives';
+import { Dialog, DropdownMenu, Icon, type MenuItem } from '../../ui/primitives';
 import { setEditorContext, showToast } from '../../state/store';
-import { editorShown, explorerSide, layout, otherSide, setEditorHidden, setExplorerSide } from '../state';
+import { MarkdownContent } from '../../components/Markdown';
+import { editorShown, explorerSide, layout, otherSide, setEditorHidden, setExplorerSide, setPanelTab, togglePanel, toggleTerminal } from '../state';
+import { FileIcon } from '../icons/fileIcons';
+import { Codicon } from '../codicons';
+import { isMac, openQuickOpen } from '../QuickOpen';
 import { copyText, shortPath } from '../util';
 import { UnifiedDiff } from './UnifiedDiff';
 import { startPartDrag } from '../partDrag';
+import { inlineDiff, minimap, previewTabs, setInlineDiff, setMinimap, setPreviewTabs, setStickyScroll, setWrap, stickyScroll, wrap } from './prefs';
 import {
   activateTab,
   activeTab,
@@ -29,7 +35,9 @@ import {
   overwrite,
   pinTab,
   reloadTab,
+  replaceWithFile,
   saveTab,
+  toggleMdPreview,
   tabOf,
   useDiskVersion,
   viewStates,
@@ -38,31 +46,14 @@ import {
 
 type MonacoModule = Awaited<ReturnType<typeof loadMonaco>>;
 
-const PREFS = 'antigem-web-editor-prefs';
-const prefs: { wrap?: boolean; inline?: boolean; minimap?: boolean } = (() => {
-  try {
-    return JSON.parse(localStorage.getItem(PREFS) ?? '{}');
-  } catch {
-    return {};
-  }
-})();
-const [wrap, setWrap] = createSignal(!!prefs.wrap);
-const [inlineDiff, setInlineDiff] = createSignal(!!prefs.inline);
-const [minimap, setMinimap] = createSignal(prefs.minimap !== false);
-createEffect(() => {
-  try {
-    localStorage.setItem(PREFS, JSON.stringify({ wrap: wrap(), inline: inlineDiff(), minimap: minimap() }));
-  } catch {
-    /* private mode */
-  }
-});
-
 /** A selection's text sent with a message at most (as VS Code's extension.ts). */
 const MAX_SELECTION = 40_000;
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
-const tabIcon = (t: Tab): IconName => (t.kind === 'diff' || t.kind === 'compare' ? 'difference' : t.kind === 'text' ? 'code' : t.state === 'image' ? 'image' : 'description_o');
+/** The name a tab's icon is chosen by (its file's name; a text tab's title). */
+const iconName = (t: Tab) => (t.path ? (t.path.split(/[\\/]/).pop() ?? t.title) : t.title);
+export const isMarkdown = (name: string) => /\.(md|markdown|mdown|mkd|mdx)$/i.test(name);
 
 export function EditorArea(props: { root: string }) {
   const rect = () => layout().editor;
@@ -95,7 +86,7 @@ export function EditorArea(props: { root: string }) {
         cursorSmoothCaretAnimation: 'on',
         renderLineHighlight: 'all',
         wordWrap: wrap() ? 'on' : 'off',
-        stickyScroll: { enabled: true },
+        stickyScroll: { enabled: stickyScroll() },
         bracketPairColorization: { enabled: true },
         padding: { top: 6, bottom: 6 },
         fixedOverflowWidgets: true,
@@ -227,8 +218,9 @@ export function EditorArea(props: { root: string }) {
   createEffect(() => {
     const w = wrap();
     const mm = minimap();
+    const sticky = stickyScroll();
     if (!m()) return;
-    const o = { wordWrap: (w ? 'on' : 'off') as 'on' | 'off', minimap: { enabled: mm, renderCharacters: false, maxColumn: 100 } };
+    const o = { wordWrap: (w ? 'on' : 'off') as 'on' | 'off', minimap: { enabled: mm, renderCharacters: false, maxColumn: 100 }, stickyScroll: { enabled: sticky } };
     code?.updateOptions(o);
     diff?.updateOptions(o);
   });
@@ -286,12 +278,18 @@ export function EditorArea(props: { root: string }) {
         {/* monaco-component: Monaco's theme colors (--vscode-*) are set on .monaco-editor and .monaco-component; its
             right-click menu sits beside .monaco-editor (a shadow root in this box) and takes them from here (without
             them: no background, black text) */}
-        <div class="we-monaco monaco-component" ref={codeHost} classList={{ hidden: mode() !== 'code' }} />
+        <div class="we-monaco monaco-component" ref={codeHost} classList={{ hidden: mode() !== 'code' || !!activeTab()?.mdPreview }} />
         <div class="we-monaco monaco-component" ref={diffHost} classList={{ hidden: mode() !== 'diff' }} />
         <Show when={activeTab()} keyed>
           {(t) => <Other tab={t} monacoReady={!!m()} />}
         </Show>
+        <Show when={activeTab()?.mdPreview && activeTab()?.state === 'ready' && m() ? activeTab()!.key : null} keyed>
+          {(key) => <MdPreview tabKey={key} />}
+        </Show>
       </div>
+      <Show when={!editor.tabs.length}>
+        <EmptyEditor docked={!!rect()?.docked} />
+      </Show>
       <CloseDialog />
     </section>
   );
@@ -403,6 +401,18 @@ function EditorHead(props: { root: string; docked: boolean }) {
       { label: wrap() ? 'Word wrap: on' : 'Word wrap: off', icon: 'format_list_numbered', divider: items.length > 0, onClick: () => setWrap((w) => !w) },
       { label: minimap() ? 'Minimap: on' : 'Minimap: off', icon: 'map', onClick: () => setMinimap((x) => !x) },
       {
+        label: stickyScroll() ? 'Sticky scroll: on' : 'Sticky scroll: off',
+        icon: 'push_pin',
+        description: 'The class / function you are in, pinned at the top',
+        onClick: () => setStickyScroll((x) => !x),
+      },
+      {
+        label: previewTabs() ? 'Preview tabs: on' : 'Preview tabs: off',
+        icon: 'layers',
+        description: previewTabs() ? 'A click opens a tab the next click replaces (double-click or Shift+click keeps it)' : 'Every file opened keeps its tab',
+        onClick: () => setPreviewTabs((x) => !x),
+      },
+      {
         label: explorerSide() === 'left' ? 'Move files and editor to the right' : 'Move files and editor to the left',
         description: 'The chat goes to the other side',
         icon: 'swap_horiz',
@@ -446,10 +456,10 @@ function EditorHead(props: { root: string; docked: boolean }) {
                 setMenuFor({ key: t.key, el: e.currentTarget });
               }}
             >
-              <Icon name={tabIcon(t)} size={14} class="we-tab-icon" />
+              <FileIcon name={iconName(t)} class="we-tab-icon" />
               <span class="we-tab-name">{t.title}</span>
               <Show when={t.kind === 'diff'}>
-                <span class="we-tab-tag">{t.diff?.untracked ? 'new' : t.diff?.staged ? 'staged' : 'changes'}</span>
+                <span class="we-tab-tag">{t.diff?.commit ? 'commit' : t.diff?.untracked ? 'new' : t.diff?.staged ? 'staged' : 'changes'}</span>
               </Show>
               <button
                 class="we-tab-x"
@@ -471,9 +481,22 @@ function EditorHead(props: { root: string; docked: boolean }) {
           {inlineDiff() ? 'Inline' : 'Side by side'}
         </button>
       </Show>
-      <Show when={activeTab()?.kind === 'diff' && !activeTab()?.diff?.staged}>
-        <button class="icon-btn we-btn" title="Open the file" onClick={() => openFile(activeTab()!.path)}>
-          <Icon name="description_o" size={17} />
+      <Show when={(activeTab()?.kind === 'file' || activeTab()?.kind === 'text') && activeTab()?.state === 'ready' && isMarkdown(iconName(activeTab()!))}>
+        <button
+          class="icon-btn we-btn"
+          classList={{ live: !!activeTab()?.mdPreview }}
+          title={activeTab()?.mdPreview ? 'Show the text' : 'Preview (rendered Markdown)'}
+          aria-pressed={!!activeTab()?.mdPreview}
+          onClick={() => toggleMdPreview(activeTab()!.key)}
+        >
+          <Show when={activeTab()?.mdPreview} fallback={<Codicon name="preview" size={17} />}>
+            <Icon name="code" size={17} />
+          </Show>
+        </button>
+      </Show>
+      <Show when={activeTab()?.kind === 'diff'}>
+        <button class="icon-btn we-btn" title="Open the file (in place of the changes)" onClick={() => replaceWithFile(activeTab()!.key)}>
+          <Codicon name="goToFile" size={17} />
         </button>
       </Show>
       <Show when={(activeTab()?.kind === 'file' || activeTab()?.kind === 'compare') && !activeTab()?.readOnly}>
@@ -514,7 +537,9 @@ function Status(props: { tab: Tab; root: string }) {
           <span class="we-flag">Read-only</span>
         </Show>
         <Show when={t().kind === 'diff'}>
-          <span class="we-flag">{t().diff?.untracked ? 'New file' : t().diff?.staged ? 'Last commit ↔ staged' : 'Staged ↔ your changes'}</span>
+          <span class="we-flag">
+            {t().diff?.commit ? `Commit ${t().diff!.commit!.slice(0, 7)}: before ↔ after` : t().diff?.untracked ? 'New file' : t().diff?.staged ? 'Last commit ↔ staged' : 'Staged ↔ your changes'}
+          </span>
         </Show>
         <Show when={t().notice}>
           <span class="we-flag info">{t().notice}</span>
@@ -607,5 +632,64 @@ function CloseDialog() {
         {names().length > 1 ? `${names().join(', ')} have changes that are not saved.` : 'Your changes are lost if you close without saving.'}
       </p>
     </Dialog>
+  );
+}
+
+/** A Markdown tab rendered (the chat's renderer), following the text as it is edited. */
+function MdPreview(props: { tabKey: string }) {
+  const model = modelOf(props.tabKey);
+  const [text, setText] = createSignal(model?.getValue() ?? '');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const sub = model?.onDidChangeContent(() => {
+    clearTimeout(timer);
+    timer = setTimeout(() => setText(model.getValue()), 150);
+  });
+  onCleanup(() => {
+    clearTimeout(timer);
+    sub?.dispose();
+  });
+  return (
+    <div class="we-md">
+      <div class="we-md-page markdown-file">
+        <MarkdownContent text={text()} />
+      </div>
+    </div>
+  );
+}
+
+/** No tab open: the keys to know (VS Code's empty editor), and a way to give the room back to the chat. */
+function EmptyEditor(props: { docked: boolean }) {
+  const mod = isMac ? '⌘' : 'Ctrl';
+  const shift = isMac ? '⇧' : 'Shift';
+  const keys: [string, string[], () => void][] = [
+    ['Go to file', [mod, 'P'], openQuickOpen],
+    ['Show / hide Files', [mod, 'B'], () => togglePanel()],
+    ['Changes (git)', [mod, shift, 'G'], () => (setPanelTab('changes'), togglePanel(true))],
+    ['Show / hide the terminal', [mod, 'J'], () => toggleTerminal()],
+  ];
+  return (
+    <div class="we-empty">
+      <Show when={props.docked}>
+        <button class="icon-btn we-empty-hide" title="Hide the editor (it comes back when a file opens)" onClick={() => setEditorHidden(true)}>
+          <Icon name="close" size={18} />
+        </button>
+      </Show>
+      <div class="we-empty-mark" aria-hidden="true">
+        <Icon name="code" size={64} />
+      </div>
+      <div class="we-empty-keys">
+        {keys.map(([label, key, run]) => (
+          <button class="we-empty-row" onClick={run}>
+            <span class="we-empty-label">{label}</span>
+            <span class="we-empty-key">
+              {key.map((k) => (
+                <kbd>{k}</kbd>
+              ))}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p class="we-empty-hint">Open a file from Files, or drop one here to view it.</p>
+    </div>
   );
 }

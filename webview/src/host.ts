@@ -12,6 +12,7 @@ declare function acquireVsCodeApi(): {
 };
 
 const listeners = new Set<Listener>();
+const reconnectListeners = new Set<() => void>();
 const emit = (msg: HostToView) => listeners.forEach((l) => l(msg));
 
 export const isVsCode = typeof (globalThis as any).acquireVsCodeApi === 'function';
@@ -38,9 +39,15 @@ if (isVsCode) {
   const url = env.VITE_DEV_HOST ?? (env.DEV ? 'ws://127.0.0.1:5199' : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   let ws: WebSocket | null = null;
   let outbox: ViewToHost[] = [];
+  let opened = false;
   const connect = () => {
     ws = new WebSocket(url);
     ws.onopen = () => {
+      // connected again (sleep, a network drop, the server restarted): the server made a new view for this socket,
+      // which knows nothing about this page yet; the page says what it shows first (else the open chat gets no more
+      // updates and a running reply looks stuck until a reload), then what was waiting
+      if (opened) for (const f of reconnectListeners) f();
+      opened = true;
       const pending = outbox;
       outbox = [];
       pending.forEach((m) => ws!.send(JSON.stringify(m)));
@@ -71,6 +78,11 @@ if (isVsCode) {
 
 export const host = {
   send: (msg: ViewToHost) => sendImpl(msg),
+  /** The browser's socket connected again (never in VS Code): [f] runs before the waiting messages go out. */
+  onReconnect: (f: () => void) => {
+    reconnectListeners.add(f);
+    return () => reconnectListeners.delete(f);
+  },
   onMessage: (l: Listener) => {
     listeners.add(l);
     return () => listeners.delete(l);

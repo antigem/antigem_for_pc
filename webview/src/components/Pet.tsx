@@ -277,6 +277,8 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
   let dpr = 1;
   const dirty = { x0: 0, y0: 0, x1: 0, y1: 0 };
   let hasDirty = false;
+  /** The pixel ratio the last frame was painted with. */
+  let paintedDpr = 0;
   let bubbleW = 0;
   let bubbleH = 0;
   let menuW = 0;
@@ -305,9 +307,17 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
 
   const draw = () => {
     if (!ctx) return;
+    // the pixel ratio changed since the last paint (browser zoom, another screen) while the canvas kept its size in
+    // pixels: the last frame's box is no longer where it was painted, so all of it goes (else frozen copies stay)
+    if (hasDirty && paintedDpr !== dpr) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      hasDirty = false;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // only what the last frame painted (the canvas covers the whole view)
     if (hasDirty) ctx.clearRect(dirty.x0 - 2, dirty.y0 - 2, dirty.x1 - dirty.x0 + 4, dirty.y1 - dirty.y0 + 4);
+    paintedDpr = dpr;
     // the app draws the pet in its touch box around (x, y): the same box here, moved there
     const box = sim.half * 2;
     ctx.translate(sim.x - box / 2, sim.y - box / 2);
@@ -370,7 +380,8 @@ function FloatingPet(props: { working: () => boolean; onHidden: () => void }) {
     dpr = window.devicePixelRatio || 1;
     const cw = Math.max(1, Math.round(w * dpr));
     const ch = Math.max(1, Math.round(h * dpr));
-    if (canvas.width !== cw || canvas.height !== ch) {
+    // (setting the size empties the canvas, even when it is the same: done too when only the pixel ratio changed)
+    if (canvas.width !== cw || canvas.height !== ch || dpr !== paintedDpr) {
       canvas.width = cw;
       canvas.height = ch;
       hasDirty = false; // a resized canvas starts empty

@@ -167,6 +167,10 @@ function make(id: string, cwd: string): Session {
     const ctrl = e.ctrlKey || e.metaKey;
     // Ctrl+` / Ctrl+Shift+`: the panel's own keys (WebLayer)
     if (e.ctrlKey && (e.key === '`' || e.code === 'Backquote')) return false;
+    // Ctrl+J (the terminal) and Ctrl+B (Files and Changes) are the page's at the shell prompt; a full-screen program
+    // (nvim, tmux, htop, less: the alternate screen) keeps them. Cmd+J / Cmd+B on a Mac are always the page's.
+    const k = e.key.toLowerCase();
+    if ((k === 'j' || k === 'b') && !e.altKey && !e.shiftKey && (e.metaKey || (e.ctrlKey && term.buffer.active.type !== 'alternate'))) return false;
     // copy: Ctrl+Shift+C, or Ctrl+C while text is selected (else Ctrl+C stops the program)
     if (ctrl && e.key.toLowerCase() === 'c' && (e.shiftKey || term.hasSelection()) && !e.altKey) {
       if (term.hasSelection()) {

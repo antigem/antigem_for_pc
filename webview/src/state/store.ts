@@ -224,6 +224,9 @@ export function showToast(message: string, level: Toast['level'] = 'info') {
   setTimeout(() => setState('toasts', (t) => t.filter((x) => x.id !== id)), level === 'error' ? 5000 : 3000);
 }
 
+/** When the open chat's current reply began (prompts waiting since before it are dropped when it ends). */
+let streamStartedAt = 0;
+
 function applyChat(conversationId: string | null, patch: ChatPatch) {
   if (!patch.reset && conversationId !== state.chat.conversationId) return;
   batch(() => {
@@ -272,7 +275,17 @@ function applyChat(conversationId: string | null, patch: ChatPatch) {
     }
     if (patch.conversation !== undefined) setState('chat', 'conversation', patch.conversation ? reconcile(patch.conversation) : null);
     if (patch.agent) setState('chat', 'agent', patch.agent);
-    if (patch.isStreaming !== undefined) setState('chat', 'isStreaming', patch.isStreaming);
+    if (patch.isStreaming !== undefined) {
+      const was = state.chat.isStreaming;
+      if (patch.isStreaming && !was) streamStartedAt = Date.now();
+      // a reply ended and a prompt sent from here before it began is still not listed: the host never lists it (a
+      // command it ran itself, e.g. Codex's /compact or /review); left there it keeps the chat looking busy
+      if (!patch.isStreaming && was && state.chat.pending.length) {
+        const started = streamStartedAt;
+        setState('chat', 'pending', (p) => p.filter((m) => m.createdAt >= started));
+      }
+      setState('chat', 'isStreaming', patch.isStreaming);
+    }
     if (patch.isLoading !== undefined) setState('chat', 'isLoading', patch.isLoading);
     if (patch.error !== undefined) setState('chat', 'error', patch.error);
     if (patch.queued) setState('chat', 'queued', reconcile(patch.queued));
@@ -427,6 +440,8 @@ function onHostMessage(msg: HostToView) {
 export function startHost() {
   host.onMessage(onHostMessage);
   host.send({ type: 'ready' });
+  // the browser version's socket came back: the new view on the server shows the open chat again
+  host.onReconnect(() => host.send({ type: 'ready', conversationId: state.chat.conversationId, agent: state.chat.agent }));
 }
 
 // ------------------------------------------------------------------------------------------------ view → host

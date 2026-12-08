@@ -123,12 +123,16 @@ rm -rf "$APP_HOME/app.next" "$APP_HOME/update"
 mkdir -p "$BIN_DIR"
 {
   printf '#!/bin/sh\n'
-  printf '# AntiGem in your browser: antigem --help | antigem --bg | antigem --ps | antigem --stop | antigem --update | antigem uninstall\n'
+  printf '# AntiGem in your browser (also: agm): antigem [folder] runs it in the background | antigem --fg | antigem --ps | antigem --stop | antigem --update | antigem uninstall\n'
   printf 'APP_HOME="${ANTIGEM_WEB_HOME:-%s}"\n' "$APP_HOME"
   printf 'REPO="%s"\n' "$REPO"
+  # this file (agm is a link to it): the background copy starts it again by this name
+  printf 'SELF="%s"\n' "$BIN_DIR/antigem"
   cat <<'EOF'
 
-# ---- copies started with --bg: each runs in its own session (closing the terminal does not stop it).
+[ -f "$SELF" ] || SELF="$0"
+
+# ---- copies running in the background (the default): each in its own session (closing the terminal does not stop it).
 # $BG/<pid>.log is what that copy printed; <pid> is its process group, so a stop reaches AntiGem like Ctrl+C does.
 BG="$APP_HOME/state/bg"
 # links printed to a terminal (links 1: stdout, links 2: stderr) become terminal hyperlinks (OSC 8): clickable even when
@@ -177,7 +181,7 @@ case "${1:-}" in
   ps|--ps|-ps|status|--status)
     pids=$(bg_list)
     if [ -z "$pids" ]; then
-      echo "No AntiGem is running in the background. (Start one with: antigem --bg)"
+      echo "No AntiGem is running in the background. (Start one with: antigem)"
     else
       echo "AntiGem running in the background:"
       bg_print "$pids" | links 1
@@ -222,27 +226,60 @@ case "${1:-}" in
   uninstall)
     for p in $(bg_list); do bg_stop "$p"; done
     rm -rf "$APP_HOME/app" "$APP_HOME/app.next" "$APP_HOME/update"
-    rm -f "$0"
+    # agm too, when it is this command's link
+    agm="$(dirname "$SELF")/agm"
+    [ -L "$agm" ] && [ "$(readlink "$agm")" = antigem ] && rm -f "$agm"
+    rm -f "$SELF"
     echo "AntiGem web removed. Its settings stay in $APP_HOME/state (delete that folder to remove them too)."
     exit 0
     ;;
 esac
 command -v node >/dev/null 2>&1 || { echo "antigem needs Node.js 20 or newer: https://nodejs.org" >&2; exit 1; }
 
-# ---- --bg / --background: start this command again in its own session (without --bg), wait for its link, print it
-bg=0
+# ---- in the background by default: this command starts again in its own session (with --fg), waits for its link and
+# prints it. --fg / --foreground (or ANTIGEM_WEB_FOREGROUND=1) runs it in this terminal (Ctrl+C stops it).
+fg=0
+bgasked=0
 quick=0
+port="${ANTIGEM_WEB_PORT:-1270}"
+want_port=0
 for a do
   shift
   case "$a" in
-    --bg|--background) bg=1 ;;
+    --fg|--foreground) fg=1 ;;
+    --bg|--background) bgasked=1 ;;
     *)
-      case "$a" in -h|--help|--version|--key|--auto-update) quick=1 ;; esac
+      case "$a" in -h|--help|--version|--key|--new-key|--auto-update) quick=1 ;; esac
+      if [ "$want_port" = 1 ]; then port="$a"; want_port=0; fi
+      case "$a" in --port) want_port=1 ;; --port=*) port="${a#--port=}" ;; esac
       set -- "$@" "$a"
       ;;
   esac
 done
-if [ "$bg" = 1 ] && [ "$quick" = 0 ]; then
+[ "${ANTIGEM_WEB_FOREGROUND:-}" = 1 ] && fg=1
+if [ "$bgasked" = 1 ] && [ "$fg" = 0 ] && [ "$quick" = 0 ]; then
+  echo "(--bg is not needed any more: antigem starts in the background by itself. antigem --fg keeps it in this terminal.)"
+fi
+if [ "$fg" = 0 ] && [ "$quick" = 0 ]; then
+  # one is running on that port already: its link (a second one could not listen there)
+  for p in $(bg_list); do
+    [ "$(bg_port "$p")" = "$port" ] || continue
+    echo
+    echo "  AntiGem is already running in the background (PID $p)"
+    echo
+    echo "  Open:     $(bg_link "$p")" | links 1
+    echo "  Project:  $(sed -n 's/^ *Project: *//p' "$BG/$p.log" 2>/dev/null | tail -n 1)"
+    if [ -f "$APP_HOME/app.next/.ready" ]; then
+      echo
+      echo "  A newer version ($(cat "$APP_HOME/app.next/.ready" 2>/dev/null)) is downloaded: press Restart now in the page"
+      echo "  (or antigem --stop, then antigem)."
+    fi
+    echo
+    echo "  Another project: switch in the page (the project picker), or start a second one: antigem <folder> --port 1280"
+    echo "  antigem --stop   stop it"
+    echo
+    exit 0
+  done
   mkdir -p "$BG"
   new="$BG/new-$$.log"
   : > "$new"
@@ -251,12 +288,12 @@ if [ "$bg" = 1 ] && [ "$quick" = 0 ]; then
     const fs = require("fs");
     const [cmd, log, ...args] = process.argv.slice(1);
     const out = fs.openSync(log, "a");
-    const p = spawn("/bin/sh", [cmd, ...args], { detached: true, stdio: ["ignore", out, out] });
+    const p = spawn("/bin/sh", [cmd, "--fg", ...args], { detached: true, stdio: ["ignore", out, out] });
     p.on("error", () => process.exit(1));
     if (!p.pid) process.exit(1);
     console.log(p.pid);
     p.unref();
-  ' -- "$0" "$new" "$@") && [ -n "$pid" ] || { rm -f "$new"; echo "Could not start AntiGem in the background." >&2; exit 1; }
+  ' -- "$SELF" "$new" "$@") && [ -n "$pid" ] || { rm -f "$new"; echo "Could not start AntiGem in the background." >&2; exit 1; }
   log="$BG/$pid.log"
   mv -f "$new" "$log"
   i=0
@@ -276,6 +313,7 @@ if [ "$bg" = 1 ] && [ "$quick" = 0 ]; then
   echo "  Running in the background (PID $pid): closing this terminal does not stop it."
   echo "  antigem --ps     list the ones running"
   echo "  antigem --stop   stop it (antigem --stop $(bg_port "$pid") when several run)"
+  echo "  antigem --fg     run it in a terminal instead (Ctrl+C stops it)"
   echo
   exit 0
 fi
@@ -300,11 +338,14 @@ switch_to_next() {
 
 # Ctrl+C reaches AntiGem itself, which stops cleanly; this script only waits for it
 trap ':' INT
+restarted=""
 while :; do
   switch_to_next
   [ -f "$APP_HOME/app/dist/web-server.js" ] || { echo "AntiGem web is not installed in $APP_HOME/app: run antigem update" >&2; exit 1; }
-  ANTIGEM_WEB_HOME="$APP_HOME" ANTIGEM_WEB_INSTALLED=1 node "$APP_HOME/app/dist/web-server.js" "$@"
+  # (after "Restart now" the page comes back by itself: the browser is not opened again)
+  ANTIGEM_WEB_HOME="$APP_HOME" ANTIGEM_WEB_INSTALLED=1 ANTIGEM_WEB_RESTARTED="$restarted" node "$APP_HOME/app/dist/web-server.js" "$@"
   code=$?
+  restarted=1
   # 75 = "Restart now" in the page: switch to the downloaded version and start again
   [ "$code" -eq 75 ] || exit "$code"
 done
@@ -312,18 +353,23 @@ EOF
 } > "$BIN_DIR/antigem.new"
 chmod +x "$BIN_DIR/antigem.new"
 mv -f "$BIN_DIR/antigem.new" "$BIN_DIR/antigem"
+# agm: the same command, shorter to type (a link; an agm that is something else is left alone)
+AGM=""
+if [ -L "$BIN_DIR/agm" ] && [ "$(readlink "$BIN_DIR/agm")" = antigem ]; then AGM=1
+elif [ ! -e "$BIN_DIR/agm" ] && [ ! -L "$BIN_DIR/agm" ] && ! command -v agm >/dev/null 2>&1; then ln -s antigem "$BIN_DIR/agm" && AGM=1
+fi
 
 # ---- where everything is, and the PATH (shell files are left alone: the person adds it where they want)
 tild() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 say ""
 say "AntiGem web $NEW_VERSION is installed."
-say "  Command:   $(tild "$BIN_DIR/antigem")"
+if [ -n "$AGM" ]; then say "  Command:   $(tild "$BIN_DIR/antigem") (or agm)"; else say "  Command:   $(tild "$BIN_DIR/antigem") (agm is taken by another program here)"; fi
 say "  Program:   $(tild "$APP_HOME/app")"
 say "  Settings:  $(tild "$APP_HOME/state")"
 say ""
 case ":$PATH:" in
   *":$BIN_DIR:"*)
-    say "Start it in a project folder:  antigem    (in the background: antigem --bg; antigem --ps lists, antigem --stop stops)"
+    say "Start it in a project folder:  antigem    (it runs in the background: antigem --ps lists, antigem --stop stops; antigem --fg keeps it in the terminal)"
     ;;
   *)
     case "$BIN_DIR" in "$HOME"/*) DIR_EXPR="\$HOME${BIN_DIR#"$HOME"}" ;; *) DIR_EXPR="$BIN_DIR" ;; esac
@@ -341,4 +387,4 @@ case ":$PATH:" in
     ;;
 esac
 say "Newer versions download by themselves and start the next time you start it."
-if [ -n "$INSTALLED" ]; then say "If it is running now, stop it (Ctrl+C, or antigem --stop for one started with --bg) and start it again to use the new version."; fi
+if [ -n "$INSTALLED" ]; then say "If it is running now, stop it (antigem --stop, or Ctrl+C for one started with --fg) and start it again to use the new version."; fi

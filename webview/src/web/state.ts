@@ -1,12 +1,15 @@
 // The browser version's layout (antigem-web), worked out like VS Code's, in two groups that always stay together:
-// - the chat group: the chat and its chat list, the list right beside the chat (left or right of it);
 // - the code group: the explorer (Files / Changes) at the window's edge and the editor (file and diff tabs) next to it,
-//   so files open beside the explorer they were picked in.
-// The groups sit side by side (the code group on the explorer's side, the chat group on the other); the terminal goes
-// below the middle (or at a side, floating, maximized). Every part can be resized and moved; sizes and places are
-// remembered. The chat list either takes room ("docked") or opens over the chat with ☰ ("overlay"); any part with no
-// room on a narrow window opens over the chat instead. Everything here is off inside VS Code (`web` is false there):
-// App.tsx only reads these signals, and the parts themselves are separate files loaded only in a browser (WebLayer.tsx).
+//   so files open beside the explorer they were picked in;
+// - the chat group: the chat and its chat list, the list right beside the chat (left or right of it).
+// By default: side panel | editor | chat (VS Code's sidebar, editor and a chat on the right), the chat list opening
+// over the chat with ☰ (docked beside the chat is a choice). The editor's room
+// stays when its last tab closes (an empty editor, as in VS Code) until it is hidden. The terminal goes below the editor
+// (VS Code's panel; below the chat group when there is no editor), or at a side, floating, maximized. Every part can be
+// resized and moved; sizes and places are remembered. The chat list either takes room ("docked") or opens over the chat
+// with ☰ ("overlay"); any part with no room on a narrow window opens over the chat instead. Everything here is off
+// inside VS Code (`web` is false there): App.tsx only reads these signals, and the parts themselves are separate files
+// loaded only in a browser (WebLayer.tsx).
 import { batch, createEffect, createMemo, createRoot, createSignal } from 'solid-js';
 import { host, isVsCode } from '../host';
 import type { IdeOp, WebHostToView, WebViewToHost } from '@shared/web';
@@ -14,6 +17,8 @@ import type { IdeOp, WebHostToView, WebViewToHost } from '@shared/web';
 export const web = !isVsCode;
 
 export type Side = 'left' | 'right';
+/** The side panel's tabs: Files, Changes (git), Chats (the chat list there too). */
+export type PanelTab = 'files' | 'changes' | 'chats';
 export type TermPos = 'bottom' | 'left' | 'right';
 /** The chat list takes room beside the chat (docked) or opens over it with ☰ (overlay). */
 export type ListMode = 'docked' | 'overlay';
@@ -29,19 +34,21 @@ const TERM_MIN_H = 110;
 const TERM_MIN_W = 300;
 
 const DEFAULTS = {
-  chatsWidth: 300,
+  chatsWidth: 270,
   chatsSide: 'left' as Side,
-  chatsMode: 'docked' as ListMode,
-  explorerWidth: 340,
-  explorerSide: 'right' as Side,
+  chatsMode: 'overlay' as ListMode,
+  explorerWidth: 290,
+  explorerSide: 'left' as Side,
   chatWidth: 520,
   termPos: 'bottom' as TermPos,
   termHeight: 300,
   termWidth: 520,
 };
 
-// (2: the groups; the first layout's sides meant something else)
-const KEY = 'antigem-web-layout2';
+// 4: side panel | editor | chat, the chat list over the chat with ☰ (overlay; docked is a choice), for everyone
+// (2026-12-08). Older saved layouts are dropped, not read: their sides and sizes were made for other defaults.
+const KEY = 'antigem-web-layout4';
+const OLD_KEYS = ['antigem-web-layout', 'antigem-web-layout2', 'antigem-web-layout3'];
 interface Rect {
   x: number;
   y: number;
@@ -52,7 +59,7 @@ interface Saved {
   collapsed?: boolean;
   panel?: boolean;
   panelWidth?: number;
-  tab?: 'files' | 'changes';
+  tab?: PanelTab;
   chatsWidth?: number;
   chatsSide?: Side;
   chatsMode?: ListMode;
@@ -69,6 +76,11 @@ interface Saved {
 }
 const saved: Saved = (() => {
   if (!web) return {};
+  try {
+    for (const k of OLD_KEYS) localStorage.removeItem(k);
+  } catch {
+    /* private mode */
+  }
   try {
     return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Saved;
   } catch {
@@ -95,7 +107,7 @@ export const [dockCollapsed, setDockCollapsed] = createSignal(!!saved.collapsed)
 export const [chatsWidth, setChatsWidth] = createSignal(num(saved.chatsWidth, DEFAULTS.chatsWidth));
 /** The chat list on this side of the chat. */
 export const [chatsSide, setChatsSide] = createSignal(side(saved.chatsSide, DEFAULTS.chatsSide));
-export const [chatsMode, setChatsMode] = createSignal<ListMode>(saved.chatsMode === 'overlay' ? 'overlay' : DEFAULTS.chatsMode);
+export const [chatsMode, setChatsMode] = createSignal<ListMode>(saved.chatsMode === 'docked' || saved.chatsMode === 'overlay' ? saved.chatsMode : DEFAULTS.chatsMode);
 /** The explorer wanted beside the chat (wide window; remembered). */
 const [panelWanted, setPanelWanted] = createSignal(saved.panel ?? true);
 /** The explorer open over the chat (no room beside it; not remembered). */
@@ -103,11 +115,15 @@ const [panelOver, setPanelOver] = createSignal(false);
 export const [panelWidth, setPanelWidth] = createSignal(num(saved.panelWidth, DEFAULTS.explorerWidth));
 /** The code group's side: the explorer at this edge of the window, the editor next to it; the chat group on the other. */
 export const [explorerSide, setExplorerSide] = createSignal(side(saved.explorerSide, DEFAULTS.explorerSide));
-export const [panelTab, setPanelTab] = createSignal<'files' | 'changes'>(saved.tab ?? 'files');
+export const [panelTab, setPanelTab] = createSignal<PanelTab>(saved.tab === 'changes' || saved.tab === 'chats' ? saved.tab : 'files');
 /** The chat's width while the editor is beside it (the editor takes the rest). */
 export const [chatWidth, setChatWidth] = createSignal(num(saved.chatWidth, DEFAULTS.chatWidth));
-/** Open editor tabs (the editor's own store sets it): the editor shows only while there are some. */
+/** Open editor tabs (the editor's own store sets it). */
 export const [editorTabCount, setEditorTabCount] = createSignal(0);
+/**
+ * The editor hidden by the person (its tabs stay open). Not hidden, it keeps its room even with no tab open (an empty
+ * editor, as in VS Code: closing the last tab does not move the chat); opening a file shows it again.
+ */
 export const [editorHidden, setEditorHidden] = createSignal(!!saved.editorHidden);
 export const [termOpen, setTermOpen] = createSignal(!!saved.termOpen);
 export const [termPos, setTermPos] = createSignal<TermPos>(saved.termPos === 'left' || saved.termPos === 'right' ? saved.termPos : 'bottom');
@@ -217,7 +233,8 @@ export const layout = createMemo<Layout>(() => {
   const tw = clamp(termWidth(), TERM_MIN_W, W * 0.6);
   const termSideDocked = termShown && !termFloat() && !termMax() && termPos() !== 'bottom' && fits(tw);
   if (termSideDocked) rest -= tw;
-  const editorWanted = editorTabCount() > 0 && !editorHidden();
+  const hasTabs = editorTabCount() > 0;
+  const editorWanted = !editorHidden();
   const editorDocked = editorWanted && rest >= CHAT_MIN + EDITOR_MIN;
   const cw = editorDocked ? clamp(chatWidth(), CHAT_MIN, rest - EDITOR_MIN) : rest;
 
@@ -234,8 +251,9 @@ export const layout = createMemo<Layout>(() => {
     if (termPos() === 'left') cols.unshift(['term', tw]);
     else cols.push(['term', tw]);
   }
-  // full-height bars at the window's edges (the terminal at the bottom spans what is between them)
-  const bar = (id: ColId) => id === 'term' || id === 'explorer' || id === 'chats';
+  // full-height bars (the terminal at the bottom spans what is between them): with an editor, everything but the editor
+  // (VS Code's panel under the editor); without one, the explorer and a side terminal (the panel under the chat group)
+  const bar = (id: ColId) => (editorDocked ? id !== 'editor' : id === 'term' || id === 'explorer');
   let a = 0;
   while (a < cols.length && bar(cols[a][0])) a++;
   let b = cols.length - 1;
@@ -293,8 +311,9 @@ export const layout = createMemo<Layout>(() => {
     const w = Math.min(520, W * 0.94);
     explorer = { x: code === 'left' ? 0 : W - w, y: 0, w, h: H, docked: false };
   }
-  // no room beside the chat: over it (the chat comes back when the editor is hidden)
-  const editor: Part | null = ed ? { ...ed, docked: true } : editorWanted ? { ...ch, docked: false } : null;
+  // no room beside the chat: over it while a file is open (the chat comes back when the editor is hidden); an empty
+  // editor never covers the chat
+  const editor: Part | null = ed ? { ...ed, docked: true } : editorWanted && hasTabs ? { ...ch, docked: false } : null;
   return { chats, chatsOver, explorer, chat: ch, editor, term, splitters };
 });
 

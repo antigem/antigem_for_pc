@@ -50,6 +50,7 @@ import { chatsSide, docked, dockRoom, setDockCollapsed, web } from './web/state'
 // outside VS Code
 const WebLayer = lazy(() => import('./web/WebLayer'));
 const WebTopButtons = lazy(() => import('./web/WebLayer').then((m) => ({ default: m.WebTopButtons })));
+const WebChatsSide = lazy(() => import('./web/WebLayer').then((m) => ({ default: m.WebChatsSide })));
 
 export function App() {
   const [drawerOpen, setDrawerOpen] = createSignal(false);
@@ -159,9 +160,10 @@ export function App() {
         open={docked() || drawerOpen()}
         onClose={() => setDrawerOpen(false)}
         onNotes={() => (setDrawerOpen(false), setNotesOpen(true))}
+        headerExtra={web ? <WebChatsSide /> : undefined}
       />
       <Show when={web}>
-        <WebLayer />
+        <WebLayer onNotes={() => setNotesOpen(true)} />
       </Show>
       <NotesScreen />
       <TeamsScreen />
@@ -177,7 +179,10 @@ export function App() {
       <AccountsDialog onOpenSettings={() => setDrawerOpen(false)} />
       <ClaudeSignInDialog />
       <ImageViewerHost />
-      <DropZone />
+      {/* the browser version has its own (drops.tsx: Files, the editor and the chat each take a drop) */}
+      <Show when={!web}>
+        <DropZone />
+      </Show>
       <TerminatedDialogHost />
       {/* project checkpoints: the restore sheet and the ask-once question */}
       <CheckpointsLayer />

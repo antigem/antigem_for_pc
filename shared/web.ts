@@ -67,8 +67,12 @@ export type IdeOp =
   | { op: 'save'; path: string; content: string; expectedHash?: string; force?: boolean }
   /** When open files last changed on disk (IdeStat[]): the editor notices changes made by agents or other programs. */
   | { op: 'stat'; paths: string[] }
-  /** A file's text in git (HEAD: the last commit, INDEX: staged), for side-by-side diffs ({ text: string | null }). */
-  | { op: 'gitShow'; project: string; file: string; ref: 'HEAD' | 'INDEX' }
+  /**
+   * A file's text in git (HEAD: the last commit, INDEX: staged, or a commit's hash, "<hash>^" its parent), for
+   * side-by-side diffs ({ text: string | null }). [fromTop]: [file] is relative to the repository's top folder (a
+   * commit's file list), else to [project].
+   */
+  | { op: 'gitShow'; project: string; file: string; ref: string; fromTop?: boolean }
   /** The Terminal panel's shells running in the bridge (TermInfo[]). */
   | { op: 'termList' }
   | { op: 'termKill'; id: string }
@@ -90,6 +94,22 @@ export type IdeOp =
   | { op: 'duplicate'; path: string }
   | { op: 'trash'; path: string }
   | { op: 'delete'; path: string }
+  /**
+   * Files dropped on the explorer from another app, written into [dir] ([rel]: its place inside, / between folders;
+   * [dir] entries are folders). [check]: nothing written, only the names already taken are answered. Without
+   * [overwrite] a taken name fails. Answer: { written: string[]; exists: string[] } (relative names).
+   */
+  | { op: 'writeFiles'; dir: string; files: { rel: string; base64?: string; dir?: boolean }[]; overwrite?: boolean; check?: boolean }
+  /** Files dropped on the chat from another app: saved in the uploads folder, answered as attachments (ChatAttachment[]). */
+  | { op: 'upload'; files: WebUpload[] }
+  /** Branches of a project (GitBranch[]), switch to one (or make it: [create]), push, pull, init (the bridge's /api/git/*). */
+  | { op: 'gitBranches'; project: string }
+  | { op: 'gitCheckout'; project: string; branch: string; create?: boolean }
+  | { op: 'gitPush' | 'gitPull' | 'gitInit'; project: string }
+  /** The branch's commits, newest first, [limit] from [skip] (GitLog). */
+  | { op: 'gitLog'; project: string; skip: number; limit: number }
+  /** One commit: message and changed files (GitCommitDetails). */
+  | { op: 'gitCommitDetails'; project: string; hash: string }
   /** Git commit generator (src/web/commitGen.ts): whether the ✨ button shows (boolean), and a commit subject for [project] (string). */
   | { op: 'commitGenEnabled' }
   | { op: 'commitMessage'; project: string }
@@ -173,6 +193,40 @@ export interface GitStatus {
   unstagedFiles: GitFile[];
   untrackedFiles: GitFile[];
   error?: string;
+}
+
+export interface GitCommit {
+  hash: string;
+  shortHash: string;
+  author: string;
+  /** Relative ("2 hours ago"). */
+  date: string;
+  message: string;
+  /** Not on the remote yet. */
+  isUnpushed: boolean;
+}
+
+export interface GitLog {
+  /** The repository's top folder (a commit's file paths are relative to it). */
+  top: string;
+  commits: GitCommit[];
+}
+
+export interface GitCommitDetails {
+  hash: string;
+  shortHash: string;
+  author: string;
+  date: string;
+  subject: string;
+  body: string;
+  /** Relative to the repository's top folder; status M A D R C. */
+  changedFiles: { path: string; status: string }[];
+}
+
+export interface GitBranch {
+  name: string;
+  isCurrent: boolean;
+  isRemote: boolean;
 }
 
 export interface GitDiff {
