@@ -79,6 +79,17 @@ export type IdeOp =
    * repository, else the folders walked (dependency and build folders left out).
    */
   | { op: 'files'; project: string }
+  /**
+   * The explorer's right-click actions (answered here, not by the bridge: these never overwrite). create: a new empty
+   * file or a folder (parents too; fails when the name is taken); rename: to [newPath] (fails when taken); duplicate:
+   * "name copy.ext" beside it (returns the new path); trash: to the system's Trash / Recycle Bin (fails when it
+   * cannot: the page then offers delete); delete: removed for good.
+   */
+  | { op: 'create'; path: string; isDir: boolean }
+  | { op: 'rename'; path: string; newPath: string }
+  | { op: 'duplicate'; path: string }
+  | { op: 'trash'; path: string }
+  | { op: 'delete'; path: string }
   | { op: 'gitStatus'; project: string }
   | { op: 'gitDiff'; project: string; file: string; staged: boolean }
   | { op: 'gitStage' | 'gitUnstage' | 'gitDiscard'; project: string; paths: string[] }

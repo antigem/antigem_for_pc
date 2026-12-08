@@ -619,7 +619,7 @@ function Explorer() {
         <div class="wp-body">
           {/* both lists stay mounted (open folders, scroll) while the other tab is shown */}
           <div class="wp-pane" classList={{ hidden: panelTab() !== 'files' }}>
-            <FilesTree root={root()} selected={activeFilePath()} refresh={refresh()} />
+            <FilesTree root={root()} selected={activeFilePath()} refresh={refresh()} onChanged={gitChanged} />
           </div>
           <div class="wp-pane" classList={{ hidden: panelTab() !== 'changes' }}>
             <ChangesView root={root()} status={git()} error={gitError()} loading={gitLoading()} onChanged={gitChanged} />

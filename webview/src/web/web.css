@@ -387,6 +387,9 @@ body.web-moving * {
 
 .wf {
   padding: 4px 0 24px;
+  /* the whole pane: a right click below the last row gets the project folder's menu */
+  min-height: 100%;
+  box-sizing: border-box;
 }
 .wf-row {
   display: flex;
@@ -426,6 +429,43 @@ body.web-moving * {
 .wf-name {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* the explorer's right-click menu: opens at the mouse (Files.tsx moves this point there) */
+.wf-menu-anchor {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.wf-row.menu {
+  background: color-mix(in srgb, var(--on-surface) 10%, transparent);
+}
+/* a name typed in place (rename, new file / folder) */
+.wf-row.wf-editing {
+  cursor: default;
+}
+.wf-row.wf-editing:hover {
+  background: none;
+}
+.wf-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin-right: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  outline: 0;
+  background: var(--background);
+  color: var(--on-background);
+  font: inherit;
+}
+.wf-dialog-path {
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: calc(12 * var(--sp));
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 .wf-note {
   padding: 8px 14px;

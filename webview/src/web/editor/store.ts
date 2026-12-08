@@ -550,6 +550,47 @@ export async function closeTabs(keys: string[], force = false): Promise<boolean>
 }
 export const closeTab = (key: string) => closeTabs([key]);
 
+const under = (p: string, dir: string) => p === dir || p.startsWith(`${dir.replace(/[\\/]+$/, '')}/`);
+
+/**
+ * The explorer renamed / moved [from] (a file or a folder) to [to]: its tabs without unsaved changes follow, in the
+ * same place, read again from the new path; tabs with unsaved changes stay, and the disk check says their file is gone
+ * (saving writes it back at the old path).
+ */
+export function filesMoved(from: string, to: string) {
+  const moving = s.tabs.filter((t) => t.kind === 'file' && !t.dirty && under(t.path, from) && !tabOf(fileKey(to + t.path.slice(from.length))));
+  let front: string | null = null;
+  batch(() => {
+    for (const t of moving) {
+      const np = to + t.path.slice(from.length);
+      const nk = fileKey(np);
+      disposeTab(t.key);
+      const tab = blank(nk, 'file', baseName(np), np, t.preview);
+      set(
+        produce((st) => {
+          const i = st.tabs.findIndex((x) => x.key === t.key);
+          if (i >= 0) st.tabs[i] = tab;
+        }),
+      );
+      mru = mru.map((k) => (k === t.key ? nk : k));
+      if (s.active === t.key) front = nk;
+    }
+  });
+  if (front) {
+    set('active', null);
+    activate(front);
+  }
+  if (moving.length) persistSoon();
+  void checkDisk();
+}
+
+/** The explorer deleted [path] (a file or a folder): its tabs close, except ones with unsaved changes (the disk check says the file is gone). */
+export function filesDeleted(path: string) {
+  const keys = s.tabs.filter((t) => t.kind === 'file' && !t.dirty && under(t.path, path)).map((t) => t.key);
+  if (keys.length) void closeTabs(keys, true);
+  void checkDisk();
+}
+
 /** Called before a tab's models go (the editor lets go of them first). */
 const disposeHooks = new Set<(key: string) => void>();
 export function onTabDispose(f: (key: string) => void) {

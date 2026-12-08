@@ -47,6 +47,18 @@ export async function runIdeOp(bridge: BridgeManager, op: IdeOp): Promise<unknow
       return browse(home(op.dir));
     case 'files':
       return listFiles(home(op.project));
+    case 'create':
+      return createEntry(home(op.path), op.isDir);
+    case 'rename':
+      return renameEntry(home(op.path), home(op.newPath));
+    case 'duplicate':
+      return duplicateEntry(home(op.path));
+    case 'trash':
+      return trashEntry(home(op.path));
+    case 'delete':
+      guard(home(op.path));
+      await fs.promises.rm(home(op.path), { recursive: true });
+      return true;
     case 'gitStatus': {
       await bridge.ensureRunning();
       return bridge.json<GitStatus>(`/api/git/status?project=${q(home(op.project))}`);
@@ -259,6 +271,132 @@ async function listFiles(project: string): Promise<IdeFileList> {
   };
   await walk(root, '', 0);
   return { root, files, truncated };
+}
+
+// ------------------------------------------------------------------------------------------------ explorer actions
+
+/** Never on a filesystem root or the home folder itself (a path the page got wrong must not take those). */
+function guard(p: string) {
+  const abs = path.resolve(p);
+  if (abs === path.parse(abs).root || abs === os.homedir() || abs === path.dirname(os.homedir())) throw new Error(`Not allowed on ${abs}`);
+}
+
+const exists = (p: string) =>
+  fs.promises.lstat(p).then(
+    () => true,
+    () => false,
+  );
+
+const taken = (p: string) => new Error(`"${path.basename(p)}" already exists in ${path.dirname(p)}`);
+
+async function createEntry(p: string, isDir: boolean): Promise<string> {
+  guard(p);
+  if (await exists(p)) throw taken(p);
+  await fs.promises.mkdir(path.dirname(p), { recursive: true });
+  if (isDir) await fs.promises.mkdir(p);
+  else await fs.promises.writeFile(p, '', { flag: 'wx' });
+  return p;
+}
+
+async function renameEntry(from: string, to: string): Promise<string> {
+  guard(from);
+  guard(to);
+  if (path.resolve(from) === path.resolve(to)) return to;
+  // a name already there is never replaced; only a change of capitals of the same file passes (Readme -> README on a
+  // disk that ignores case, where both names are the one file)
+  if (await exists(to)) {
+    const [a, b] = await Promise.all([fs.promises.lstat(from), fs.promises.lstat(to)]);
+    if (a.ino !== b.ino || a.dev !== b.dev) throw taken(to);
+  }
+  await fs.promises.mkdir(path.dirname(to), { recursive: true });
+  await fs.promises.rename(from, to);
+  return to;
+}
+
+/** "a.ts" -> "a copy.ts", then "a copy 2.ts"… (a folder: "src copy"). */
+async function duplicateEntry(from: string): Promise<string> {
+  guard(from);
+  const dir = path.dirname(from);
+  const isDir = (await fs.promises.lstat(from)).isDirectory();
+  const name = path.basename(from);
+  const ext = isDir ? '' : path.extname(name);
+  const stem = ext && ext !== name ? name.slice(0, -ext.length) : name;
+  for (let n = 1; n < 1000; n++) {
+    const to = path.join(dir, `${stem} copy${n > 1 ? ` ${n}` : ''}${ext && ext !== name ? ext : ''}`);
+    if (await exists(to)) continue;
+    await fs.promises.cp(from, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+    return to;
+  }
+  throw new Error('No free name for the copy');
+}
+
+/** To the Trash (macOS), the desktop's trash (Linux: gio, else the freedesktop.org trash folder), the Recycle Bin (Windows). */
+async function trashEntry(p: string): Promise<true> {
+  guard(p);
+  const abs = path.resolve(p);
+  if (!(await exists(abs))) throw new Error(`${abs} no longer exists`);
+  if (process.platform === 'win32') {
+    // the path goes in an environment variable (no quoting in the command)
+    const script =
+      "Add-Type -AssemblyName Microsoft.VisualBasic; $p = $env:ANTIGEM_TRASH; if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') } else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }";
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { ...process.env, ANTIGEM_TRASH: abs });
+    return true;
+  }
+  if (process.platform === 'darwin') {
+    await moveInto(path.join(os.homedir(), '.Trash'), abs);
+    return true;
+  }
+  // Linux: gio knows every trash (other disks too); without it, the home trash folder as the freedesktop.org spec says
+  try {
+    await run('gio', ['trash', '--', abs]);
+    return true;
+  } catch {
+    /* no gio: below */
+  }
+  const trash = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'Trash');
+  await fs.promises.mkdir(path.join(trash, 'files'), { recursive: true });
+  await fs.promises.mkdir(path.join(trash, 'info'), { recursive: true });
+  const name = await freeName(path.join(trash, 'files'), path.basename(abs));
+  const info = path.join(trash, 'info', `${name}.trashinfo`);
+  const stamp = new Date().toISOString().slice(0, 19);
+  await fs.promises.writeFile(info, `[Trash Info]\nPath=${encodeURI(abs)}\nDeletionDate=${stamp}\n`, { flag: 'wx' });
+  try {
+    await fs.promises.rename(abs, path.join(trash, 'files', name));
+  } catch (e) {
+    await fs.promises.rm(info, { force: true });
+    throw trashFailed(e);
+  }
+  return true;
+}
+
+/** Moves [abs] into the folder [dir] under a free name ("a.ts", else "a 2.ts"…). */
+async function moveInto(dir: string, abs: string) {
+  try {
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.rename(abs, path.join(dir, await freeName(dir, path.basename(abs))));
+  } catch (e) {
+    throw trashFailed(e);
+  }
+}
+
+async function freeName(dir: string, name: string): Promise<string> {
+  const ext = path.extname(name);
+  const stem = ext && ext !== name ? name.slice(0, -ext.length) : name;
+  for (let n = 1; n < 10_000; n++) {
+    const candidate = n === 1 ? name : `${stem} ${n}${ext && ext !== name ? ext : ''}`;
+    if (!(await exists(path.join(dir, candidate)))) return candidate;
+  }
+  return `${stem} ${Date.now()}${ext}`;
+}
+
+/** EXDEV: on another disk than the trash (a move cannot cross it). */
+const trashFailed = (e: unknown) =>
+  new Error((e as NodeJS.ErrnoException)?.code === 'EXDEV' ? 'it is on another disk than the Trash' : e instanceof Error ? e.message : String(e));
+
+function run(cmd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<void> {
+  return new Promise((resolve, reject) =>
+    execFile(cmd, args, { timeout: 60_000, windowsHide: true, env }, (err, _out, stderr) => (err ? reject(new Error(String(stderr || err.message).trim())) : resolve())),
+  );
 }
 
 function browse(dir: string): { dir: string; parent: string | null; folders: IdeNode[] } {
